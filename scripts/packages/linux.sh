@@ -51,6 +51,7 @@ verify_desktop() {
 verify_desktop "$desktop"
 gio mime x-scheme-handler/ccswitch | grep -F 'cc-switch.desktop'
 python3 scripts/packages/verify.py verify
+xvfb-run -a dbus-run-session -- bash scripts/packages/check-linux-deeplink.sh /usr/bin/cc-switch
 
 # Exercise RPM version ordering and file replacement in a private RPM database.
 # Runtime dependencies live in the Debian host, so this packaging check omits RPM scripts.
