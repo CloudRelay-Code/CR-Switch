@@ -625,7 +625,7 @@ impl CodebuddyAccountManager {
             content.as_bytes(),
         ) {
             log::warn!(
-                "[CodebuddyAccount] 记录登出标记失败，CC Switch 退出后将无法自动恢复: {error}"
+                "[CodebuddyAccount] 记录登出标记失败，CR-Switch 退出后将无法自动恢复: {error}"
             );
         }
         let credential = std::fs::read_to_string(self.credential_path()).ok();
@@ -932,7 +932,7 @@ fn unrecognized_format() -> AppError {
     AppError::localized(
         "codebuddy.account.unrecognized",
         "CodeBuddy 的登录文件格式认不出（可能由 WorkBuddy 加密托管），已原样暂存，没有改动它",
-        "CodeBuddy's sign-in file is in a format CC Switch does not recognize (it may be encrypted by WorkBuddy). It was backed up as-is and left untouched.",
+        "CodeBuddy's sign-in file is in a format CR-Switch does not recognize (it may be encrypted by WorkBuddy). It was backed up as-is and left untouched.",
     )
 }
 
