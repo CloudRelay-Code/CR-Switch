@@ -559,8 +559,6 @@ export function WorkBuddyProviderForm({
                 category={category}
                 shouldShowLink={Boolean(preset?.apiKeyUrl)}
                 websiteUrl={preset?.apiKeyUrl ?? ""}
-                isPartner={preset?.isPartner}
-                partnerPromotionKey={preset?.partnerPromotionKey}
                 hint={t("workbuddy.form.apiKeyHint")}
               />
 

@@ -13,7 +13,6 @@ const { toast } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/toast", () => ({ toast }));
 
-// 测试的 i18n 是空资源，推广语传了 defaultValue: "" 会变成空串；这里让 t() 原样返回 key
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
@@ -28,36 +27,33 @@ function renderSection(
       category="third_party"
       shouldShowLink
       websiteUrl="https://example.com/keys"
-      partnerPromotionKey="kimi"
       {...props}
     />,
   );
 }
 
 describe("ApiKeySection", () => {
-  it("shows the preset's promotion under the input next to the API Key link", () => {
-    renderSection();
-
-    expect(
-      screen.getByRole("link", { name: /providerForm\.getApiKey/ }),
-    ).toHaveAttribute("href", "https://example.com/keys");
-    expect(
-      screen.getByText("providerForm.partnerPromotion.kimi"),
-    ).toBeInTheDocument();
+  it("shows a neutral Key link and the form's original hint", () => {
+    renderSection({
+      websiteUrl: "https://platform.kimi.com/console/api-keys?aff=cc-switch",
+      hint: "Use the account key",
+    });
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      "https://platform.kimi.com/console/api-keys",
+    );
+    expect(screen.getByText("Use the account key")).toBeVisible();
   });
 
-  it("hides the promotion when the API Key link is hidden", () => {
-    renderSection({ category: "official", shouldShowLink: false });
-
-    expect(
-      screen.queryByText("providerForm.partnerPromotion.kimi"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("renders nothing extra for presets without a promotion", () => {
-    const { container } = renderSection({ partnerPromotionKey: undefined });
-
-    expect(container.querySelector("p")).toBeNull();
+  it("hides the link for official providers or a missing website", () => {
+    const { unmount } = renderSection({
+      category: "official",
+      shouldShowLink: false,
+    });
+    expect(screen.queryByRole("link")).toBeNull();
+    unmount();
+    renderSection({ websiteUrl: "" });
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("turns off autocorrect and auto-capitalization on the key input", () => {

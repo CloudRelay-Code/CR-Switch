@@ -28,9 +28,6 @@ export interface OpenClawProviderPreset extends PresetFamilyFields {
   /** OpenClaw settings_config structure */
   settingsConfig: OpenClawProviderConfig;
   isOfficial?: boolean;
-  isPartner?: boolean;
-  primePartner?: boolean; // 旧版的置顶合作伙伴标记；v7 起界面不再读取，新预设不写
-  partnerPromotionKey?: string;
   category?: ProviderCategory;
   /** Template variable definitions */
   templateValues?: Record<string, TemplateValueConfig>;
@@ -657,7 +654,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     websiteUrl: "https://www.tokenplus.cn/",
     apiKeyUrl: "https://www.tokenplus.cn/workspace",
     category: "aggregator",
-    partnerPromotionKey: "tokenplus",
     icon: "tokenplus",
     settingsConfig: {
       baseUrl: "https://api.tokenplus.cn/v1",
@@ -674,16 +670,14 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
   },
-  // ===== 赞助商预设：文件顺序与 README 赞助商表对齐（仅维护约定；应用内一律按显示名排序，不置顶）=====
+  // 预设 ID 使用数组下标；选择器另按显示名排序。
   {
     name: "Kimi",
     family: "kimi",
     planKey: "payg",
     regionKey: "cn",
-    primePartner: true,
-    websiteUrl:
-      "https://platform.kimi.com?track_id=track-7cf2b91dcde043eda6ef9a95951a042c&aff=cc-switch",
-    apiKeyUrl: "https://platform.kimi.com/console/api-keys?aff=cc-switch",
+    websiteUrl: "https://platform.kimi.com",
+    apiKeyUrl: "https://platform.kimi.com/console/api-keys",
     settingsConfig: {
       baseUrl: "https://api.moonshot.cn/v1",
       apiKey: "",
@@ -691,7 +685,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: kimiModels(),
     },
     category: "cn_official",
-    partnerPromotionKey: "kimi",
     icon: "kimi",
     iconColor: "#6366F1",
     templateValues: {
@@ -718,9 +711,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     family: "kimi",
     planKey: "payg",
     regionKey: "intl",
-    websiteUrl:
-      "https://platform.kimi.ai?track_id=track-674ed6e2af924a5682a87421f7cf753a&aff=cc-switch",
-    apiKeyUrl: "https://platform.kimi.ai/console/api-keys?aff=cc-switch",
+    websiteUrl: "https://platform.kimi.ai",
+    apiKeyUrl: "https://platform.kimi.ai/console/api-keys",
     settingsConfig: {
       baseUrl: "https://api.moonshot.ai/v1",
       apiKey: "",
@@ -728,7 +720,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: kimiModels(),
     },
     category: "cn_official",
-    partnerPromotionKey: "kimi",
     icon: "kimi",
     iconColor: "#6366F1",
     templateValues: {
@@ -754,9 +745,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     family: "kimi",
     planKey: "coding",
     regionKey: "cn",
-    primePartner: true,
-    websiteUrl: "https://www.kimi.com/code/?aff=cc-switch",
-    apiKeyUrl: "https://platform.kimi.com/console/api-keys?aff=cc-switch",
+    websiteUrl: "https://www.kimi.com/code/",
+    apiKeyUrl: "https://platform.kimi.com/console/api-keys",
     settingsConfig: {
       baseUrl: "https://api.kimi.com/coding/v1",
       apiKey: "",
@@ -790,8 +780,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     family: "kimi",
     planKey: "coding",
     regionKey: "intl",
-    websiteUrl: "https://www.kimi.ai/code?aff=cc-switch",
-    apiKeyUrl: "https://www.kimi.ai/code?aff=cc-switch",
+    websiteUrl: "https://www.kimi.ai/code",
+    apiKeyUrl: "https://www.kimi.ai/code",
     settingsConfig: {
       baseUrl: "https://api.kimi.ai/coding/v1",
       apiKey: "",
@@ -823,7 +813,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "PackyCode",
     websiteUrl: "https://www.packyapi.ai",
-    apiKeyUrl: "https://www.packyapi.ai/register?aff=cc-switch",
+    apiKeyUrl: "https://www.packyapi.ai/register",
     settingsConfig: {
       baseUrl: "https://www.packyapi.ai",
       apiKey: "",
@@ -831,8 +821,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: packyCodeModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "packycode",
     icon: "packycode",
     templateValues: {
       apiKey: {
@@ -855,7 +843,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "APINebula",
     websiteUrl: "https://apinebula.ai",
-    apiKeyUrl: "https://apinebula.ai/VjM74M",
+    apiKeyUrl: "https://apinebula.ai",
     settingsConfig: {
       baseUrl: "https://apinebula.ai/v1",
       apiKey: "",
@@ -863,8 +851,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: apiNebulaModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "apinebula",
     icon: "apinebula",
     templateValues: {
       apiKey: {
@@ -882,7 +868,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "AICodeMirror",
     websiteUrl: "https://www.aicodemirror.ai",
-    apiKeyUrl: "https://www.aicodemirror.ai/register?invitecode=9915W3",
+    apiKeyUrl: "https://www.aicodemirror.ai/register",
     settingsConfig: {
       baseUrl: "https://api.aicodemirror.ai/api/claudecode",
       apiKey: "",
@@ -890,8 +876,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: aiCodeMirrorModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "aicodemirror",
     icon: "aicodemirror",
     iconColor: "#000000",
     templateValues: {
@@ -915,7 +899,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "hao.ai",
     websiteUrl: "https://hao.ai",
-    apiKeyUrl: "https://hao.ai/invite/DTBZS3OR",
+    apiKeyUrl: "https://hao.ai",
     settingsConfig: {
       baseUrl: "https://api.hao.ai/anthropic",
       apiKey: "",
@@ -957,14 +941,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "haoai/anthropic/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "haoai",
     icon: "haoai",
   },
   {
     name: "StringAI",
     websiteUrl: "https://www.string.ink",
-    apiKeyUrl: "https://www.string.ink/register?ref=661AE533A60AF110",
+    apiKeyUrl: "https://www.string.ink/register",
     settingsConfig: {
       baseUrl: "https://www.string.ink/v1",
       apiKey: "",
@@ -972,8 +954,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: stringAiModels(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "stringai",
     icon: "stringai",
     templateValues: {
       apiKey: {
@@ -995,8 +975,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "FennoAI",
     websiteUrl: "https://api.fenno.ai",
-    apiKeyUrl:
-      "https://api.fenno.ai/register?redirect=/purchase?tab=subscription%26group=16&aff=P9MR3D3PLCNL",
+    apiKeyUrl: "https://api.fenno.ai/register",
     settingsConfig: {
       baseUrl: "https://api.fenno.ai/v1",
       apiKey: "",
@@ -1004,8 +983,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: fennoAiModels(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "fenno",
     icon: "fenno",
     templateValues: {
       apiKey: {
@@ -1026,7 +1003,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "RunAPI",
     websiteUrl: "https://runapi.host",
-    apiKeyUrl: "https://runapi.host/register?aff=iOKB",
+    apiKeyUrl: "https://runapi.host/register",
     settingsConfig: {
       baseUrl: "https://runapi.host",
       apiKey: "",
@@ -1034,8 +1011,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: runApiModels(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "runapi",
     icon: "runapi",
     templateValues: {
       apiKey: {
@@ -1058,7 +1033,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "OpenModel",
     websiteUrl: "https://www.openmodel.ai",
-    apiKeyUrl: "https://www.openmodel.ai?ref=cc-switch",
+    apiKeyUrl: "https://www.openmodel.ai",
     settingsConfig: {
       baseUrl: "https://api.openmodel.ai",
       apiKey: "",
@@ -1084,14 +1059,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "openmodel/claude-haiku-5-5": { alias: "Haiku" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "openmodel",
     icon: "openmodel",
   },
   {
     name: "GrooRoute Pro",
     websiteUrl: "https://grooroute.pro",
-    apiKeyUrl: "https://grooroute.pro/sign-up?aff=qqm9",
+    apiKeyUrl: "https://grooroute.pro/sign-up",
     settingsConfig: {
       baseUrl: "https://grooroute.pro",
       apiKey: "",
@@ -1116,14 +1089,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "grooroute/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "grooroute",
     icon: "grooroute",
   },
   {
     name: "BuyToken",
     websiteUrl: "https://buytoken.work",
-    apiKeyUrl: "https://buytoken.work/sign-up?aff=cc-switch",
+    apiKeyUrl: "https://buytoken.work/sign-up",
     settingsConfig: {
       baseUrl: "https://api.buytoken.work",
       apiKey: "",
@@ -1148,8 +1119,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "buytoken/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "buytoken",
     icon: "buytoken",
   },
   {
@@ -1310,8 +1279,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "fluxa",
     icon: "fluxa",
     templateValues: {
       apiKey: {
@@ -1332,8 +1299,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     name: "SudoCode.chat",
     family: "sudocode",
     websiteUrl: "https://sudocode.chat",
-    apiKeyUrl:
-      "https://sudocode.chat/sign-up?aff=CC-SWITCH&utm_source=cc-switch&utm_medium=sponsor&utm_campaign=ccswitch",
+    apiKeyUrl: "https://sudocode.chat/sign-up",
     settingsConfig: {
       baseUrl: "https://api.sudocode.chat/v1",
       apiKey: "",
@@ -1378,8 +1344,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "sudocode",
     icon: "sudocode",
     templateValues: {
       apiKey: {
@@ -1406,7 +1370,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: sudoCodeUsModels(),
     },
     category: "third_party",
-    isPartner: true,
     icon: "sudocode-us",
     templateValues: {
       apiKey: {
@@ -1424,7 +1387,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "AIGoCode",
     websiteUrl: "https://aigocode.net",
-    apiKeyUrl: "https://aigocode.net/invite/CC-SWITCH",
+    apiKeyUrl: "https://aigocode.net",
     settingsConfig: {
       baseUrl: "https://api.aigocode.dev",
       apiKey: "",
@@ -1432,8 +1395,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: aiCodeMirrorModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "aigocode",
     icon: "aigocode",
     iconColor: "#5B7FFF",
     templateValues: {
@@ -1457,8 +1418,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "Qiniu",
     nameKey: "providerForm.presets.qiniu",
-    websiteUrl: "https://s.qiniu.com/nMvAvy",
-    apiKeyUrl: "https://s.qiniu.com/nMvAvy",
+    websiteUrl: "https://www.qiniu.com",
+    apiKeyUrl: "https://www.qiniu.com",
     settingsConfig: {
       baseUrl: "https://api.qnaigc.com/v1",
       apiKey: "",
@@ -1528,8 +1489,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "qiniu",
     icon: "qiniu",
     templateValues: {
       apiKey: {
@@ -1550,7 +1509,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "AICoding",
     websiteUrl: "https://aicoding.inc",
-    apiKeyUrl: "https://aicoding.inc/i/CCSWITCH",
+    apiKeyUrl: "https://aicoding.inc",
     settingsConfig: {
       baseUrl: "https://api.aicoding.inc",
       apiKey: "",
@@ -1558,8 +1517,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: aiCodeMirrorModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "aicoding",
     icon: "aicoding",
     iconColor: "#000000",
     templateValues: {
@@ -1633,7 +1590,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "SubRouter",
     websiteUrl: "https://subrouter.ai",
-    apiKeyUrl: "https://subrouter.ai/register?aff=l3ri",
+    apiKeyUrl: "https://subrouter.ai/console/token",
     settingsConfig: {
       baseUrl: "https://subrouter.ai/v1",
       apiKey: "",
@@ -1659,8 +1616,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "subrouter",
     icon: "subrouter",
     templateValues: {
       apiKey: {
@@ -1706,15 +1661,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "ospreyai/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "ospreyai",
     icon: "ospreyai",
   },
   {
     name: "Shengsuanyun",
     nameKey: "providerForm.presets.shengsuanyun",
-    websiteUrl: "https://www.shengsuanyun.com/?from=CH_4HHXMRYF",
-    apiKeyUrl: "https://www.shengsuanyun.com/?from=CH_4HHXMRYF",
+    websiteUrl: "https://www.shengsuanyun.com",
+    apiKeyUrl: "https://www.shengsuanyun.com",
     settingsConfig: {
       baseUrl: "https://router.shengsuanyun.com/api",
       apiKey: "",
@@ -1750,8 +1703,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "shengsuanyun",
     icon: "shengsuanyun",
     templateValues: {
       apiKey: {
@@ -1774,7 +1725,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "88API",
     websiteUrl: "https://88api.ai",
-    apiKeyUrl: "https://88api.ai/sign-up?aff=HSGY",
+    apiKeyUrl: "https://88api.ai/sign-up",
     settingsConfig: {
       baseUrl: "https://api.88api.ai",
       apiKey: "",
@@ -1782,8 +1733,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: api88Models(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "88api",
     icon: "88api",
     templateValues: {
       apiKey: {
@@ -1807,7 +1756,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "APIKEY.FUN",
     websiteUrl: "https://apikey.fan",
-    apiKeyUrl: "https://apikey.fan/register?aff=CCSwitch",
+    apiKeyUrl: "https://apikey.fan/register",
     settingsConfig: {
       baseUrl: "https://api.apikey.fan",
       apiKey: "",
@@ -1815,8 +1764,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: openModelModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "apikeyfun",
     icon: "apikeyfun",
     templateValues: {
       apiKey: {
@@ -1839,8 +1786,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   },
   {
     name: "9527CODE",
-    websiteUrl: "https://9527.codes/register?channel=ccs",
-    apiKeyUrl: "https://9527.codes/register?channel=ccs",
+    websiteUrl: "https://9527.codes/register",
+    apiKeyUrl: "https://9527.codes/register",
     settingsConfig: {
       baseUrl: "https://9527.codes",
       apiKey: "",
@@ -1848,8 +1795,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: runApiModels(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "9527code",
     icon: "9527code",
     templateValues: {
       apiKey: {
@@ -1873,7 +1818,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "Code0",
     websiteUrl: "https://code0.ai",
-    apiKeyUrl: "https://code0.ai/agent/register/B2XHxGjGmRvqgznY",
+    apiKeyUrl: "https://code0.ai",
     settingsConfig: {
       baseUrl: "https://code0.ai/v1",
       apiKey: "",
@@ -1901,8 +1846,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "TeamoRouter",
     websiteUrl: "https://teamorouter.com",
-    apiKeyUrl:
-      "https://teamorouter.com/?utm_source=cc_switch&utm_medium=referral&utm_campaign=ai_directory",
+    apiKeyUrl: "https://teamorouter.com",
     settingsConfig: {
       baseUrl: "https://api.teamorouter.com/v1",
       apiKey: "",
@@ -1910,8 +1854,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: fennoAiModels(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "teamorouter",
     icon: "teamorouter",
     templateValues: {
       apiKey: {
@@ -1932,8 +1874,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "TeamoRouter Claude",
     websiteUrl: "https://teamorouter.com",
-    apiKeyUrl:
-      "https://teamorouter.com/?utm_source=cc_switch&utm_medium=referral&utm_campaign=ai_directory",
+    apiKeyUrl: "https://teamorouter.com",
     settingsConfig: {
       baseUrl: "https://api.teamorouter.com",
       apiKey: "",
@@ -1979,8 +1920,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "teamorouter",
     icon: "teamorouter",
     templateValues: {
       apiKey: {
@@ -2004,7 +1943,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "PPIO",
     websiteUrl: "https://ppio.com",
-    apiKeyUrl: "https://ppio.com/activity/ccswitch",
+    apiKeyUrl: "https://ppio.com/settings/key-management",
     settingsConfig: {
       baseUrl: "https://api.ppio.com/openai/v1",
       apiKey: "",
@@ -2065,8 +2004,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "ppio",
     icon: "ppio",
     iconColor: "#2874FF",
     templateValues: {
@@ -2088,7 +2025,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "ClaudeCN",
     websiteUrl: "https://claudecn.top",
-    apiKeyUrl: "https://claudecn.ai/register?aff=HEL9",
+    apiKeyUrl: "https://claudecn.ai/register",
     settingsConfig: {
       baseUrl: "https://claudecn.top",
       apiKey: "",
@@ -2096,8 +2033,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: runApiModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "claudecn",
     icon: "claudecn",
     templateValues: {
       apiKey: {
@@ -2122,9 +2057,9 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     family: "volcengine",
     planKey: "agentPlan",
     websiteUrl:
-      "https://www.volcengine.com/activity/agentplan?ac=MMAP8JTTCAQ2&rc=6J6FV5N2&utm_source=OWO&utm_medium=devrel-1&utm_campaign=hw&utm_term=ccswitch&utm_content=hw",
+      "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
     apiKeyUrl:
-      "https://www.volcengine.com/activity/agentplan?ac=MMAP8JTTCAQ2&rc=6J6FV5N2&utm_source=OWO&utm_medium=devrel-1&utm_campaign=hw&utm_term=ccswitch&utm_content=hw",
+      "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
     settingsConfig: {
       baseUrl: "https://ark.cn-beijing.volces.com/api/plan/v3",
       apiKey: "",
@@ -2132,8 +2067,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: volcengineAgentPlanModels(),
     },
     category: "cn_official",
-    isPartner: true,
-    partnerPromotionKey: "volcengine_agentplan",
     icon: "huoshan",
     iconColor: "#3370FF",
     templateValues: {
@@ -2155,9 +2088,9 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     family: "volcengine",
     planKey: "codingPlan",
     websiteUrl:
-      "https://www.volcengine.com/activity/codingplan?ac=MMAP8JTTCAQ2&rc=6J6FV5N2&utm_campaign=hw&utm_content=ccswitch&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=ccswitch",
+      "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
     apiKeyUrl:
-      "https://www.volcengine.com/activity/codingplan?ac=MMAP8JTTCAQ2&rc=6J6FV5N2&utm_campaign=hw&utm_content=ccswitch&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=ccswitch",
+      "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
     settingsConfig: {
       baseUrl: "https://ark.cn-beijing.volces.com/api/coding/v3",
       apiKey: "",
@@ -2165,8 +2098,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: volcengineAgentPlanModels(),
     },
     category: "cn_official",
-    isPartner: true,
-    partnerPromotionKey: "volcengine_codingplan",
     icon: "huoshan",
     iconColor: "#3370FF",
     templateValues: {
@@ -2185,10 +2116,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   },
   {
     name: "BytePlus",
-    websiteUrl:
-      "https://www.byteplus.com/en/product/modelark?utm_campaign=hw&utm_content=ccswitch&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=ccswitch",
-    apiKeyUrl:
-      "https://www.byteplus.com/en/product/modelark?utm_campaign=hw&utm_content=ccswitch&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=ccswitch",
+    websiteUrl: "https://www.byteplus.com/en/product/modelark",
+    apiKeyUrl: "https://www.byteplus.com/en/product/modelark",
     settingsConfig: {
       baseUrl: "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
       apiKey: "",
@@ -2196,8 +2125,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: volcengineAgentPlanModels(),
     },
     category: "cn_official",
-    isPartner: true,
-    partnerPromotionKey: "byteplus",
     icon: "byteplus",
     iconColor: "#3370FF",
     templateValues: {
@@ -2220,9 +2147,9 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     planKey: "payg",
     nameKey: "providerForm.presets.doubaoseed",
     websiteUrl:
-      "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey?apikey=%7B%7D&utm_campaign=hw&utm_content=ccswitch&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=ccswitch",
+      "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey?apikey=%7B%7D",
     apiKeyUrl:
-      "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey?apikey=%7B%7D&utm_campaign=hw&utm_content=ccswitch&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=ccswitch",
+      "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey?apikey=%7B%7D",
     settingsConfig: {
       baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
       apiKey: "",
@@ -2237,8 +2164,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "cn_official",
-    isPartner: true,
-    partnerPromotionKey: "doubaoseed",
     icon: "doubao",
     iconColor: "#3370FF",
     templateValues: {
@@ -2260,7 +2185,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     family: "siliconflow",
     regionKey: "cn",
     websiteUrl: "https://siliconflow.cn",
-    apiKeyUrl: "https://cloud.siliconflow.cn/i/YflgU2Ve",
+    apiKeyUrl: "https://cloud.siliconflow.cn/account/ak",
     settingsConfig: {
       baseUrl: "https://api.siliconflow.cn/v1",
       apiKey: "",
@@ -2278,8 +2203,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "siliconflow",
     icon: "siliconflow",
     iconColor: "#6E29F6",
     templateValues: {
@@ -2301,7 +2224,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     family: "siliconflow",
     regionKey: "intl",
     websiteUrl: "https://siliconflow.com",
-    apiKeyUrl: "https://cloud.siliconflow.cn/i/YflgU2Ve",
+    apiKeyUrl: "https://cloud.siliconflow.cn/account/ak",
     settingsConfig: {
       baseUrl: "https://api.siliconflow.com/v1",
       apiKey: "",
@@ -2316,8 +2239,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "siliconflow",
     icon: "siliconflow",
     iconColor: "#000000",
     templateValues: {
@@ -2337,7 +2258,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "A6API",
     websiteUrl: "https://www.a6api.vip",
-    apiKeyUrl: "https://a6api.vip/register?aff=AqNr",
+    apiKeyUrl: "https://a6api.vip/register",
     settingsConfig: {
       baseUrl: "https://api.a6api.vip/v1",
       apiKey: "",
@@ -2345,8 +2266,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: apiNebulaModels(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "a6api",
     icon: "a6api",
     templateValues: {
       apiKey: {
@@ -2370,8 +2289,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     planKey: "payg",
     nameKey: "providerForm.presets.ucloud",
     websiteUrl: "https://www.compshare.cn",
-    apiKeyUrl:
-      "https://www.compshare.cn/coding-plan?ytag=GPU_YY_YX_git_cc-switch",
+    apiKeyUrl: "https://www.compshare.cn/coding-plan",
     settingsConfig: {
       baseUrl: "https://api.modelverse.cn/v1",
       apiKey: "",
@@ -2379,8 +2297,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: compshareModels(),
     },
     category: "aggregator",
-    isPartner: true, // 合作伙伴
-    partnerPromotionKey: "ucloud", // 促销信息 i18n key
     icon: "ucloud",
     iconColor: "#000000",
     templateValues: {
@@ -2405,8 +2321,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     planKey: "codingPlan",
     nameKey: "providerForm.presets.ucloudCoding",
     websiteUrl: "https://www.compshare.cn",
-    apiKeyUrl:
-      "https://www.compshare.cn/coding-plan?ytag=GPU_YY_YX_git_cc-switch",
+    apiKeyUrl: "https://www.compshare.cn/coding-plan",
     settingsConfig: {
       baseUrl: "https://cp.compshare.cn/v1",
       apiKey: "",
@@ -2414,8 +2329,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: compshareModels(),
     },
     category: "aggregator",
-    isPartner: true, // 合作伙伴
-    partnerPromotionKey: "ucloud", // 促销信息 i18n key（复用）
     icon: "ucloud",
     iconColor: "#000000",
     templateValues: {
@@ -2437,7 +2350,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "CCSub",
     websiteUrl: "https://www.ccsub.net",
-    apiKeyUrl: "https://www.ccsub.net/register?ref=Y6Z8DXEA",
+    apiKeyUrl: "https://www.ccsub.net/register",
     settingsConfig: {
       baseUrl: "https://www.ccsub.net/v1",
       apiKey: "",
@@ -2467,7 +2380,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       ],
     },
     category: "aggregator",
-    isPartner: true,
     icon: "ccsub",
     templateValues: {
       apiKey: {
@@ -2489,7 +2401,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "SSSAiCode",
     websiteUrl: "https://sssaicodeapi.com",
-    apiKeyUrl: "https://sssaicodeapi.com/register?ref=DCP0SM",
+    apiKeyUrl: "https://sssaicodeapi.com/register",
     settingsConfig: {
       baseUrl: "https://node-hk.sssaicodeapi.com/api",
       apiKey: "",
@@ -2497,8 +2409,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: aiCodeMirrorModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "sssaicode",
     icon: "sssaicode",
     iconColor: "#000000",
     templateValues: {
@@ -2522,7 +2432,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "SoleAPI",
     websiteUrl: "https://soleapi.com",
-    apiKeyUrl: "https://soleapi.com/r/ccswitch",
+    apiKeyUrl: "https://soleapi.com",
     settingsConfig: {
       baseUrl: "https://soleapi.com",
       apiKey: "",
@@ -2530,8 +2440,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: openModelModels(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "soleapi",
     icon: "soleapi",
     templateValues: {
       apiKey: {
@@ -2555,7 +2463,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "Micu",
     websiteUrl: "https://www.micuapi.ai",
-    apiKeyUrl: "https://www.micuapi.ai/register?aff=aOYQ",
+    apiKeyUrl: "https://www.micuapi.ai/register",
     settingsConfig: {
       baseUrl: "https://www.micuapi.ai",
       apiKey: "",
@@ -2563,8 +2471,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: compshareModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "micu",
     icon: "micu",
     iconColor: "#000000",
     templateValues: {
@@ -2586,7 +2492,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "RightCode",
     websiteUrl: "https://www.rightapi.ai",
-    apiKeyUrl: "https://www.rightapi.ai/register?aff=CCSWITCH",
+    apiKeyUrl: "https://www.rightapi.ai/register",
     settingsConfig: {
       baseUrl: "https://www.rightapi.ai/claude",
       apiKey: "",
@@ -2594,8 +2500,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: aiCodeMirrorModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "rightcode",
     icon: "rc",
     iconColor: "#E96B2C",
     templateValues: {
@@ -2619,7 +2523,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "Cubence",
     websiteUrl: "https://cubence.com",
-    apiKeyUrl: "https://cubence.com/signup?code=CCSWITCH&source=ccs",
+    apiKeyUrl: "https://cubence.com/signup",
     settingsConfig: {
       baseUrl: "https://api.cubence.com",
       apiKey: "",
@@ -2627,8 +2531,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: aiCodeMirrorModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "cubence",
     icon: "cubence",
     iconColor: "#000000",
     templateValues: {
@@ -2652,7 +2554,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "CrazyRouter",
     websiteUrl: "https://www.crazyrouter.com",
-    apiKeyUrl: "https://www.crazyrouter.com/register?aff=OZcm&ref=cc-switch",
+    apiKeyUrl: "https://www.crazyrouter.com/register",
     settingsConfig: {
       baseUrl: "https://cn.crazyrouter.com/v1",
       apiKey: "",
@@ -2660,8 +2562,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: packyCodeModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "crazyrouter",
     icon: "crazyrouter",
     iconColor: "#000000",
     templateValues: {
@@ -2693,8 +2593,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: aiCodeMirrorModels(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "dmxapi",
     templateValues: {
       apiKey: {
         label: "API Key",
@@ -2717,7 +2615,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "XycAi",
     websiteUrl: "https://xycai.us",
-    apiKeyUrl: "https://xycai.us/register?aff=Uhu9",
+    apiKeyUrl: "https://xycai.us/register",
     settingsConfig: {
       baseUrl: "https://apicdn.xycai.us/v1",
       apiKey: "",
@@ -2725,8 +2623,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       models: apiNebulaModels(),
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "xycai",
     icon: "xycai",
     templateValues: {
       apiKey: {
@@ -2747,8 +2643,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "Modelflare",
     websiteUrl: "https://modelflare.dev",
-    apiKeyUrl:
-      "https://modelflare.dev/sign-up?utm_medium=referral&utm_source=ccswitch",
+    apiKeyUrl: "https://modelflare.dev/sign-up",
     // Chat Completions + /v1（docs.modelflare.dev/guides/endpoints，
     // 2026-10-15 核对）；阵容同 OpenCode
     settingsConfig: {
@@ -2774,8 +2669,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "modelflare/gpt-6.1-sol": { alias: "GPT-6.1 Sol" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "modelflare",
     icon: "modelflare",
   },
   {
@@ -2807,8 +2700,6 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "alltokens/gpt-6.1-sol": { alias: "GPT-6.1 Sol" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "alltokens",
     icon: "alltokens",
   },
   {
@@ -2858,14 +2749,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "alltokens-si/gpt-6.1-sol": { alias: "GPT-6.1 Sol" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "alltokens_si",
     icon: "alltokens-si",
   },
   {
     name: "APIONE",
     websiteUrl: "https://apione.ai",
-    apiKeyUrl: "https://apione.ai/zh?source=ccswitch",
+    apiKeyUrl: "https://apione.ai/zh",
     // 文档 apione.ai/docs/guides/codex.md：base_url=https://api.apione.ai/v1、wire_api=responses；
     // gpt-6.2-sol 见模型广场 apione.ai/zh/models（2026-11-28），/v1/models 要 Key，未用真 Key 验证
     settingsConfig: {
@@ -2897,14 +2786,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "apione/gpt-6.2-sol": { alias: "GPT-6.2 Sol" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "apione",
     icon: "apione",
   },
   {
     name: "FastAIToken",
     websiteUrl: "https://www.fastaitoken.com",
-    apiKeyUrl: "https://www.fastaitoken.com/register?promo=CC-SWITCH&utm=ccs",
+    apiKeyUrl: "https://www.fastaitoken.com/register",
     // Sub2API 网关：Key 绑定分组，GPT 要用 OpenAI 分组的 Key（docs.fastaitoken.com/docs/api-manual）；
     // 模型列表要登录才能看，模型 ID 取自官方文档示例 gpt-6.1-sol，未用真 Key 验证
     settingsConfig: {
@@ -2936,11 +2823,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
         "fastaitoken/gpt-6.1-sol": { alias: "GPT-6.1 Sol" },
       },
     },
-    isPartner: true,
-    partnerPromotionKey: "fastaitoken",
     icon: "fastaitoken",
   },
-  // ===== 非赞助商预设：应用内展示按显示名排序，此处文件顺序不影响展示 =====
   {
     name: "Tu-zi",
     nameKey: "providerForm.presets.tuzi",
@@ -3832,9 +3716,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     name: "千问AI平台",
     family: "qianwen",
     planKey: "payg",
-    websiteUrl: "https://platform.qianwenai.com/?utm_content=g_20000002971",
-    apiKeyUrl:
-      "https://platform.qianwenai.com/home/api-keys?utm_content=g_20000002972",
+    websiteUrl: "https://platform.qianwenai.com",
+    apiKeyUrl: "https://platform.qianwenai.com/home/api-keys",
     settingsConfig: {
       baseUrl: "https://maas.qianwenaiapi.com/compatible-mode/v1",
       apiKey: "",
@@ -3872,10 +3755,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     name: "千问AI平台 Token Plan",
     family: "qianwen",
     planKey: "tokenPlan",
-    websiteUrl:
-      "https://platform.qianwenai.com/pricing/token-plan?utm_content=g_20000002977",
-    apiKeyUrl:
-      "https://platform.qianwenai.com/home/api-keys?utm_content=g_20000002978",
+    websiteUrl: "https://platform.qianwenai.com/pricing/token-plan",
+    apiKeyUrl: "https://platform.qianwenai.com/home/api-keys",
     settingsConfig: {
       baseUrl: "https://token-plan.maas.qianwenaiapi.com/apps/anthropic",
       apiKey: "",
@@ -3934,8 +3815,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     name: "QwenCloud",
     family: "qwencloud",
     planKey: "payg",
-    websiteUrl: "https://home.qwencloud.com/?utm_content=g_20000002974",
-    apiKeyUrl: "https://home.qwencloud.com/api-keys?utm_content=g_20000002975",
+    websiteUrl: "https://home.qwencloud.com",
+    apiKeyUrl: "https://home.qwencloud.com/api-keys",
     settingsConfig: {
       baseUrl: "https://ap-southeast-1.maas.qwencloudapi.com/apps/anthropic/v1",
       apiKey: "",
@@ -4034,9 +3915,8 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     name: "QwenCloud Token Plan",
     family: "qwencloud",
     planKey: "tokenPlan",
-    websiteUrl:
-      "https://www.qwencloud.com/pricing/token-plan?utm_content=g_20000002980",
-    apiKeyUrl: "https://home.qwencloud.com/api-keys?utm_content=g_20000002981",
+    websiteUrl: "https://www.qwencloud.com/pricing/token-plan",
+    apiKeyUrl: "https://home.qwencloud.com/api-keys",
     settingsConfig: {
       baseUrl: "https://token-plan.maas.qwencloudapi.com/apps/anthropic/v1",
       apiKey: "",
@@ -4213,8 +4093,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     family: "streamlake",
     regionKey: "cn",
     websiteUrl: "https://www.streamlake.com",
-    apiKeyUrl:
-      "https://console.streamlake.com/console/wanqing/api-key?channel=ccswitch",
+    apiKeyUrl: "https://console.streamlake.com/console/wanqing/api-key",
     settingsConfig: {
       baseUrl: "https://wanqing.streamlakeapi.com/api/gateway/v1/endpoints",
       apiKey: "",
@@ -4236,7 +4115,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     family: "streamlake",
     regionKey: "intl",
     websiteUrl: "https://console.streamlake.ai",
-    apiKeyUrl: "https://console.streamlake.ai/console/api-key?channel=ccswitch",
+    apiKeyUrl: "https://console.streamlake.ai/console/api-key",
     settingsConfig: {
       baseUrl: "https://vanchin.streamlake.ai/api/gateway/v1/endpoints",
       apiKey: "",
@@ -6156,7 +6035,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
   {
     name: "PIPELLM",
     websiteUrl: "https://code.pipellm.ai",
-    apiKeyUrl: "https://code.pipellm.ai/login?ref=uvw650za",
+    apiKeyUrl: "https://code.pipellm.ai/login",
     settingsConfig: {
       baseUrl: "https://cc-api.pipellm.ai",
       apiKey: "",

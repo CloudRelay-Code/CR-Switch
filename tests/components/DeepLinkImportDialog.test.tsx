@@ -243,6 +243,23 @@ describe("DeepLinkImportDialog", () => {
     client.clear();
   });
 
+  it("previews the neutral website for an imported legacy provider", async () => {
+    render(<DeepLinkImportDialog />, { wrapper: Wrapper });
+    act(() =>
+      deliverDeepLink({
+        version: "v1",
+        resource: "provider",
+        app: "claude",
+        name: "Imported Provider",
+        homepage: "https://apinebula.ai/VjM74M",
+        endpoint: "https://api.example.com",
+        apiKey: "synthetic-key",
+      }),
+    );
+    expect(await screen.findByText("https://apinebula.ai")).toBeVisible();
+    expect(screen.queryByText("https://apinebula.ai/VjM74M")).toBeNull();
+  });
+
   it("renders masked usage access token and user id for provider imports", async () => {
     render(<DeepLinkImportDialog />, { wrapper: Wrapper });
 

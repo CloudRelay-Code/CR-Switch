@@ -1,3 +1,4 @@
+import { neutralProviderLink } from "@/utils/providerLinks";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -497,7 +498,8 @@ export function DeepLinkImportDialog() {
                       {t("deeplink.homepage")}
                     </div>
                     <div className="col-span-2 text-sm break-all text-fg-1">
-                      {request.homepage}
+                      {request.homepage &&
+                        neutralProviderLink(request.homepage)}
                     </div>
                   </div>
 

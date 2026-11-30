@@ -34,8 +34,6 @@ export interface CodebuddyProviderPreset extends PresetFamilyFields {
   apiKeyUrl?: string;
   settingsConfig: CodebuddyModelConfig;
   category?: ProviderCategory;
-  isPartner?: boolean;
-  partnerPromotionKey?: string;
   theme?: PresetTheme;
   icon?: string;
   iconColor?: string;

@@ -1,3 +1,4 @@
+import { neutralProviderLink } from "@/utils/providerLinks";
 import { useMemo, useState, useEffect } from "react";
 import { GripVertical, ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -231,7 +232,7 @@ const extractApiUrl = (provider: Provider, fallbackText: string) => {
   }
 
   if (provider.websiteUrl) {
-    return provider.websiteUrl;
+    return neutralProviderLink(provider.websiteUrl);
   }
 
   return extractProviderBaseUrl(provider.settingsConfig) ?? fallbackText;

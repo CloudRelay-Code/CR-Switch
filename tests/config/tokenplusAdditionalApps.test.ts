@@ -21,7 +21,7 @@ describe("additional TokenPlus apps", () => {
     it(`offers a branded preset for ${app}`, () => {
       const preset = presets.find((p) => p.name === "TokenPlus");
       expect(preset?.icon).toBe("tokenplus");
-      expect(preset?.partnerPromotionKey).toBe("tokenplus");
+      expect(preset).not.toHaveProperty("partnerPromotionKey");
     });
   }
   it("produces valid Kimi configuration with four models", () => {

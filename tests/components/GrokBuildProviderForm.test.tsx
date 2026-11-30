@@ -64,7 +64,7 @@ describe("GrokBuildProviderForm", () => {
     expect(websiteInput?.value).toBe("https://88api.ai");
     expect(screen.getByRole("link", { name: /API Key/ })).toHaveAttribute(
       "href",
-      "https://88api.ai/sign-up?aff=HSGY",
+      "https://88api.ai/sign-up",
     );
   });
 

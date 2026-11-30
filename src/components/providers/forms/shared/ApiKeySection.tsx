@@ -1,3 +1,4 @@
+import { neutralProviderLink } from "@/utils/providerLinks";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import ApiKeyInput from "../ApiKeyInput";
@@ -18,9 +19,7 @@ interface ApiKeySectionProps {
   disabled?: boolean;
   /** 保存时会校验 Key 非空的表单才传；官方 / 云厂商 / 禁用时不标星 */
   required?: boolean;
-  isPartner?: boolean;
-  partnerPromotionKey?: string;
-  /** 输入框下方的说明；有推广语时让位给推广语 */
+  /** 输入框下方的说明 */
   hint?: ReactNode;
 }
 
@@ -35,7 +34,6 @@ export function ApiKeySection({
   placeholder,
   disabled,
   required = false,
-  partnerPromotionKey,
   hint,
 }: ApiKeySectionProps) {
   const { t } = useTranslation();
@@ -57,14 +55,7 @@ export function ApiKeySection({
     category !== "official" &&
     category !== "cloud_provider";
 
-  const showLink = shouldShowLink && Boolean(websiteUrl);
-  // 推广语跟着「获取 API Key」走，按输入框说明文字的样式写在框下面（v7 不画推广框）
-  const promotion =
-    showLink && partnerPromotionKey
-      ? t(`providerForm.partnerPromotion.${partnerPromotionKey}`, {
-          defaultValue: "",
-        })
-      : "";
+  const link = shouldShowLink ? neutralProviderLink(websiteUrl) : "";
 
   return (
     <ApiKeyInput
@@ -80,9 +71,9 @@ export function ApiKeySection({
       disabled={isDisabled}
       required={isRequired}
       labelAside={
-        showLink ? (
+        link ? (
           <a
-            href={websiteUrl}
+            href={link}
             target="_blank"
             rel="noopener noreferrer"
             className="text-caption text-blue-400 dark:text-blue-500 hover:text-blue-500 dark:hover:text-blue-400 transition-colors"
@@ -91,7 +82,7 @@ export function ApiKeySection({
           </a>
         ) : null
       }
-      hint={promotion || hint || undefined}
+      hint={hint}
     />
   );
 }
