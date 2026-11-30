@@ -68,9 +68,6 @@ pub(crate) use live::{
 use live::remove_provider_from_live;
 use usage::validate_usage_script;
 
-/// Codex official providers are safe to select during takeover: Codex keeps
-/// ownership of the active ChatGPT login and the proxy only forwards the
-/// authenticated request. Other apps' official providers retain the block.
 /// Claude Desktop 直连模式下用不了要经路由的卡。
 fn desktop_needs_routing_error() -> AppError {
     AppError::localized(
@@ -80,9 +77,33 @@ fn desktop_needs_routing_error() -> AppError {
     )
 }
 
+/// Gemini and Antigravity can declare authentication separately from the card's category.
+/// Use the direct client's rules wherever this category controls account capabilities.
+pub(crate) fn has_effective_official_category(app: &AppType, provider: &Provider) -> bool {
+    match app {
+        AppType::Gemini => gemini_direct::is_official(provider),
+        AppType::Agy => agy_direct::is_official(provider),
+        _ => provider.has_official_category(),
+    }
+}
+
+/// Older Codex account cards can carry a native login without an official category.
+pub(crate) fn is_official_account(app: &AppType, provider: &Provider) -> bool {
+    if *app == AppType::Codex {
+        codex_direct::is_official(provider)
+    } else {
+        has_effective_official_category(app, provider)
+    }
+}
+
+/// Codex keeps ownership of its active ChatGPT login during proxy takeover.
 pub fn official_provider_supports_proxy_takeover(app_type: &AppType, provider: &Provider) -> bool {
     matches!(app_type, AppType::Codex)
         && crate::proxy::providers::is_codex_official_provider(provider)
+}
+
+pub(crate) fn blocked_from_routing(app: &AppType, provider: &Provider) -> bool {
+    is_official_account(app, provider) && !official_provider_supports_proxy_takeover(app, provider)
 }
 
 /// 统一会话开关变更后，立即按新开关状态重写当前官方 Codex 供应商的选路（关键字段），
@@ -7588,9 +7609,7 @@ impl ProviderService {
         if crate::mode::current::is_proxy(&app_type) {
             // 代理模式：只换代理路由，直连指针不变。契约没变时客户端文件不读也不写；
             // 变了在同一个操作里先改写客户端，再发布路由。
-            if _provider.has_official_category()
-                && !official_provider_supports_proxy_takeover(&app_type, _provider)
-            {
+            if blocked_from_routing(&app_type, _provider) {
                 return Err(AppError::localized(
                     "switch.official_blocked_by_proxy",
                     "路由模式下不能切换到官方供应商，使用代理访问官方 API 可能导致账号被封禁。请先退出路由模式，或选择第三方供应商。",

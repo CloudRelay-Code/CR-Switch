@@ -19,6 +19,119 @@ fn now() -> chrono::DateTime<chrono::Local> {
 }
 
 #[test]
+fn auth_kind_controls_google_family_tray_actions_and_usage() {
+    use crate::test_support::google_family_card;
+    use serde_json::json;
+
+    for app in [AppType::Gemini, AppType::Agy] {
+        for (id, category, mut meta, official) in [
+            (
+                "login",
+                "third_party",
+                json!({"authKind": "google_official", "partnerPromotionKey": "packycode"}),
+                true,
+            ),
+            (
+                "key",
+                "official",
+                json!({"authKind": "packycode", "partnerPromotionKey": "google-official"}),
+                false,
+            ),
+            (
+                "old-login",
+                "third_party",
+                json!({"partnerPromotionKey": "google-official"}),
+                true,
+            ),
+            (
+                "old-key",
+                "official",
+                json!({"partnerPromotionKey": "packycode"}),
+                false,
+            ),
+            ("standard-login", "official", json!({}), true),
+            ("standard-key", "third_party", json!({}), false),
+            (
+                "Google renamed",
+                "third_party",
+                json!({}),
+                app == AppType::Gemini,
+            ),
+        ] {
+            meta["usage_script"] =
+                json!({"enabled": true, "language": "javascript", "code": "return {}"});
+            let row = google_family_card(id, category, meta);
+            let entry = provider_entry(&app, &row, &TrayAccountLabels::default());
+            assert_eq!(entry.official, official, "{app} {id}");
+            assert_eq!(entry.blocked_from_routing, official, "{app} {id}");
+            assert_eq!(
+                tray_usage_source(&app, &row),
+                (!official).then_some(TrayUsageSource::Script),
+                "{app} {id}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn auth_kind_hides_stale_google_login_in_both_failover_menus() {
+    use crate::test_support::{google_family_card, TestHome};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    let _home = TestHome::new();
+    let app = AppType::Gemini;
+    let db = Arc::new(crate::database::Database::memory().unwrap());
+    for row in [
+        google_family_card(
+            "login",
+            "third_party",
+            json!({"partnerPromotionKey": "google-official"}),
+        ),
+        google_family_card("key", "official", json!({"authKind": "packycode"})),
+    ] {
+        db.save_provider(&app, &row).unwrap();
+        db.add_to_failover_queue(&app, &row.id).unwrap();
+    }
+    crate::mode::state::update(&crate::live::engine::DeviceStore::for_device(), |live| {
+        let mode = live.apps.entry(app.as_str().into()).or_default();
+        mode.mode = Some(crate::mode::state::Mode::Proxy);
+        mode.proxy_route = Some("key".into());
+    })
+    .unwrap();
+    let mut config = db.get_proxy_config_for_app(&app).await.unwrap();
+    config.auto_failover_enabled = true;
+    db.update_proxy_config_for_app(config).await.unwrap();
+    let desktop = tauri::test::mock_builder()
+        .manage(AppState::new(db))
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let queue = crate::commands::get_failover_queue(desktop.state(), app.as_str().into())
+        .await
+        .unwrap();
+    assert_eq!(
+        queue
+            .iter()
+            .map(|item| item.provider_id.as_str())
+            .collect::<Vec<_>>(),
+        ["key"]
+    );
+    let snapshot = collect_app_snapshot(
+        &desktop.state::<AppState>(),
+        &en(),
+        &crate::settings::AppSettings::default(),
+        &app,
+        None,
+        &[],
+        &TrayAccountLabels::default(),
+    )
+    .unwrap();
+    assert_eq!(snapshot.mode, TrayMode::Failover);
+    assert_eq!(snapshot.queue, ["key"]);
+}
+
+#[test]
 fn an_unreadable_provider_is_left_out_of_the_tray_instead_of_breaking_it() {
     use std::sync::Arc;
     let state = AppState::new(Arc::new(crate::database::Database::memory().unwrap()));

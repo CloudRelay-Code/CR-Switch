@@ -25,6 +25,9 @@ use crate::app_config::AppType;
 use crate::error::AppError;
 use crate::provider::Provider;
 use crate::provider_kind::ProviderKind;
+use crate::services::provider::{
+    blocked_from_routing, has_effective_official_category, is_official_account,
+};
 use crate::services::usage_cache::UsageCache;
 use crate::store::AppState;
 
@@ -1196,7 +1199,8 @@ fn tray_usage_source(app_type: &AppType, provider: &Provider) -> Option<TrayUsag
         return Some(TrayUsageSource::Subscription);
     }
     (provider.has_usage_script_enabled()
-        && (!provider.has_official_category() || provider_uses_official_subscription(provider)))
+        && (!has_effective_official_category(app_type, provider)
+            || provider_uses_official_subscription(provider)))
     .then_some(TrayUsageSource::Script)
 }
 
@@ -1276,18 +1280,6 @@ fn cached_usage_view(
 }
 
 // ─── 「需要路由」判定（镜像前端 `providerNeedsRouting`）──────────────────────────────
-
-/// 官方账号卡（同前端 `isOfficialAccount`）：Codex 早期绑定托管账号的官方卡没有 category，按身份认。
-fn is_official_account(app: &AppType, provider: &Provider) -> bool {
-    provider.has_official_category()
-        || (*app == AppType::Codex && crate::proxy::providers::is_codex_official_provider(provider))
-}
-
-/// 官方订阅不经过路由（Codex 官方卡除外）：路由 / 聚合下不能选。
-fn blocked_from_routing(app: &AppType, provider: &Provider) -> bool {
-    is_official_account(app, provider)
-        && !crate::services::provider::official_provider_supports_proxy_takeover(app, provider)
-}
 
 /// Codex / Grok Build 配置里当前供应商的 `wire_api`；TOML 读不懂时退回唯一的一条赋值。
 fn codex_wire_api(config_text: &str) -> Option<String> {
@@ -1692,7 +1684,11 @@ fn collect_app_snapshot(
             .get_failover_queue(app)?
             .into_iter()
             .map(|item| item.provider_id)
-            .filter(|id| rows.contains_key(id))
+            .filter(|id| {
+                rows.get(id).is_some_and(|row| {
+                    crate::proxy::provider_router::provider_supports_failover(app, row)
+                })
+            })
             .collect()
     } else {
         Vec::new()

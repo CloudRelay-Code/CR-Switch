@@ -3,6 +3,29 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
+/// A renamed Gemini/Antigravity card with an endpoint, as can occur in an imported database.
+pub(crate) fn google_family_card(
+    id: &str,
+    category: &str,
+    meta: serde_json::Value,
+) -> crate::provider::Provider {
+    let mut card = crate::provider::Provider::with_id(
+        id.into(),
+        id.into(),
+        serde_json::json!({
+            "env": {
+                "GEMINI_API_KEY": "test-key",
+                "GOOGLE_GEMINI_BASE_URL": "https://relay.example/v1"
+            },
+            "config": {}
+        }),
+        None,
+    );
+    card.category = Some(category.into());
+    card.meta = Some(serde_json::from_value(meta).expect("deserialize saved metadata"));
+    card
+}
+
 /// Process environment changes that last as long as the guard. On drop every
 /// variable goes back to what it was before (set again, or removed if it was
 /// unset), last change first.

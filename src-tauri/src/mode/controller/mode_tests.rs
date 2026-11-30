@@ -2871,6 +2871,56 @@ async fn gemini_official_switch_selects_the_google_login() {
 
 #[tokio::test]
 #[serial]
+async fn gemini_auth_kind_controls_explicit_routes_and_provider_switches() {
+    use crate::test_support::google_family_card;
+
+    let _home = Home::new();
+    seed_gemini(GEMINI_USER_ENV, GEMINI_USER_SETTINGS);
+    let app = AppType::Gemini;
+    let ordinary = google_family_card("ordinary", "third_party", json!({}));
+    let key = google_family_card(
+        "renamed-key",
+        "official",
+        json!({"authKind": "packycode", "partnerPromotionKey": "google-official"}),
+    );
+    let login = google_family_card(
+        "renamed-login",
+        "third_party",
+        json!({"authKind": "google_official", "partnerPromotionKey": "packycode"}),
+    );
+    assert!(check_stack_member(&app, &login).is_err());
+    check_stack_member(&app, &key).expect("key card");
+    let state = state_with(app.clone(), &[ordinary, key, login], "ordinary").await;
+    let before = gemini_env();
+    assert!(enter_with_route(&state, &app, false, Some("renamed-login"))
+        .await
+        .is_err());
+    assert!(!current::is_proxy(&app));
+    assert_eq!(gemini_env(), before);
+
+    enter_with_route(&state, &app, false, Some("renamed-key"))
+        .await
+        .expect("enter with key");
+    let routed = gemini_env();
+    let error = ProviderService::switch(&state, app.clone(), "renamed-login").unwrap_err();
+    assert!(matches!(
+        error,
+        AppError::Localized {
+            key: "switch.official_blocked_by_proxy",
+            ..
+        }
+    ));
+    assert_eq!(in_use(&state, &app).as_deref(), Some("renamed-key"));
+    assert_eq!(gemini_env(), routed);
+    ProviderService::switch(&state, app.clone(), "ordinary").expect("ordinary card");
+    ProviderService::switch(&state, app.clone(), "renamed-key")
+        .expect("key with official category");
+    assert_eq!(in_use(&state, &app).as_deref(), Some("renamed-key"));
+    exit(&state, &app).await.expect("exit");
+}
+
+#[tokio::test]
+#[serial]
 async fn gemini_proxy_contract_follows_the_route_model_and_skips_same_contract_routes() {
     let _home = Home::new();
     seed_gemini(GEMINI_USER_ENV, GEMINI_USER_SETTINGS);

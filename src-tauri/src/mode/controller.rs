@@ -37,7 +37,9 @@ use crate::proxy::loopback_probe;
 use crate::services::provider::codex_client_catalog;
 use crate::services::provider::codex_direct::{self, Owner};
 use crate::services::provider::codex_official_models;
-use crate::services::provider::{claude_direct, gemini_direct, grok_direct};
+use crate::services::provider::{
+    blocked_from_routing, claude_direct, gemini_direct, grok_direct, is_official_account,
+};
 use crate::store::AppState;
 
 use super::contract;
@@ -901,9 +903,7 @@ fn spawn_loopback_check(state: &AppState, app: &AppType, notify: bool) {
 }
 
 async fn warn_if_official_route(state: &AppState, app: &AppType, route: &Provider) {
-    if route.has_official_category()
-        && !crate::services::provider::official_provider_supports_proxy_takeover(app, route)
-    {
+    if blocked_from_routing(app, route) {
         state
             .proxy_service
             .emit(
@@ -1235,9 +1235,7 @@ pub async fn set_route(
 
 /// 代理模式下不能切到不支持代理的官方供应商（Codex 官方账号走客户端自己的登录，除外）。
 pub fn reject_unsupported_official(app: &AppType, provider: &Provider) -> Result<(), String> {
-    if provider.has_official_category()
-        && !crate::services::provider::official_provider_supports_proxy_takeover(app, provider)
-    {
+    if blocked_from_routing(app, provider) {
         return Err(
             "代理模式下不能切换到官方供应商 (Cannot switch to an official provider in proxy mode)"
                 .to_string(),
@@ -1269,11 +1267,7 @@ impl StackWriteError {
 /// 但它靠客户端自己的登录做账号校验，不能当 Stack 目标。Codex 的行还要能解析：它的模型要
 /// 写进目录。
 fn check_stack_member(app: &AppType, provider: &Provider) -> Result<(), String> {
-    let official = match app {
-        AppType::Codex => codex_direct::is_official(provider),
-        _ => provider.has_official_category(),
-    };
-    if official {
+    if is_official_account(app, provider) {
         return Err(
             "官方账号不能加入聚合 (An official account cannot join the aggregation)".to_string(),
         );
