@@ -38,6 +38,8 @@ jobs:
           tests/config/whatsNewEntries.test.ts tests/components/GeminiFormFields.test.tsx
           tests/hooks/useApiKeyLink.test.tsx tests/components/ApiKeySection.test.tsx
           tests/components/ProviderCardActions.test.tsx tests/components/ProviderCard.website.test.tsx
-          tests/components/DeepLinkImportDialog.test.tsx tests/components/NewLayoutDialog.test.tsx
+          tests/components/DeepLinkImportDialog.test.tsx tests/components/EditProviderDialog.test.tsx
+          tests/components/UniversalProviderFormModal.test.tsx tests/integration/App.test.tsx
+          tests/components/NewLayoutDialog.test.tsx
           tests/integration/manualReleaseStartup.test.tsx tests/components/AboutSection.manualRelease.test.tsx
           tests/components/DatabaseUpgrade.manualRelease.test.tsx
