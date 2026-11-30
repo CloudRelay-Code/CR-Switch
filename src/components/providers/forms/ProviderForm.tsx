@@ -3224,12 +3224,6 @@ function ProviderFormFull({
               category={category}
               shouldShowApiKeyLink={shouldShowGeminiApiKeyLink}
               websiteUrl={geminiWebsiteUrl}
-              partnerPromotionKey={
-                selectedPresetEntry &&
-                "partnerPromotionKey" in selectedPresetEntry.preset
-                  ? selectedPresetEntry.preset.partnerPromotionKey
-                  : initialData?.meta?.partnerPromotionKey
-              }
               shouldShowSpeedTest={shouldShowSpeedTest}
               baseUrl={geminiBaseUrl}
               onBaseUrlChange={handleGeminiBaseUrlChange}

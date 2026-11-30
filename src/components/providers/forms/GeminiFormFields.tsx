@@ -30,7 +30,6 @@ interface GeminiFormFieldsProps {
   category?: ProviderCategory;
   shouldShowApiKeyLink: boolean;
   websiteUrl: string;
-  partnerPromotionKey?: string;
 
   // Base URL
   shouldShowSpeedTest: boolean;
@@ -61,7 +60,6 @@ export function GeminiFormFields({
   category,
   shouldShowApiKeyLink,
   websiteUrl,
-  partnerPromotionKey,
   shouldShowSpeedTest,
   baseUrl,
   onBaseUrlChange,
