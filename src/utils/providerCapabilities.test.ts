@@ -6,6 +6,7 @@ import {
   resolveCodexOfficialIdentity,
   supportsOfficialProxyTakeover,
   supportsConnectivityCheck,
+  supportsFailover,
   isOfficialAccount,
 } from "@/utils/providerCapabilities";
 
@@ -29,6 +30,8 @@ describe.each(["gemini", "agy"] as const)(
       expect(isOfficialAccount(app, keyed)).toBe(false);
       expect(supportsConnectivityCheck(app, oauth)).toBe(false);
       expect(supportsConnectivityCheck(app, keyed)).toBe(true);
+      expect(supportsFailover(app, oauth)).toBe(false);
+      expect(supportsFailover(app, keyed)).toBe(true);
       expect(
         isOfficialAccount(
           app,
