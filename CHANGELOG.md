@@ -2,7 +2,7 @@
 
 CR-Switch releases are listed first. The entries below record the upstream CC-Switch project history.
 
-## CR-Switch r1
+## CR-Switch r1 (installation version 4.0.46)
 
 - Removed promotional content and referral links while preserving provider presets and existing installation data.
 - Application updates are available from [CR-Switch Releases](https://github.com/CloudRelay-Code/CR-Switch/releases).

@@ -1,0 +1,19 @@
+{
+  "version": "4.0.46",
+  "items": [
+    {
+      "type": "new",
+      "zh": "CR-Switch 首版保留已有供应商和配置，移除应用内推广。",
+      "zh-TW": "CR-Switch 首版保留既有供應商與設定，移除應用程式內的推廣。",
+      "en": "CR-Switch keeps your existing providers and settings and removes in-app promotions.",
+      "ja": "CR-Switch は既存のプロバイダーと設定を引き継ぎ、アプリ内の広告を削除しました。"
+    },
+    {
+      "type": "improve",
+      "zh": "新版从 CR-Switch 发布页手动安装。配置目录和导入链接继续可用。",
+      "zh-TW": "新版可從 CR-Switch 發行頁手動安裝。設定目錄與匯入連結仍可使用。",
+      "en": "Install updates manually from CR-Switch Releases. Existing data paths and import links still work.",
+      "ja": "更新はリリースページから手動で行います。既存データとインポート用リンクを引き継ぎます。"
+    }
+  ]
+}
