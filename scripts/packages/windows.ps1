@@ -17,15 +17,19 @@ function Read-MsiProperties([string] $Path) {
     return $properties
 }
 
-function Invoke-Msi([string] $Label, [string[]] $Arguments) {
+function Invoke-Msi([string] $Label, [string] $Operation, [string] $Package, [string[]] $Properties = @()) {
     $log = Join-Path $env:RUNNER_TEMP "$Label.log"
     $start = [Diagnostics.ProcessStartInfo]::new('msiexec.exe')
     $start.UseShellExecute = $false
-    foreach ($argument in $Arguments + @('/qn', '/norestart', '/L*v', $log)) {
-        $start.ArgumentList.Add($argument)
-    }
+    # msiexec expects PROPERTY="value with spaces". ArgumentList produces
+    # "PROPERTY=value with spaces", which opens its usage dialog before a log exists.
+    $start.Arguments = ('{0} "{1}" /qn /norestart /L*v "{2}" {3}' -f $Operation, $Package, $log, ($Properties -join ' '))
+    Write-Host "Running $Label"
     $process = [Diagnostics.Process]::Start($start)
-    if (-not $process.WaitForExit(300000)) { throw "$Label exceeded five minutes. See $log" }
+    if (-not $process.WaitForExit(300000)) {
+        if (Test-Path $log) { Get-Content $log -Tail 30 }
+        throw "$Label exceeded five minutes. See $log"
+    }
     if ($process.ExitCode -notin 0, 3010) {
         Select-String -Path $log -Pattern 'Return value 3' -Context 4,1
         throw "$Label returned $($process.ExitCode). See $log"
@@ -108,7 +112,7 @@ if (@(Get-InstalledEntries).Count -ne 0) { throw 'Existing installation on this 
 # the unmarked build-output executable used by the portable ZIP. Extract the MSI's
 # own payload as the independent reference for shortcuts, installation and deep links.
 $imageDir = Join-Path $env:RUNNER_TEMP 'msi-reference'
-Invoke-Msi 'extract-msi' @('/a', $msi, "TARGETDIR=$imageDir")
+Invoke-Msi 'extract-msi' '/a' $msi ('TARGETDIR="{0}"' -f $imageDir)
 $payloads = @(Get-ChildItem -Path $imageDir -Recurse -File -Filter 'cc-switch.exe')
 if ($payloads.Count -ne 1) { throw "Unexpected MSI executable count: $($payloads.Count)" }
 $msiExeHash = (Get-FileHash $payloads[0].FullName).Hash
@@ -121,18 +125,18 @@ $shell = New-Object -ComObject WScript.Shell
 $defaultDir = Join-Path $env:LOCALAPPDATA 'Programs\CC Switch'
 if (Test-Path -LiteralPath $defaultDir) { throw "Existing files at $defaultDir" }
 
-Invoke-Msi 'fresh-install' @('/i', $msi)
+Invoke-Msi 'fresh-install' '/i' $msi
 Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
-Invoke-Msi 'remove-fresh' @('/x', $msi)
+Invoke-Msi 'remove-fresh' '/x' $msi
 
 foreach ($scenario in 'default', 'custom') {
     $expectedDir = $defaultDir
-    $installArgs = @('/i', $oldMsi, 'CREATEDESKTOPSHORTCUT=1')
+    $properties = @('CREATEDESKTOPSHORTCUT=1')
     if ($scenario -eq 'custom') {
         $expectedDir = Join-Path $env:RUNNER_TEMP 'Custom CC Switch'
-        $installArgs += "INSTALLDIR=$expectedDir"
+        $properties += 'INSTALLDIR="{0}"' -f $expectedDir
     }
-    Invoke-Msi "$scenario-old" $installArgs
+    Invoke-Msi "$scenario-old" '/i' $oldMsi $properties
     $binary = Join-Path $expectedDir 'cc-switch.exe'
     $oldHash = (Get-FileHash $binary).Hash
     Assert-Shortcut "$desktop/CC Switch.lnk" $oldHash
@@ -146,7 +150,7 @@ foreach ($scenario in 'default', 'custom') {
     if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
     New-ItemProperty $runKey -Name 'CC Switch' -Value $startup -PropertyType String -Force | Out-Null
 
-    Invoke-Msi "$scenario-upgrade" @('/i', $msi)
+    Invoke-Msi "$scenario-upgrade" '/i' $msi
     $entries = @(Get-InstalledEntries)
     if ($entries.Count -ne 1 -or $entries[0].DisplayName -ne 'CR-Switch') {
         throw 'Expected one CR-Switch entry in installed applications'
@@ -165,7 +169,7 @@ foreach ($scenario in 'default', 'custom') {
     if ((Get-ItemPropertyValue $runKey 'CC Switch') -ne $startup) { throw 'Auto-launch entry changed' }
     python scripts/packages/verify.py verify
     Remove-ItemProperty $runKey -Name 'CC Switch'
-    Invoke-Msi "$scenario-remove" @('/x', $msi)
+    Invoke-Msi "$scenario-remove" '/x' $msi
 }
 $msiSignature = (Get-AuthenticodeSignature $msi).Status
 $exeSignature = (Get-AuthenticodeSignature $exe).Status
