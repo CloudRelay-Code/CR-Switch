@@ -1,3 +1,4 @@
+import type { AppId } from "@/lib/api/types";
 import type {
   CustomEndpoint,
   ProviderAuthKind,
@@ -98,4 +99,21 @@ export function resolveGeminiAuthKind(
   )
     ? "packycode"
     : undefined;
+}
+
+/** Preserve an old Gemini-family identity when saving the current metadata format. */
+export function providerMetaForSave(
+  app: AppId | undefined,
+  meta: ProviderMeta,
+): ProviderMeta {
+  if (!("isPartner" in meta || "partnerPromotionKey" in meta)) return meta;
+  const { isPartner, partnerPromotionKey, ...current } = meta;
+  if (
+    partnerPromotionKey &&
+    (app === undefined || app === "gemini" || app === "agy")
+  ) {
+    const identity = resolveGeminiAuthKind(app ?? "gemini", { meta });
+    if (identity) current.authKind = identity;
+  }
+  return current;
 }

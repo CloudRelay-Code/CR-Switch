@@ -13,6 +13,32 @@ function mkProvider(overrides: Partial<Provider> = {}): Provider {
   return { id: "p1", name: "Test", settingsConfig: {}, ...overrides };
 }
 
+describe.each(["gemini", "agy"] as const)(
+  "%s authentication identity",
+  (app) => {
+    it("uses explicit OAuth and API-key metadata when the category disagrees", () => {
+      const oauth = mkProvider({
+        category: "third_party",
+        meta: { authKind: "google_official" },
+      });
+      const keyed = mkProvider({
+        category: "official",
+        meta: { authKind: "packycode", partnerPromotionKey: "google-official" },
+      });
+      expect(isOfficialAccount(app, oauth)).toBe(true);
+      expect(isOfficialAccount(app, keyed)).toBe(false);
+      expect(supportsConnectivityCheck(app, oauth)).toBe(false);
+      expect(supportsConnectivityCheck(app, keyed)).toBe(true);
+      expect(
+        isOfficialAccount(
+          app,
+          mkProvider({ meta: { partnerPromotionKey: "google-official" } }),
+        ),
+      ).toBe(true);
+    });
+  },
+);
+
 describe("Kimi official account identity", () => {
   it.each([
     "oauth/kimi-code",

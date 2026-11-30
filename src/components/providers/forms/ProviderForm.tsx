@@ -91,6 +91,7 @@ import {
 } from "@/utils/providerConfigUtils";
 import {
   mergeProviderMeta,
+  providerMetaForSave,
   resolveGeminiAuthKind,
 } from "@/utils/providerMetaUtils";
 import {
@@ -2382,8 +2383,7 @@ function ProviderFormFull({
         nextMeta.billingMultiplier = billingMultiplier.trim();
       else delete nextMeta.billingMultiplier;
     }
-    delete nextMeta.partnerPromotionKey;
-    payload.meta = nextMeta;
+    payload.meta = providerMetaForSave(appId, nextMeta);
 
     await onSubmit(payload);
   };

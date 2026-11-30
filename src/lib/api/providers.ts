@@ -9,6 +9,7 @@ import type {
 } from "@/types";
 import type { AppId } from "./types";
 import type { RouteSwitchResult } from "@/types/proxy";
+import { providerMetaForSave } from "@/utils/providerMetaUtils";
 import { neutralProviderLink } from "@/utils/providerLinks";
 
 export interface ProviderSortUpdate {
@@ -106,6 +107,16 @@ function withNeutralWebsite<T extends { websiteUrl?: string }>(provider: T): T {
   return { ...provider, websiteUrl: neutralProviderLink(provider.websiteUrl) };
 }
 
+function providerForSave<T extends Provider | UniversalProvider>(
+  provider: T,
+  app?: AppId,
+): T {
+  const normalized = withNeutralWebsite(provider);
+  return provider.meta
+    ? { ...normalized, meta: providerMetaForSave(app, provider.meta) }
+    : normalized;
+}
+
 export const providersApi = {
   async getAll(appId: AppId): Promise<Record<string, Provider>> {
     return await invoke("get_providers", { app: appId });
@@ -122,7 +133,7 @@ export const providersApi = {
     editorSave?: ProviderEditorSave,
   ): Promise<boolean> {
     return await invoke("add_provider", {
-      provider: withNeutralWebsite(provider),
+      provider: providerForSave(provider, appId),
       app: appId,
       addToLive,
       ...(editorSave ? { editorSave } : {}),
@@ -136,7 +147,7 @@ export const providersApi = {
     editorSave?: ProviderEditorSave,
   ): Promise<boolean> {
     return await invoke("update_provider", {
-      provider: withNeutralWebsite(provider),
+      provider: providerForSave(provider, appId),
       app: appId,
       originalId,
       ...(editorSave ? { editorSave } : {}),
@@ -352,7 +363,7 @@ export const universalProvidersApi = {
    */
   async upsert(provider: UniversalProvider): Promise<boolean> {
     return await invoke("upsert_universal_provider", {
-      provider: withNeutralWebsite(provider),
+      provider: providerForSave(provider),
     });
   },
 

@@ -36,6 +36,8 @@ jobs:
         run: >-
           pnpm test:unit tests/config/crSwitchPolicy.test.ts tests/config/readmeParity.test.ts
           tests/config/whatsNewEntries.test.ts tests/components/GeminiFormFields.test.tsx
+          src/utils/providerCapabilities.test.ts tests/utils/providerMetaUtils.test.ts
+          tests/hooks/useProviderActions.test.tsx tests/components/ProviderForm.billingMultiplier.test.tsx
           tests/hooks/useApiKeyLink.test.tsx tests/components/ApiKeySection.test.tsx
           tests/components/ProviderCardActions.test.tsx tests/components/ProviderCard.website.test.tsx
           tests/components/DeepLinkImportDialog.test.tsx tests/components/EditProviderDialog.test.tsx
