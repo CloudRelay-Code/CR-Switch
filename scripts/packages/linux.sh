@@ -27,10 +27,28 @@ sudo apt-get install -y "$PWD/$prefix.deb"
 test "$(dpkg-query -W -f='${Version}' cc-switch)" = "$version"
 test -x /usr/bin/cc-switch
 desktop=/usr/share/applications/cc-switch.desktop
-grep -Fx 'Name=CR-Switch' "$desktop"
-grep -Fx 'StartupWMClass=cc-switch' "$desktop"
-grep -Fx 'Icon=cc-switch' "$desktop"
-grep -F 'x-scheme-handler/ccswitch' "$desktop"
+test_uri='ccswitch://v1/import?source=package-test'
+launcher=$(mktemp -d)
+cat > "$launcher/cc-switch" <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" > "$CR_URI_CAPTURE"
+SH
+chmod +x "$launcher/cc-switch"
+verify_desktop() {
+    local desktop_file=$1 capture
+    grep -Fx 'Name=CR-Switch' "$desktop_file"
+    grep -Fx 'StartupWMClass=cc-switch' "$desktop_file"
+    grep -Fx 'Icon=cc-switch' "$desktop_file"
+    grep -F 'x-scheme-handler/ccswitch' "$desktop_file"
+    capture=$(mktemp)
+    PATH="$launcher:$PATH" CR_URI_CAPTURE="$capture" gio launch "$desktop_file" "$test_uri"
+    for _ in {1..50}; do
+        [[ ! -s "$capture" ]] || break
+        sleep 0.1
+    done
+    test "$(cat "$capture")" = "$test_uri"
+}
+verify_desktop "$desktop"
 gio mime x-scheme-handler/ccswitch | grep -F 'cc-switch.desktop'
 python3 scripts/packages/verify.py verify
 
@@ -44,7 +62,7 @@ sudo rpm --root "$rpm_root" --initdb
 sudo rpm --root "$rpm_root" -i --nodeps --noscripts --notriggers "$old_rpm"
 sudo rpm --root "$rpm_root" -U --nodeps --noscripts --notriggers "$PWD/$prefix.rpm"
 test "$(sudo rpm --root "$rpm_root" -q --qf '%{VERSION}' cc-switch)" = "$version"
-grep -Fx 'Name=CR-Switch' "$rpm_root$desktop"
+verify_desktop "$rpm_root$desktop"
 
 # Portable users replace the AppImage at its existing path.
 old_image=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.AppImage")
@@ -56,5 +74,6 @@ mkdir "$RUNNER_TEMP/appimage-check"
 (cd "$RUNNER_TEMP/appimage-check" && "$portable" --appimage-extract > /dev/null)
 app_root="$RUNNER_TEMP/appimage-check/squashfs-root"
 test -x "$app_root/usr/bin/cc-switch"
+verify_desktop "$app_root/cc-switch.desktop"
 python3 scripts/packages/verify.py verify
 printf 'Linux %s · %s · deb upgrade, RPM payload upgrade, AppImage replacement, and data digest passed.\n' "$PACKAGE_ARCH" "$version" >> "$GITHUB_STEP_SUMMARY"
