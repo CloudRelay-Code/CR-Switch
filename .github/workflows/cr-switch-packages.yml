@@ -32,7 +32,7 @@ jobs:
             arch: x86_64
           - os: windows-11-arm
             arch: arm64
-          - os: macos-15
+          - os: macos-15-intel
             arch: universal
     env:
       PACKAGE_ARCH: ${{ matrix.arch }}

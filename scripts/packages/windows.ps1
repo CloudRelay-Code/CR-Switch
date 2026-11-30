@@ -44,7 +44,7 @@ function Assert-Shortcut([string] $Path, [string] $ExpectedHash) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing shortcut $Path" }
     $shortcut = $shell.CreateShortcut($Path)
     if ((Get-FileHash -LiteralPath $shortcut.TargetPath).Hash -ne $ExpectedHash) {
-        throw "Wrong target in $Path"
+        throw "Wrong executable in shortcut $Path (target $($shortcut.TargetPath))"
     }
 }
 
@@ -104,6 +104,14 @@ if ([version]$new.ProductVersion -le [version]$old.ProductVersion -or [version]$
     throw 'The candidate must have a higher installer version'
 }
 if (@(Get-InstalledEntries).Count -ne 0) { throw 'Existing installation on this runner' }
+# Tauri marks the executable inside each package with its bundle type, then restores
+# the unmarked build-output executable used by the portable ZIP. Extract the MSI's
+# own payload as the independent reference for shortcuts, installation and deep links.
+$imageDir = Join-Path $env:RUNNER_TEMP 'msi-reference'
+Invoke-Msi 'extract-msi' @('/a', $msi, "TARGETDIR=$imageDir")
+$payloads = @(Get-ChildItem -Path $imageDir -Recurse -File -Filter 'cc-switch.exe')
+if ($payloads.Count -ne 1) { throw "Unexpected MSI executable count: $($payloads.Count)" }
+$msiExeHash = (Get-FileHash $payloads[0].FullName).Hash
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $programs = [Environment]::GetFolderPath('Programs')
 $installKey = "HKCU:\Software\$($old.Manufacturer)\CC Switch"
@@ -114,7 +122,7 @@ $defaultDir = Join-Path $env:LOCALAPPDATA 'Programs\CC Switch'
 if (Test-Path -LiteralPath $defaultDir) { throw "Existing files at $defaultDir" }
 
 Invoke-Msi 'fresh-install' @('/i', $msi)
-Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $exeHash
+Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
 Invoke-Msi 'remove-fresh' @('/x', $msi)
 
 foreach ($scenario in 'default', 'custom') {
@@ -133,7 +141,8 @@ foreach ($scenario in 'default', 'custom') {
         throw "Unexpected previous $scenario path"
     }
     # Seed the auto-launch entry an existing user can enable through the app.
-    $startup = '"' + $binary + '"'
+    # auto-launch 0.5 writes the path followed by a space and joined arguments.
+    $startup = $binary + ' '
     if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
     New-ItemProperty $runKey -Name 'CC Switch' -Value $startup -PropertyType String -Force | Out-Null
 
@@ -143,14 +152,14 @@ foreach ($scenario in 'default', 'custom') {
         throw 'Expected one CR-Switch entry in installed applications'
     }
     if ((Get-ItemPropertyValue $installKey 'InstallDir').TrimEnd('\') -ne $expectedDir -or
-            (Get-FileHash $binary).Hash -ne $exeHash) { throw "Failed $scenario path replacement" }
-    Assert-Shortcut "$desktop/CR-Switch.lnk" $exeHash
-    Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $exeHash
+            (Get-FileHash $binary).Hash -ne $msiExeHash) { throw "Failed $scenario path replacement" }
+    Assert-Shortcut "$desktop/CR-Switch.lnk" $msiExeHash
+    Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
     if ((Test-Path "$desktop/CC Switch.lnk") -or (Test-Path "$programs/CC Switch/CC Switch.lnk")) {
         throw 'A previous shortcut remains after upgrading'
     }
     $command = (Get-Item $deepLinkKey).GetValue('')
-    if ($command -notmatch '^"([^"]+)"\s+"%1"$' -or (Get-FileHash -LiteralPath $Matches[1]).Hash -ne $exeHash) {
+    if ($command -notmatch '^"([^"]+)"\s+"%1"$' -or (Get-FileHash -LiteralPath $Matches[1]).Hash -ne $msiExeHash) {
         throw 'Unexpected ccswitch:// handler'
     }
     if ((Get-ItemPropertyValue $runKey 'CC Switch') -ne $startup) { throw 'Auto-launch entry changed' }
