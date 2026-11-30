@@ -347,4 +347,4 @@ Issue でのバグ報告やご提案を歓迎します！新機能を開発す�
 
 ## ライセンス
 
-MIT © Jason Young
+[MIT](LICENSE) © Jason Young

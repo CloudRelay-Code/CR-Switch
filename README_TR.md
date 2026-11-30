@@ -347,4 +347,4 @@ Geliştirme ortamı, göndermeden önceki denetimler ve mimari notlar için [CON
 
 ## Lisans
 
-MIT © Jason Young
+[MIT](LICENSE) © Jason Young

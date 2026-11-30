@@ -347,4 +347,4 @@ Entwicklungsumgebung, Prüfungen vor dem Einreichen und Architekturbeschreibung 
 
 ## Lizenz
 
-MIT © Jason Young
+[MIT](LICENSE) © Jason Young

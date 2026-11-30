@@ -347,4 +347,4 @@ For development setup, pre-submit checks, and architecture notes, see [CONTRIBUT
 
 ## License
 
-MIT © Jason Young
+[MIT](LICENSE) © Jason Young

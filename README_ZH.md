@@ -348,4 +348,4 @@ CC_SWITCH_GDK_BACKEND=wayland ./CR-Switch-*.AppImage
 
 ## License
 
-MIT © Jason Young
+[MIT](LICENSE) © Jason Young
