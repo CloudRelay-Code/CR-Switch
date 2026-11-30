@@ -3994,16 +3994,11 @@
     "error": "{{providerName}} kontrol hatası: {{error}}"
   },
   "backgroundTask": {
-    "updateCheckFailed": {
-      "title": "CC Switch güncellemeleri denetlenemedi",
-      "description": "CC Switch başlangıçta yeni sürüm olup olmadığını dl.ccswitch.io'ya (yedek olarak github.com'a) sorar; bu sefer başarısız oldu: {{detail}}. Diğer özellikler etkilenmez; ağınız ya da güvenlik duvarınız bunu engelliyorsa yok sayabilirsiniz."
-    },
     "modelsDevSyncFailed": {
       "title": "Model fiyatları eşitlenemedi",
       "description": "CC Switch kullanım maliyetlerini hesaplamak için model fiyatlarını düzenli olarak models.dev'den alır; bu sefer başarısız oldu: {{detail}}. Diğer özellikler etkilenmez."
     },
     "networkError": "sunucuya ulaşılamadı",
-    "mute": "Bir daha gösterme",
     "disableModelsDevSync": "Otomatik eşitlemeyi kapat",
     "modelsDevSyncDisabled": "Model fiyatlarının otomatik eşitlenmesi kapatıldı. Kullanım İstatistikleri → Model Fiyatlandırması bölümünden yeniden açabilirsiniz.",
     "disableFailed": "Kapatılamadı: {{error}}"

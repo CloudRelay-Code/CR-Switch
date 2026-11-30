@@ -4065,16 +4065,11 @@
     "error": "{{providerName}} 檢查出錯：{{error}}"
   },
   "backgroundTask": {
-    "updateCheckFailed": {
-      "title": "檢查 CC Switch 更新失敗",
-      "description": "CC Switch 啟動時會存取 dl.ccswitch.io（備用 github.com）查詢有沒有新版本，這次沒有成功：{{detail}}。不影響其他功能；如果是網路或防火牆攔截了，可以忽略。"
-    },
     "modelsDevSyncFailed": {
       "title": "同步模型定價失敗",
       "description": "CC Switch 會定期從 models.dev 取得模型價格，用來計算用量費用，這次沒有成功：{{detail}}。不影響其他功能。"
     },
     "networkError": "連不上伺服器",
-    "mute": "不再提示",
     "disableModelsDevSync": "關閉自動同步",
     "modelsDevSyncDisabled": "已關閉模型定價自動同步，可以在「使用統計 → 模型定價」裡重新開啟。",
     "disableFailed": "關閉失敗：{{error}}"

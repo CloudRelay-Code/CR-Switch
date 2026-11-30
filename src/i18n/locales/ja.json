@@ -4065,16 +4065,11 @@
     "error": "{{providerName}} のチェックでエラーが発生しました: {{error}}"
   },
   "backgroundTask": {
-    "updateCheckFailed": {
-      "title": "CC Switch の更新を確認できませんでした",
-      "description": "CC Switch は起動時に dl.ccswitch.io（予備として github.com）に新しいバージョンを問い合わせますが、今回は失敗しました：{{detail}}。ほかの機能には影響しません。ネットワークやファイアウォールで遮断している場合は無視してかまいません。"
-    },
     "modelsDevSyncFailed": {
       "title": "モデル料金を同期できませんでした",
       "description": "CC Switch は利用料金の計算のため、定期的に models.dev からモデル料金を取得しますが、今回は失敗しました：{{detail}}。ほかの機能には影響しません。"
     },
     "networkError": "サーバーに接続できませんでした",
-    "mute": "今後表示しない",
     "disableModelsDevSync": "自動同期をオフにする",
     "modelsDevSyncDisabled": "モデル料金の自動同期をオフにしました。「利用統計 → モデル料金」で再びオンにできます。",
     "disableFailed": "オフにできませんでした：{{error}}"

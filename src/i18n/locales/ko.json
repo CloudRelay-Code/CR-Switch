@@ -4065,16 +4065,11 @@
     "error": "{{providerName}} 검사 오류: {{error}}"
   },
   "backgroundTask": {
-    "updateCheckFailed": {
-      "title": "CC Switch 업데이트를 확인하지 못했습니다",
-      "description": "CC Switch는 시작할 때 dl.ccswitch.io(예비로 github.com)에 새 버전이 있는지 확인하는데, 이번에는 실패했습니다: {{detail}}. 다른 기능에는 영향이 없습니다. 네트워크나 방화벽에서 막은 경우라면 무시해도 됩니다."
-    },
     "modelsDevSyncFailed": {
       "title": "모델 요금을 동기화하지 못했습니다",
       "description": "CC Switch는 사용 비용을 계산하기 위해 주기적으로 models.dev에서 모델 요금을 가져오는데, 이번에는 실패했습니다: {{detail}}. 다른 기능에는 영향이 없습니다."
     },
     "networkError": "서버에 연결할 수 없습니다",
-    "mute": "다시 표시 안 함",
     "disableModelsDevSync": "자동 동기화 끄기",
     "modelsDevSyncDisabled": "모델 요금 자동 동기화를 껐습니다. '사용 통계 → 모델 요금'에서 다시 켤 수 있습니다.",
     "disableFailed": "끄지 못했습니다: {{error}}"

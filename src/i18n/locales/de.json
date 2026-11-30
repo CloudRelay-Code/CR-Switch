@@ -4065,16 +4065,11 @@
     "error": "Fehler bei der Prüfung von {{providerName}}: {{error}}"
   },
   "backgroundTask": {
-    "updateCheckFailed": {
-      "title": "Suche nach CC Switch-Updates fehlgeschlagen",
-      "description": "Beim Start fragt CC Switch dl.ccswitch.io (ersatzweise github.com) nach einer neuen Version, diesmal ohne Erfolg: {{detail}}. Alles andere funktioniert weiter; blockiert dein Netzwerk oder deine Firewall die Anfrage, kannst du das ignorieren."
-    },
     "modelsDevSyncFailed": {
       "title": "Modellpreise konnten nicht synchronisiert werden",
       "description": "CC Switch lädt regelmäßig Modellpreise von models.dev, um Nutzungskosten zu berechnen, diesmal ohne Erfolg: {{detail}}. Alles andere funktioniert weiter."
     },
     "networkError": "Server nicht erreichbar",
-    "mute": "Nicht mehr anzeigen",
     "disableModelsDevSync": "Automatische Synchronisierung ausschalten",
     "modelsDevSyncDisabled": "Die automatische Synchronisierung der Modellpreise ist aus. Unter Nutzungsstatistik → Modellpreise kannst du sie wieder einschalten.",
     "disableFailed": "Ausschalten fehlgeschlagen: {{error}}"
