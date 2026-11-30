@@ -20,7 +20,7 @@ The [Deep Link Protocol](../user-manual/en/5-faq/5.3-deeplink.md) page in the us
 
 Most site owners only need to do three things. Reading the sections below in order is enough:
 
-1. Read "Key points", then "The minimal link", "Supported apps" and "Common parameters" under "Provider links", and decide which apps to generate links for and how to write the endpoint and format. You can fill in the form in the [online generator](https://github.com/CloudRelay-Code/CR-Switch/blob/main/deplink.html) to produce a link, click it on your own computer, and see what the confirmation dialog looks like.
+1. Read "Key points", then "The minimal link", "Supported apps" and "Common parameters" under "Provider links", and decide which apps to generate links for and how to write the endpoint and format. Download the [HTML generator](../../deplink.html), open it in your browser and fill in the form to produce a link, click it on your own computer, and see what the confirmation dialog looks like.
 2. If you want users to see their balance after import, read "Show the balance right after import: usage query scripts". NewAPI / OneAPI and Sub2API style sites have ready-made scripts you can copy as is.
 3. Read "Code for generating links" and "Putting the link behind a button": the backend generates the link per user, and the frontend shows the button.
 
