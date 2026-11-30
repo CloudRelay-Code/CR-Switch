@@ -35,6 +35,28 @@ describe("CR-Switch distribution", () => {
     );
   });
 
+  it("keeps upstream-hosted screenshots out of published documentation", () => {
+    const raw =
+      "https://raw.githubusercontent.com/farion1231/cc-switch/main/assets/release-notes/v4.0.0/agg-en.png";
+    const blob =
+      "https://github.com/farion1231/cc-switch/blob/main/assets/screenshots/add-en.png?raw=true";
+    for (const markup of [
+      `<img src="${raw}" alt="Aggregation mode">`,
+      `![Provider form](${blob})`,
+      `![Aggregation mode][screenshot]\n[screenshot]: ${raw}`,
+      `<source\n srcset="${raw} 2x">`,
+    ]) {
+      expect(findPromotions(markup)).not.toEqual([]);
+    }
+    expect(
+      findPromotions(
+        "![Aggregation mode](../../assets/release-notes/v4.0.0/agg-en.png)\n" +
+          `<pre>iconUrl=${raw}</pre>\n` +
+          "[Upstream changelog](https://github.com/farion1231/cc-switch/blob/main/CHANGELOG.md)",
+      ),
+    ).toEqual([]);
+  });
+
   it("ships neutral provider presets, including derived catalogs", () => {
     const problems: string[] = [];
     for (const [file, exports] of Object.entries(presets)) {

@@ -34,10 +34,22 @@ const activeOffer =
   /注册即享(?:专属)?折扣|註冊即享(?:專屬)?折扣|通过此链接注册(?:即可|可获)|use (?:promo )?code [^\n]{1,32} for \d+% off|register (?:using|with) (?:this|our) link[^\n]{0,80}\d+% off/i;
 const sponsorImage =
   /(?:[!\]]\(|(?:src|href|srcset)\s*=\s*["'])[^)\s"'<>]*assets\/partners\//i;
+const imageReferences =
+  /!\[[^\]\n]*\]\(\s*<?[^\s)>]+|^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*<?[^\s>]+|\bsrc(?:set)?\s*=\s*(?:"[^"]+"|'[^']+'|[^\s>]+)/gim;
+const upstreamImage =
+  /^https?:\/\/(?:raw\.githubusercontent\.com\/farion1231\/cc-switch\/|github\.com\/farion1231\/cc-switch\/(?:raw|blob|releases\/download)\/)[^?#]+\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp)(?:[?#]|$)/i;
 const webUrl = /https?:\/\/[^\s<>"'`\])]+/gi;
 
 export function findPromotions(content: string): string[] {
   const findings: string[] = [];
+  for (const reference of content.matchAll(imageReferences)) {
+    if (
+      (reference[0].match(webUrl) ?? []).some((url) => upstreamImage.test(url))
+    ) {
+      const lineNumber = content.slice(0, reference.index).split("\n").length;
+      findings.push(`${lineNumber}: use a local copy of the upstream image`);
+    }
+  }
   for (const [index, line] of content.split(/\r?\n/).entries()) {
     if (sponsorImage.test(line)) findings.push(`${index + 1}: sponsor artwork`);
     if (activeOffer.test(line))
