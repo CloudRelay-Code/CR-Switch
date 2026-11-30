@@ -1,3 +1,4 @@
+import { neutralProviderLink } from "../src/utils/providerLinks.ts";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -15,10 +16,13 @@ export function isReferralUrl(value: string): boolean {
   } catch {
     return false;
   }
+  if (neutralProviderLink(url.href) !== url.href) return true;
   for (const [name, parameter] of url.searchParams) {
+    if (/[?&](?:aff|invitecode|referral_code|utm_source)=/i.test(parameter))
+      return true;
     if (referralParameters.test(name)) return true;
     if (
-      /^(?:source|ref|from)$/i.test(name) &&
+      /^(?:source|ref|from|channel|partner|coupon)$/i.test(name) &&
       /cc[-_ ]?switch/i.test(parameter)
     )
       return true;

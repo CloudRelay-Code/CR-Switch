@@ -19,6 +19,12 @@ describe("CR-Switch distribution", () => {
     expect(
       findPromotions('<img src="assets/partners/banner.png">'),
     ).not.toEqual([]);
+    expect(isReferralUrl("https://apinebula.ai/VjM74M")).toBe(true);
+    expect(
+      isReferralUrl(
+        "https://vendor.example/account?redirect=%2Fsignup%3Faff%3Dreferrer",
+      ),
+    ).toBe(true);
     expect(findPromotions("注册即享专属折扣")).not.toEqual([]);
     expect(findPromotions("旧版移除了优惠入口。")).toEqual([]);
     expect(
