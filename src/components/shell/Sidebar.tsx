@@ -28,7 +28,6 @@ import { orderAppIds } from "@/config/appConfig";
 import type { GlobalPage, SettingsSection, View } from "@/lib/navigation";
 import { isAppPage } from "@/lib/navigation";
 import { SkillsIcon } from "@/components/BrandIcons";
-import { useUpdate } from "@/contexts/UpdateContext";
 import { useSidebarCollapsed } from "@/hooks/useSidebarCollapsed";
 import { useMoneyFormat } from "@/hooks/useMoneyFormat";
 import { useSettingsQuery } from "@/lib/query";
@@ -220,7 +219,6 @@ function MainDirectory({
   const { t, i18n } = useTranslation();
   const { moneyShort } = useMoneyFormat();
   const { data: settings } = useSettingsQuery();
-  const { hasUpdate } = useUpdate();
   const {
     appStatus,
     todayCost,
@@ -380,9 +378,7 @@ function MainDirectory({
           selected={false}
           icon={Settings}
           label={t("nav.settings")}
-          title={hasUpdate ? t("nav.settingsHasUpdate") : t("nav.settings")}
-          dot={hasUpdate}
-          dotTone="success"
+          title={t("nav.settings")}
           onClick={() => onSelectPage("settings")}
         />
       </div>
@@ -541,8 +537,6 @@ function NavItem({
   trailingLabel,
   alert,
   dot = false,
-  dotTone = "neutral",
-  endDot = false,
   onClick,
 }: {
   collapsed: boolean;
@@ -560,14 +554,9 @@ function NavItem({
   alert?: string;
   /** 圆点：有更新 */
   dot?: boolean;
-  /** 工具更新用中性色（很多人不想追新）；CR-Switch 自己的更新用绿色，和工具更新分开 */
-  dotTone?: "neutral" | "success";
-  /** 圆点放在行尾（设置目录里的「关于」），而不是图标角上 */
-  endDot?: boolean;
   onClick: () => void;
 }) {
   const ring = selected ? "border-selected" : "border-sidebar";
-  const dotFill = dotTone === "success" ? "bg-success" : "bg-fg-1";
   const trailingLines =
     trailing == null ? [] : Array.isArray(trailing) ? trailing : [trailing];
   const accessibleName = [
@@ -580,11 +569,10 @@ function NavItem({
   const glyph = (size: number) => (
     <span aria-hidden="true" className="relative flex shrink-0 text-fg-2">
       <Icon className={size === 20 ? "h-5 w-5" : "h-[18px] w-[18px]"} />
-      {dot && (collapsed || !endDot) && (
+      {dot && (
         <span
           className={cn(
-            "absolute -end-1 -top-[3px] h-2.5 w-2.5 rounded-full border-2",
-            dotFill,
+            "absolute -end-1 -top-[3px] h-2.5 w-2.5 rounded-full border-2 bg-fg-1",
             ring,
           )}
         />
@@ -683,12 +671,6 @@ function NavItem({
             className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger"
           />
         )}
-        {dot && endDot && (
-          <span
-            aria-hidden="true"
-            className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dotFill)}
-          />
-        )}
       </button>
     </HoverTip>
   );
@@ -712,7 +694,6 @@ function SettingsDirectory({
   onExitSettings,
 }: DirectoryProps) {
   const { t } = useTranslation();
-  const { hasUpdate } = useUpdate();
   const { data: version } = useQuery({
     queryKey: ["app-version"],
     queryFn: () => getVersion(),
@@ -756,14 +737,6 @@ function SettingsDirectory({
             selected={settingsSection === section}
             icon={icon}
             label={t(`settings.sections.${section}`)}
-            dot={section === "about" && hasUpdate}
-            dotTone="success"
-            endDot
-            title={
-              section === "about" && hasUpdate
-                ? t("nav.settingsHasUpdate")
-                : undefined
-            }
             onClick={() => onSelectSettingsSection(section)}
           />
         ))}

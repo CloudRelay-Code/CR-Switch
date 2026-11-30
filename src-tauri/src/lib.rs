@@ -3,7 +3,6 @@ mod agy_config;
 mod agy_smoke_tests;
 mod app_config;
 mod app_store;
-mod app_update;
 mod auto_launch;
 mod claude_desktop_config;
 mod claude_mcp;
@@ -107,6 +106,8 @@ use tauri::tray::TrayIconBuilder;
 use tauri::RunEvent;
 use tauri::{Emitter, Manager};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+
+pub(crate) const REPOSITORY_URL: &str = include_str!("../../src/config/crSwitchRepository.txt");
 
 #[cfg(target_os = "windows")]
 fn set_windows_app_user_model_id(app: &tauri::AppHandle) {
@@ -636,18 +637,6 @@ pub fn run() {
 
             #[cfg(target_os = "windows")]
             set_windows_app_user_model_id(app.handle());
-
-            // 注册 Updater 插件（桌面端）；放在 logger 之后，确保失败可诊断。
-            #[cfg(desktop)]
-            {
-                if let Err(e) = app
-                    .handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())
-                {
-                    // 若配置不完整（如缺少 pubkey），跳过 Updater 而不中断应用
-                    log::warn!("初始化 Updater 插件失败，已跳过：{e}");
-                }
-            }
 
             // 注入 AppHandle 给 usage_events，让无 AppHandle 持有的写日志路径
             // 也能向前端推送 `usage-log-recorded`。
@@ -1407,9 +1396,6 @@ pub fn run() {
                 }
             }
 
-            // 自动更新：开关打开时后台定时检查并下载新版本（装不装由用户确认）
-            crate::app_update::spawn_background_loop(app.handle().clone());
-
             // 异常退出恢复 + 代理状态自动恢复
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -1623,12 +1609,6 @@ pub fn run() {
             commands::get_log_config,
             commands::set_log_config,
             commands::restart_app,
-            commands::install_update_and_restart,
-            commands::get_auto_update_status,
-            commands::download_app_update,
-            commands::check_app_update_available,
-            commands::check_for_updates,
-            commands::open_portable_update_download,
             commands::is_portable_mode,
             commands::copy_text_to_clipboard,
             commands::list_installed_plugins,
@@ -2330,6 +2310,7 @@ fn show_database_init_error_dialog(
         "Database Initialization Failed"
     };
 
+    let releases = format!("{}/releases", REPOSITORY_URL.trim_end());
     let message = if is_chinese_locale() {
         format!(
             "初始化数据库或迁移数据库结构时发生错误：\n\n{error}\n\n\
@@ -2338,7 +2319,7 @@ fn show_database_init_error_dialog(
             常见原因包括：数据库版本过新、文件损坏、权限不足、磁盘空间不足等。\n\n\
             建议：\n\
             1) 先备份整个配置目录（包含 cc-switch.db）\n\
-            2) 如果提示“数据库版本过新”，请升级到更新版本\n\
+            2) 如果提示“数据库版本过新”，可在 CR-Switch 发布页查找兼容版本：{releases}\n\
             3) 如果刚升级出现异常，可回退旧版本导出/备份后再升级\n\n\
             点击「重试」重新尝试初始化\n\
             点击「退出」关闭程序",
@@ -2352,7 +2333,7 @@ fn show_database_init_error_dialog(
             Common causes include: newer database version, corrupted file, permission issues, or low disk space.\n\n\
             Suggestions:\n\
             1) Back up the entire config directory (including cc-switch.db)\n\
-            2) If you see “database version is newer”, please upgrade CR-Switch\n\
+            2) If the database is newer, check CR-Switch releases for a compatible build: {releases}\n\
             3) If this happened right after upgrading, consider rolling back to export/backup then upgrade again\n\n\
             Click 'Retry' to attempt initialization again\n\
             Click 'Exit' to close the program",
