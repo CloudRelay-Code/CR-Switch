@@ -1,6 +1,6 @@
 # Using Claude Models in Codex with CR-Switch
 
-> Applies to CR-Switch 3.17.0 and later (the Anthropic Messages upstream was introduced in 3.17.0). This guide is based on the repository documentation and code, and uses a Claude-family relay gateway as the example. Screenshots are generated from the current frontend UI with de-identified sample data to avoid exposing a real API key.
+> Applies to CR-Switch 4.0.46 and later (the Anthropic Messages upstream was introduced in CC-Switch 3.17.0). This guide is based on the repository documentation and code, and uses a Claude-family relay gateway as the example. Screenshots are generated from the current frontend UI with de-identified sample data to avoid exposing a real API key.
 
 ## Why local routing is needed
 
@@ -23,7 +23,7 @@ The chain has four main steps:
 
 Prepare these three things first:
 
-- CR-Switch installed and able to start (3.17.0 or later).
+- CR-Switch installed and able to start (4.0.46 or later).
 - Codex CLI installed and run at least once, so the `~/.codex/` directory structure exists.
 - An API key that can reach an Anthropic Messages protocol endpoint (`/v1/messages`) — from some Claude-family relay gateway, or an internal enterprise Claude gateway; follow the gateway's documentation for its endpoint and auth method. Note: some providers restrict their Claude API to Claude Code only, so such a key may error out when used through Codex — if you're unsure, check with your provider first.
 
@@ -125,5 +125,5 @@ Before using this in the "company bans the client but keeps only the gateway" sc
 
 - [CR-Switch User Manual: Proxy Service](../user-manual/en/4-proxy/4.1-service.md)
 - [CR-Switch User Manual: App Routing](../user-manual/en/4-proxy/4.2-routing.md)
-- [CR-Switch v3.17.0 Release Notes](../release-notes/v3.17.0-en.md)
+- [CC-Switch v3.17.0 Release Notes](../release-notes/v3.17.0-en.md)
 - This feature comes from community contribution [#5071](https://github.com/CloudRelay-Code/CR-Switch/pull/5071); thanks @yeeyzy.

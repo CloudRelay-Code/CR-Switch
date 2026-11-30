@@ -1,6 +1,6 @@
 # Can't See Custom Models in the Codex Desktop App? (FAQ)
 
-> Applies to CR-Switch v3.16.1 and later. This article explains "why the Codex desktop app can't see custom models" and the available mitigation; for the detailed step-by-step setup with screenshots, see [Keep Codex Remote Control and Official Plugins While Using Third-Party APIs](./codex-official-auth-preservation-guide-en.md).
+> Applies to CR-Switch 4.0.46 and later (also covered by upstream CC-Switch 3.16.1). This article explains "why the Codex desktop app can't see custom models" and the available mitigation; for the detailed step-by-step setup with screenshots, see [Keep Codex Remote Control and Official Plugins While Using Third-Party APIs](./codex-official-auth-preservation-guide-en.md).
 
 ## Symptom
 

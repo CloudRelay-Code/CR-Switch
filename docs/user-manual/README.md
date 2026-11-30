@@ -12,9 +12,9 @@
 
 ## Version / 版本 / バージョン
 
-- Documentation version: v3.16.0
+- Upstream manual index: CC-Switch v3.16.0
 - Last updated: 2026-05-29
-- Compatible with CR-Switch v3.16.0+
+- Compatible with CR-Switch 4.0.46+
 
 ## Links
 

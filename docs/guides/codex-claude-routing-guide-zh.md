@@ -1,6 +1,6 @@
 # 通过 CR-Switch 在 Codex 中使用 Claude 模型
 
-> 适用版本：CR-Switch 3.17.0 及以上（「Anthropic Messages 上游」自 3.17.0 引入）。本文根据仓库内文档与代码整理，以 Claude 系中转网关为例演示。截图来自当前前端界面，使用去敏示例数据生成，避免泄露真实 API Key。
+> 适用版本：CR-Switch 4.0.46 及以上（「Anthropic Messages 上游」自 CC-Switch 3.17.0 引入）。本文根据仓库内文档与代码整理，以 Claude 系中转网关为例演示。截图来自当前前端界面，使用去敏示例数据生成，避免泄露真实 API Key。
 
 ## 为什么需要本地路由
 
@@ -23,7 +23,7 @@ CR-Switch 的做法是让 Codex 始终连本机路由，仍以 Responses API 发
 
 你需要先准备好三样东西：
 
-- 已安装并能启动的 CR-Switch（3.17.0 及以上）。
+- 已安装并能启动的 CR-Switch（4.0.46 及以上）。
 - 已安装 Codex CLI，并至少运行过一次，让 `~/.codex/` 目录结构存在。
 - 一个能访问 Anthropic Messages 协议端点（`/v1/messages`）的 API Key——来自某个 Claude 系中转网关，或企业内部的 Claude 网关；端点地址和认证方式以网关文档为准。注意：部分供应商会限制其 Claude API 只能在 Claude Code 中使用，这类 Key 走 Codex 可能会报错，拿不准就先咨询供应商。
 
@@ -125,5 +125,5 @@ Codex 页签目前没有 Anthropic 内置预设，下面走「自定义配置」
 
 - [CR-Switch 用户手册：代理服务](../user-manual/zh/4-proxy/4.1-service.md)
 - [CR-Switch 用户手册：应用路由](../user-manual/zh/4-proxy/4.2-routing.md)
-- [CR-Switch v3.17.0 发布说明](../release-notes/v3.17.0-zh.md)
+- [CC-Switch v3.17.0 发布说明](../release-notes/v3.17.0-zh.md)
 - 功能来自社区贡献 [#5071](https://github.com/CloudRelay-Code/CR-Switch/pull/5071)，感谢 @yeeyzy

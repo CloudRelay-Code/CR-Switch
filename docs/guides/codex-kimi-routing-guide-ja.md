@@ -1,16 +1,16 @@
 # Codex で Kimi を使う: 直接接続と旧版ルーティング
 
-## v3.20.3 以降：ネイティブ Responses で直接接続
+## CC-Switch v3.20.3 以降：ネイティブ Responses で直接接続
 
 Kimi オープンプラットフォームと Kimi For Coding の公式 Codex プリセットは **Responses** に移行しました。プロトコル変換のためのローカルルーティングは不要です。既存カードには作成時のプリセットが保存されており、自動更新はされません。
 
-1. CR-Switch v3.20.3 以降に更新し、Codex タブで API Key の発行元に応じた最新の **Kimi** または **Kimi For Coding** プリセットを選択します。国際版（kimi.ai）の Key には **Kimi Global** または **Kimi For Coding Global**（v3.20.4 から提供）を選択します。
+1. CR-Switch 4.0.46 以降の Codex タブで API Key の発行元に応じた最新の **Kimi** または **Kimi For Coding** プリセットを選択します。国際版（kimi.ai）の Key には **Kimi Global** または **Kimi For Coding Global**（CC-Switch v3.20.4 から提供）を選択します。
 2. 対応する API Key を入力し、保存して有効にします。旧カードはプリセットの追加し直しを推奨します。手動で移行する場合は、エンドポイントを確認して「上流フォーマット」を **Responses** に変更します。
 3. Codex を再起動し、設定とモデルカタログを読み込みます。ネイティブ Responses を通常のプロキシ経由で転送することもできますが、Responses→Chat 変換は不要です。
 
-詳細は [v3.20.3 更新情報](../release-notes/v3.20.3-ja.md)と[プロバイダーの追加](../user-manual/ja/2-providers/2.1-add.md)を参照してください。**以下は既存の Chat カードのトラブルシュート用に残した旧版の手順と画像であり、最新プリセットの設定ではありません。**
+詳細は [CC-Switch v3.20.3 更新情報](../release-notes/v3.20.3-ja.md)と[プロバイダーの追加](../user-manual/ja/2-providers/2.1-add.md)を参照してください。**以下は既存の Chat カードのトラブルシュート用に残した旧版の手順と画像であり、最新プリセットの設定ではありません。**
 
-> 対象バージョン: CR-Switch 3.16.5 およびその前後のバージョン。本記事はリポジトリ内のドキュメントとコードをもとに整理し、OpenAI Chat Completions 互換 API の例として Kimi を使用します。スクリーンショットは現在のフロントエンド UI から、実際の API Key やアカウント残高が漏れないよう匿名化したサンプルデータで生成しています。
+> 対象バージョン: CC-Switch 3.16.5 およびその前後のバージョン。本記事はリポジトリ内のドキュメントとコードをもとに整理し、OpenAI Chat Completions 互換 API の例として Kimi を使用します。スクリーンショットは現在のフロントエンド UI から、実際の API Key やアカウント残高が漏れないよう匿名化したサンプルデータで生成しています。
 
 ## 旧版 Chat 設定にローカルルーティングが必要な理由
 

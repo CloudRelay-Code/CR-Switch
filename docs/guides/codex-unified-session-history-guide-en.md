@@ -1,10 +1,10 @@
 # Unified Codex Session History: Feature Overview and Usage Guide (CR-Switch)
 
-> Applies to CR-Switch v3.16.x and later. This guide is based on the current code; every command and path can be verified by hand. Examples use de-identified data and contain no real session content or API keys.
+> Applies to CR-Switch 4.0.46 and later. This guide is based on the current code; every command and path can be verified by hand. Examples use de-identified data and contain no real session content or API keys.
 
 ## What this feature is
 
-"Unified Codex session history" is a switch that CR-Switch v3.16.x adds for Codex. You'll find it under **Settings -> General -> the "Codex App Enhancements" group** ("Codex App Enhancements" is the group title; the switch itself is called "Unified Codex session history"). Once enabled, **sessions from your official subscription (ChatGPT login / OpenAI API key) appear in the same history / resume list as sessions from every third-party provider CR-Switch manages**—they are no longer split into two lists that can't see each other.
+"Unified Codex session history" is a switch that CC-Switch v3.16.x introduced for Codex. You'll find it under **Settings -> General -> the "Codex App Enhancements" group** ("Codex App Enhancements" is the group title; the switch itself is called "Unified Codex session history"). Once enabled, **sessions from your official subscription (ChatGPT login / OpenAI API key) appear in the same history / resume list as sessions from every third-party provider CR-Switch manages**—they are no longer split into two lists that can't see each other.
 
 ## What problem it solves
 

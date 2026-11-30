@@ -1,6 +1,6 @@
 # Codex 桌面应用里看不到自定义模型？（常见问题）
 
-> 适用版本：CR-Switch v3.16.1 及以上。本文解释「为什么 Codex 桌面应用看不到自定义模型」以及可用的缓解办法；详细的图文配置步骤见 [使用第三方 API 时保留 Codex 远程操作和官方插件](./codex-official-auth-preservation-guide-zh.md)。
+> 适用版本：CR-Switch 4.0.46 及以上（上游对应版本为 CC-Switch 3.16.1）。本文解释「为什么 Codex 桌面应用看不到自定义模型」以及可用的缓解办法；详细的图文配置步骤见 [使用第三方 API 时保留 Codex 远程操作和官方插件](./codex-official-auth-preservation-guide-zh.md)。
 
 ## 现象
 

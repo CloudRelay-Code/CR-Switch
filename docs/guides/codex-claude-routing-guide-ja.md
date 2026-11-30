@@ -1,6 +1,6 @@
 # CR-Switch を使って Codex で Claude モデルを利用する
 
-> 対象バージョン: CR-Switch 3.17.0 以降（「Anthropic Messages 上流」は 3.17.0 から導入）。本記事はリポジトリ内のドキュメントとコードをもとに整理し、Claude 系中継ゲートウェイを例に説明します。スクリーンショットは現在のフロントエンド UI から、実際の API Key が漏れないよう匿名化したサンプルデータで生成しています。
+> 対象バージョン: CR-Switch 4.0.46 以降（「Anthropic Messages 上流」は CC-Switch 3.17.0 から導入）。本記事はリポジトリ内のドキュメントとコードをもとに整理し、Claude 系中継ゲートウェイを例に説明します。スクリーンショットは現在のフロントエンド UI から、実際の API Key が漏れないよう匿名化したサンプルデータで生成しています。
 
 ## ローカルルーティングが必要な理由
 
@@ -23,7 +23,7 @@ CR-Switch では、Codex が常にローカルルートへ接続し、Responses 
 
 先に次の 3 つを用意してください：
 
-- インストール済みで起動できる CR-Switch（3.17.0 以降）。
+- インストール済みで起動できる CR-Switch（4.0.46 以降）。
 - インストール済みの Codex CLI。少なくとも 1 回は実行し、`~/.codex/` のディレクトリ構造が存在していること。
 - Anthropic Messages プロトコルのエンドポイント（`/v1/messages`）へアクセスできる API Key——ある Claude 系中継ゲートウェイ、または企業内部の Claude ゲートウェイのもの。エンドポイントと認証方式はゲートウェイのドキュメントに従ってください。注意：一部のプロバイダーは Claude API を Claude Code 内でのみ利用できるよう制限しており、この種の Key を Codex で使うとエラーになることがあります。判断がつかない場合は、先にプロバイダーへ問い合わせてください。
 
@@ -125,5 +125,5 @@ API エンドポイントを確認してください。ゲートウェイのル�
 
 - [CR-Switch ユーザーマニュアル: プロキシサービス](../user-manual/ja/4-proxy/4.1-service.md)
 - [CR-Switch ユーザーマニュアル: アプリケーションルーティング](../user-manual/ja/4-proxy/4.2-routing.md)
-- [CR-Switch v3.17.0 リリースノート](../release-notes/v3.17.0-ja.md)
+- [CC-Switch v3.17.0 リリースノート](../release-notes/v3.17.0-ja.md)
 - この機能はコミュニティからの貢献 [#5071](https://github.com/CloudRelay-Code/CR-Switch/pull/5071) によるものです。@yeeyzy に感謝します。

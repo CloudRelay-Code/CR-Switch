@@ -378,7 +378,7 @@
                     <svg class="i"><use href="#i-info" /></svg>
                     <div class="grow">
                         <ul>
-                            <li>本页按 <strong>CR-Switch v4.0.10</strong> 的规则生成链接。<code>apiFormat</code>、<code>iconUrl</code> 参数和 <code>app=pi</code> 需要 v4.0.10 及以上：更早的版本会忽略 <code>apiFormat</code>（一律用应用的默认格式）和 <code>iconUrl</code>，并拒绝导入 Pi 供应商。</li>
+                            <li>本页适用于 <strong>CR-Switch 4.0.46 及以上</strong>，沿用 CC-Switch v4.0.10 的深链规则。更早的 CC-Switch 版本会忽略 <code>apiFormat</code>（一律用应用的默认格式）和 <code>iconUrl</code>，并拒绝导入 Pi 供应商。</li>
                             <li>「导入后立即切换 / 添加 / 启用」由用户在确认框里的开关决定，链接里的 <code>enabled</code> 只是开关的初始值，一般不用写。</li>
                             <li>完整说明见 <a href="https://github.com/farion1231/cc-switch/blob/main/docs/guides/deeplink-site-integration-guide-zh.md" target="_blank" rel="noopener">站长深链接接入指南</a>。示例里的域名和 Key 都是假的，导入后无法实际使用。</li>
                         </ul>
@@ -922,7 +922,7 @@ endpoint=https://api.example.com/v1
 apiFormat=anthropic    → OpenCode 的 npm = @ai-sdk/anthropic
 model=example-chat</pre>
                         </figure>
-                        <p class="ex-note"><svg class="i sm"><use href="#i-alert" /></svg><span>需要 v4.0.10 及以上。更早的版本会忽略 apiFormat，按 Chat Completions 导入。</span></p>
+                        <p class="ex-note"><svg class="i sm"><use href="#i-alert" /></svg><span>CR-Switch 4.0.46 起支持。CC-Switch v4.0.10 之前会忽略 apiFormat，按 Chat Completions 导入。</span></p>
                         <div class="actions">
                             <a class="btn solid compact" href="ccswitch://v1/import?resource=provider&amp;app=opencode&amp;name=Example%20AI&amp;endpoint=https%3A%2F%2Fapi.example.com%2Fv1&amp;apiKey=sk-test-key123&amp;apiFormat=anthropic&amp;model=example-chat"><svg class="i sm"><use href="#i-import" /></svg>在 CR-Switch 中打开</a>
                             <button type="button" class="btn neutral compact" data-link="ccswitch://v1/import?resource=provider&amp;app=opencode&amp;name=Example%20AI&amp;endpoint=https%3A%2F%2Fapi.example.com%2Fv1&amp;apiKey=sk-test-key123&amp;apiFormat=anthropic&amp;model=example-chat" onclick="copyDeepLink(this.dataset.link, this)"><svg class="i sm"><use href="#i-copy" /></svg><span>复制链接</span></button>
@@ -943,7 +943,7 @@ endpoint=https://api.example.com/v1
 apiFormat=openai_chat  → Pi 的 api = openai-completions
 model=example-chat</pre>
                         </figure>
-                        <p class="ex-note"><svg class="i sm"><use href="#i-alert" /></svg><span>需要 v4.0.10 及以上，更早的版本会拒绝导入。</span></p>
+                        <p class="ex-note"><svg class="i sm"><use href="#i-alert" /></svg><span>CR-Switch 4.0.46 起支持。CC-Switch v4.0.10 之前会拒绝导入。</span></p>
                         <div class="actions">
                             <a class="btn solid compact" href="ccswitch://v1/import?resource=provider&amp;app=pi&amp;name=Example%20AI&amp;endpoint=https%3A%2F%2Fapi.example.com%2Fv1&amp;apiKey=sk-test-key123&amp;apiFormat=openai_chat&amp;model=example-chat"><svg class="i sm"><use href="#i-import" /></svg>在 CR-Switch 中打开</a>
                             <button type="button" class="btn neutral compact" data-link="ccswitch://v1/import?resource=provider&amp;app=pi&amp;name=Example%20AI&amp;endpoint=https%3A%2F%2Fapi.example.com%2Fv1&amp;apiKey=sk-test-key123&amp;apiFormat=openai_chat&amp;model=example-chat" onclick="copyDeepLink(this.dataset.link, this)"><svg class="i sm"><use href="#i-copy" /></svg><span>复制链接</span></button>
@@ -960,7 +960,7 @@ model=example-chat</pre>
                             <figcaption>链接参数</figcaption>
                             <pre>iconUrl=https://raw.githubusercontent.com/farion1231/cc-switch/main/src-tauri/icons/128x128.png</pre>
                         </figure>
-                        <p class="ex-note"><svg class="i sm"><use href="#i-alert" /></svg><span>需要 v4.0.10 及以上，更早的版本会忽略 iconUrl。图片会被重新画成 96×96 的 PNG 存进 CR-Switch，之后不再访问这个地址。</span></p>
+                        <p class="ex-note"><svg class="i sm"><use href="#i-alert" /></svg><span>CR-Switch 4.0.46 起支持。CC-Switch v4.0.10 之前会忽略 iconUrl。图片会被重新画成 96×96 的 PNG 存进 CR-Switch，之后不再访问这个地址。</span></p>
                         <div class="actions">
                             <a class="btn solid compact" href="ccswitch://v1/import?resource=provider&amp;app=claude&amp;name=Example%20AI&amp;endpoint=https%3A%2F%2Fapi.example.com&amp;apiKey=sk-test-key123&amp;iconUrl=https%3A%2F%2Fraw.githubusercontent.com%2Ffarion1231%2Fcc-switch%2Fmain%2Fsrc-tauri%2Ficons%2F128x128.png"><svg class="i sm"><use href="#i-import" /></svg>在 CR-Switch 中打开</a>
                             <button type="button" class="btn neutral compact" data-link="ccswitch://v1/import?resource=provider&amp;app=claude&amp;name=Example%20AI&amp;endpoint=https%3A%2F%2Fapi.example.com&amp;apiKey=sk-test-key123&amp;iconUrl=https%3A%2F%2Fraw.githubusercontent.com%2Ffarion1231%2Fcc-switch%2Fmain%2Fsrc-tauri%2Ficons%2F128x128.png" onclick="copyDeepLink(this.dataset.link, this)"><svg class="i sm"><use href="#i-copy" /></svg><span>复制链接</span></button>
@@ -978,7 +978,7 @@ model=example-chat</pre>
                     <li>占位符：<code>{{apiKey}}</code>（<code>usageApiKey</code>，没给时用供应商 Key）、<code>{{baseUrl}}</code>（<code>usageBaseUrl</code>，没给时用供应商地址）、<code>{{accessToken}}</code>、<code>{{userId}}</code>。</li>
                     <li><strong>每次只发一个请求，必须是 HTTPS，且与 <code>{{baseUrl}}</code> 同源</strong>；响应必须是 JSON。余额接口在另一个域名时，用 <code>usageBaseUrl</code> 指过去。</li>
                     <li><code>extractor</code> 返回对象或对象数组，字段都可选：<code>remaining</code>、<code>used</code>、<code>total</code>（数字）、<code>unit</code>、<code>planName</code>、<code>extra</code>（字符串）、<code>isValid</code>（布尔）、<code>invalidMessage</code>（字符串）。<strong>数字字段如果接口返回的是字符串，要先用 <code>Number()</code> 转。</strong></li>
-                    <li>带了 <code>usageScript</code> 就默认启用（v4.0.10 起）；要兼容更早的版本，同时写上 <code>usageEnabled=true</code>。<code>usageAutoInterval</code> 是自动查询间隔（分钟），别设得太短。</li>
+                    <li>带了 <code>usageScript</code> 就默认启用（沿用 CC-Switch v4.0.10 的行为）；要兼容更早的版本，同时写上 <code>usageEnabled=true</code>。<code>usageAutoInterval</code> 是自动查询间隔（分钟），别设得太短。</li>
                 </ul>
                 <div class="ex-list" style="margin-top: 20px;">
                     <article class="ex">
@@ -1424,7 +1424,7 @@ api_backend = "responses"`;
             formatSelect.innerHTML = `<option value="">不写（默认 ${API_FORMAT_LABELS[formats.default]}）</option>` +
                 formats.allowed.map(f => `<option value="${f}">${f}（${API_FORMAT_LABELS[f]}）</option>`).join('');
             formatSelect.value = formats.allowed.includes(previous) ? previous : '';
-            let formatHint = '需要 v4.0.10 及以上，更早的版本会忽略这个参数。';
+            let formatHint = 'CR-Switch 4.0.46 起支持。CC-Switch v4.0.10 之前会忽略这个参数。';
             if (ROUTED_APPS.includes(app)) {
                 formatHint += '选了非原生格式，导入的卡片会带「需要路由」标记，用户要开启本地路由才能用。';
             } else if (ADDITIVE_APPS.includes(app)) {
@@ -1441,7 +1441,7 @@ api_backend = "responses"`;
                 opencode: '不写就没有可选的模型',
                 openclaw: '不写就没有可选的模型',
                 hermes: '不写就没有可选的模型',
-                pi: '必填（v4.0.10 起支持 Pi），没写会被拒绝'
+                pi: '必填（CC-Switch v4.0.10 起支持 Pi），没写会被拒绝'
             };
             document.getElementById('modelLabel').textContent = app === 'pi' ? '默认模型 *' : '默认模型（可选）';
             document.getElementById('modelHint').textContent = modelHints[app];
@@ -1690,7 +1690,7 @@ api_backend = "responses"`;
                 }
             }
 
-            // 添加用量查询参数 (v3.9+)
+            // 添加用量查询参数 (CC-Switch v3.9+)
             const usageEnabled = document.getElementById('usageEnabled').value;
             const usageBaseUrl = document.getElementById('usageBaseUrl').value.trim();
             const usageApiKey = document.getElementById('usageApiKey').value.trim();
@@ -2027,7 +2027,7 @@ api_backend = "responses"`;
                             shown += flag(`${paramsObj.app} 不支持这种格式，会被拒绝`, 'danger');
                             cls = 'danger';
                         } else {
-                            shown += flag(`${API_FORMAT_LABELS[value]}，v4.0.10 起生效`);
+                            shown += flag(`${API_FORMAT_LABELS[value]}，沿用 CC-Switch v4.0.10 的规则`);
                         }
                     }
                     if (key === 'enabled') {
@@ -2043,7 +2043,7 @@ api_backend = "responses"`;
                             shown += flag('地址' + problem + '，会被丢掉', 'warn');
                             cls = 'warn';
                         } else {
-                            shown += flag('打开确认框时下载，v4.0.10 起生效');
+                            shown += flag('打开确认框时下载，沿用 CC-Switch v4.0.10 的规则');
                         }
                     }
                     paramRows += row(key, shown, cls);
@@ -2135,7 +2135,7 @@ api_backend = "responses"`;
                     } else if (paramsObj.usageEnabled === 'false') {
                         usageState = flag('不启用');
                     } else if (paramsObj.usageScript) {
-                        usageState = flag('启用', 'ok') + flag('没写 usageEnabled，带脚本默认启用（v4.0.10 起；更早的版本不启用）');
+                        usageState = flag('启用', 'ok') + flag('没写 usageEnabled，带脚本默认启用（沿用 CC-Switch v4.0.10 的行为，更早的 CC-Switch 版本不会启用）');
                     } else {
                         usageState = flag('不启用（没带脚本）');
                     }

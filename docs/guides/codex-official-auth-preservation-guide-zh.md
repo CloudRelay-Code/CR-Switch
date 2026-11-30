@@ -1,6 +1,6 @@
 # 使用第三方 API 时保留 Codex 远程操作和官方插件：CR-Switch 配置攻略
 
-> 适用版本：CR-Switch v3.20.1 及以上，界面文字以 v3.20.4 为准。本文根据当前代码、用户手册和 v3.16.1 / v3.20.1 Release Note 整理，截图使用去敏示例数据，不包含真实 Access Token 或 API Key。部分截图拍摄于旧版本，开关名称以正文为准。
+> 适用版本：CR-Switch 4.0.46 及以上，界面文字以 CC-Switch v3.20.4 为准。本文根据当前代码、用户手册和 CC-Switch v3.16.1 / v3.20.1 Release Note 整理，截图使用去敏示例数据，不包含真实 Access Token 或 API Key。部分截图拍摄于旧版本，开关名称以正文为准。
 
 ## 这篇攻略解决什么问题
 
@@ -11,11 +11,11 @@
 
 之前切换第三方供应商时，旧行为会把第三方 API Key 写进 Codex 的 `auth.json`，从而覆盖原来的官方 ChatGPT / Codex 登录缓存。这样第三方模型能用了，但依赖官方登录态的功能会消失。
 
-v3.16.1 新增的 **Codex 应用增强**开关就是为了解决这个矛盾：让官方 Access Token 继续留在 `auth.json`，而第三方供应商信息写入 `config.toml`。这样 Codex App 仍然认为你登录的是官方账号，但实际模型请求会走 CR-Switch 当前选中的第三方供应商。
+CC-Switch v3.16.1 新增的 **Codex 应用增强**开关就是为了解决这个矛盾：让官方 Access Token 继续留在 `auth.json`，而第三方供应商信息写入 `config.toml`。这样 Codex App 仍然认为你登录的是官方账号，但实际模型请求会走 CR-Switch 当前选中的第三方供应商。
 
-v3.16.0 就有这个功能，并且默认开启，但是部分用户反映并不想要这个功能，所以在 v3.16.1 中把这个功能做成了开关。
+CC-Switch v3.16.0 就有这个功能，并且默认开启，但是部分用户反映并不想要这个功能，所以在 CC-Switch v3.16.1 中把这个功能做成了开关。
 
-v3.20.1 起切换逻辑又简化了一步：第三方 API Key 一律只写进 `config.toml`，永远不会写入 `auth.json`。这个开关现在只决定一件事：直连切到第三方供应商时，`auth.json` 里的官方登录是保留还是删除。
+CC-Switch v3.20.1 起切换逻辑又简化了一步：第三方 API Key 一律只写进 `config.toml`，永远不会写入 `auth.json`。这个开关现在只决定一件事：直连切到第三方供应商时，`auth.json` 里的官方登录是保留还是删除。
 
 ## 先看结论
 
@@ -34,7 +34,7 @@ v3.20.1 起切换逻辑又简化了一步：第三方 API Key 一律只写进 `c
 
 你需要准备：
 
-- CR-Switch v3.20.1 或更新版本。
+- CR-Switch 4.0.46 或更新版本。
 - 已安装并能启动的 Codex（建议 app 和 cli 都安装）。
 - 一个可以登录 Codex 的官方 ChatGPT / Codex 账号，Free 订阅即可。
 - 一个第三方 API Key，例如 DeepSeek、Kimi、GLM、MiniMax、OpenRouter、硅基流动等。
@@ -213,5 +213,5 @@ Codex 的模型目录是启动时读取的。即使 CR-Switch 已经生成了新
 - [添加 Codex 供应商：Chat Completions 路由与模型映射](../user-manual/zh/2-providers/2.1-add.md)
 - [本地代理服务](../user-manual/zh/4-proxy/4.1-service.md)
 - [本地路由](../user-manual/zh/4-proxy/4.2-routing.md)
-- [CR-Switch v3.16.1 Release Note](../release-notes/v3.16.1-zh.md)
-- [CR-Switch v3.20.1 Release Note](../release-notes/v3.20.1-zh.md)
+- [CC-Switch v3.16.1 Release Note](../release-notes/v3.16.1-zh.md)
+- [CC-Switch v3.20.1 Release Note](../release-notes/v3.20.1-zh.md)

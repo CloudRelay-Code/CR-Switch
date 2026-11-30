@@ -1,6 +1,6 @@
 # Using GPT Models in Claude Code with CR-Switch
 
-> Applies to CR-Switch 3.17.0 and later. (Both integration methods in this guide existed in earlier versions, but the gpt-5.6 preset and the client-identity fix landed in 3.17.0; on older versions, requesting new models like `gpt-5.6-luna` falsely returns 404.) This guide is compiled from the repository's documentation and code, and all sample data has been de-identified.
+> Applies to CR-Switch 4.0.46 and later. (Both integration methods in this guide existed in earlier versions, but the gpt-5.6 preset and the client-identity fix landed in CC-Switch 3.17.0; on older versions, requesting new models like `gpt-5.6-luna` falsely returns 404.) This guide is compiled from the repository's documentation and code, and all sample data has been de-identified.
 
 ## Why local routing is needed
 
@@ -24,7 +24,7 @@ The chain has four main steps:
 
 ## Prerequisites
 
-- CR-Switch installed and able to start (3.17.0 or later; see the version note at the top for why).
+- CR-Switch installed and able to start (4.0.46 or later).
 - Claude Code installed and run at least once.
 - For Method 1: a service endpoint compatible with the OpenAI Responses API and its API Key; follow the gateway's documentation for the endpoint and model names. Note it's the **Responses API**, not Chat Completions; a gateway that only offers the Chat format still works — see the `API Format` note in Step 1.
 - For Method 2: a ChatGPT Plus/Pro subscription account.
@@ -104,7 +104,7 @@ First confirm the `Auth Field` in Advanced Options is the default `ANTHROPIC_AUT
 
 **Requesting new models like `gpt-5.6-luna` returns 404 Model not found (Method 2)**
 
-Upgrade to CR-Switch 3.17.0 or later. On older versions the client identity wasn't aligned with the official Codex client, so the ChatGPT server resolves new models to a nonexistent engine.
+Upgrade to CR-Switch 4.0.46 or later. Before CC-Switch 3.17.0, the client identity wasn't aligned with the official Codex client, so the ChatGPT server resolves new models to a nonexistent engine.
 
 **The switch didn't take effect, or the `/model` menu still shows old names**
 
@@ -137,5 +137,5 @@ Two practical reminders are still worth noting: first, this traffic is counted a
 - [CR-Switch User Manual: Add a Provider (incl. Codex OAuth reverse proxy and API formats)](../user-manual/en/2-providers/2.1-add.md)
 - [CR-Switch User Manual: Proxy Service](../user-manual/en/4-proxy/4.1-service.md)
 - [CR-Switch User Manual: App Routing](../user-manual/en/4-proxy/4.2-routing.md)
-- [CR-Switch v3.17.0 Release Notes](../release-notes/v3.17.0-en.md)
+- [CC-Switch v3.17.0 Release Notes](../release-notes/v3.17.0-en.md)
 - Reverse guide: [Using Claude Models in Codex](./codex-claude-routing-guide-en.md)

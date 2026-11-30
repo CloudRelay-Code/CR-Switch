@@ -1,6 +1,6 @@
 # 通过 CR-Switch 在 Claude Code 中使用 GPT 模型
 
-> 适用版本：CR-Switch 3.17.0 及以上（更早版本已具备本文两种接入方式，但 gpt-5.6 预设与客户端身份修复自 3.17.0 落地，低版本请求 `gpt-5.6-luna` 这类新模型会误报 404）。本文根据仓库内文档与代码整理，示例数据均已去敏。
+> 适用版本：CR-Switch 4.0.46 及以上（更早版本已具备本文两种接入方式，但 gpt-5.6 预设与客户端身份修复自 CC-Switch 3.17.0 落地，低版本请求 `gpt-5.6-luna` 这类新模型会误报 404）。本文根据仓库内文档与代码整理，示例数据均已去敏。
 
 ## 为什么需要本地路由
 
@@ -24,7 +24,7 @@ CR-Switch 的做法是让 Claude Code 始终连本机路由，仍以 Anthropic M
 
 ## 准备工作
 
-- 已安装并能启动的 CR-Switch（3.17.0 及以上，原因见开头的版本说明）。
+- 已安装并能启动的 CR-Switch（4.0.46 及以上）。
 - 已安装 Claude Code，并至少运行过一次。
 - 方式一需要：一个兼容 OpenAI Responses API 的服务端点和对应的 API Key，端点地址与模型名以网关文档为准。注意是 **Responses API**，不是 Chat Completions；网关只提供 Chat 格式时也能走通，见第一步「API 格式」处的说明。
 - 方式二需要：一个 ChatGPT Plus/Pro 订阅账号。
@@ -104,7 +104,7 @@ CR-Switch 的做法是让 Claude Code 始终连本机路由，仍以 Anthropic M
 
 **请求 `gpt-5.6-luna` 等新模型报 404 Model not found（方式二）**
 
-升级到 CR-Switch 3.17.0 及以上。旧版本的客户端身份未对齐官方 Codex 客户端，ChatGPT 服务端会把新模型解析到不存在的引擎。
+升级到 CR-Switch 4.0.46 及以上。CC-Switch 3.17.0 之前的客户端身份未对齐官方 Codex 客户端，ChatGPT 服务端会把新模型解析到不存在的引擎。
 
 **切换后没生效，或 `/model` 菜单还是旧名字**
 
@@ -137,5 +137,5 @@ CR-Switch 的做法是让 Claude Code 始终连本机路由，仍以 Anthropic M
 - [CR-Switch 用户手册：添加供应商（含 Codex OAuth 反向代理与 API 格式）](../user-manual/zh/2-providers/2.1-add.md)
 - [CR-Switch 用户手册：代理服务](../user-manual/zh/4-proxy/4.1-service.md)
 - [CR-Switch 用户手册：应用路由](../user-manual/zh/4-proxy/4.2-routing.md)
-- [CR-Switch v3.17.0 发布说明](../release-notes/v3.17.0-zh.md)
+- [CC-Switch v3.17.0 发布说明](../release-notes/v3.17.0-zh.md)
 - 反方向攻略：[在 Codex 中使用 Claude 模型](./codex-claude-routing-guide-zh.md)

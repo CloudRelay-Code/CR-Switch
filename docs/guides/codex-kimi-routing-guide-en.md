@@ -1,16 +1,16 @@
 # Use Kimi in Codex: Direct Connections and Legacy Routing
 
-## Since v3.20.3: Prefer Native Responses Connections
+## Since CC-Switch v3.20.3: Prefer Native Responses Connections
 
 The official Codex presets for the Kimi Open Platform and Kimi For Coding now use **Responses**, without local routing for protocol conversion. Existing cards retain their original preset snapshot and do not update automatically.
 
-1. Upgrade to CR-Switch v3.20.3 or later. In the Codex tab, choose the latest **Kimi** or **Kimi For Coding** preset according to where your API key comes from. For a key from the international site (kimi.ai), choose **Kimi Global** or **Kimi For Coding Global** (available since v3.20.4).
+1. In CR-Switch 4.0.46 or later, open the Codex tab and choose the latest **Kimi** or **Kimi For Coding** preset according to where your API key comes from. For a key from the international site (kimi.ai), choose **Kimi Global** or **Kimi For Coding Global** (available since CC-Switch v3.20.4).
 2. Enter the matching API key, save and enable the provider. For an older card, adding the preset again is recommended; for manual migration, verify the endpoint and change **Upstream Format** to **Responses**.
 3. Restart Codex to load the configuration and model catalog. Native Responses can also use standard proxy routing, but Responses-to-Chat conversion is no longer required.
 
-See the [v3.20.3 release notes](../release-notes/v3.20.3-en.md) and [Adding Providers](../user-manual/en/2-providers/2.1-add.md). **The following instructions and screenshots describe legacy Chat configurations, retained for troubleshooting existing Chat cards; they do not describe the latest presets.**
+See the [CC-Switch v3.20.3 release notes](../release-notes/v3.20.3-en.md) and [Adding Providers](../user-manual/en/2-providers/2.1-add.md). **The following instructions and screenshots describe legacy Chat configurations, retained for troubleshooting existing Chat cards; they do not describe the latest presets.**
 
-> Applies to CR-Switch 3.16.5 and nearby versions. This guide is based on the repository documentation and code, and uses Kimi as an example of an OpenAI Chat Completions-compatible API. Screenshots are generated from the current frontend UI with de-identified sample data to avoid exposing a real API key or account balance.
+> Applies to CC-Switch 3.16.5 and nearby versions. This guide is based on the repository documentation and code, and uses Kimi as an example of an OpenAI Chat Completions-compatible API. Screenshots are generated from the current frontend UI with de-identified sample data to avoid exposing a real API key or account balance.
 
 ## Why Legacy Chat Configurations Need Local Routing
 

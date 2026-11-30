@@ -1,8 +1,8 @@
 # 在 Codex 中使用 Chat 格式 API：本地路由攻略与 DeepSeek 迁移说明
 
-> 适用版本：CR-Switch 3.20.4 及以上。本文根据仓库内文档与代码整理。截图使用去敏示例数据生成，避免泄露真实 API Key 或账户余额。
+> 适用版本：CR-Switch 4.0.46 及以上（上游对应版本为 CC-Switch 3.20.4）。本文根据仓库内文档与代码整理。截图使用去敏示例数据生成，避免泄露真实 API Key 或账户余额。
 >
-> **DeepSeek 用户多数已不需要本文**：3.19.1 起 DeepSeek 预设改为原生 Responses 直连，`deepseek-v4-pro` 也已可以直连。本文现在主要写给两类读者：仍是 Chat 格式的供应商（如 SiliconFlow、ModelScope），以及 3.19.1 之前保存、仍走 Chat 的 DeepSeek 旧卡片。请先读下一节，确认你属于哪种情况。
+> **DeepSeek 用户多数已不需要本文**：CC-Switch 3.19.1 起 DeepSeek 预设改为原生 Responses 直连，`deepseek-v4-pro` 也已可以直连。本文现在主要写给两类读者：仍是 Chat 格式的供应商（如 SiliconFlow、ModelScope），以及 CC-Switch 3.19.1 之前保存、仍走 Chat 的 DeepSeek 旧卡片。请先读下一节，确认你属于哪种情况。
 
 ## 先确认你是否还需要这篇攻略
 
@@ -18,8 +18,8 @@
 
 | 你的情况 | 是否需要路由 | 说明 |
 |---|---|---|
-| 3.19.1 之前保存的 DeepSeek 供应商 | **需要**，仍带徽章 | 预设改动只影响新建的供应商，已保存的配置原样保留；想改走直连见第一步末尾 |
-| 3.19.1 之后用预设新建的 DeepSeek | 不需要 | 直连 `api.deepseek.com`，并会拿到 DeepSeek 官方的模型目录；3.20.4 起预设默认模型为 `deepseek-flash`（V4.1 Flash） |
+| CC-Switch 3.19.1 之前保存的 DeepSeek 供应商 | **需要**，仍带徽章 | 预设改动只影响新建的供应商，已保存的配置原样保留；想改走直连见第一步末尾 |
+| CC-Switch 3.19.1 之后用预设新建的 DeepSeek | 不需要 | 直连 `api.deepseek.com`，并会拿到 DeepSeek 官方的模型目录；CC-Switch 3.20.4 起预设默认模型为 `deepseek-flash`（V4.1 Flash） |
 | 想用 `deepseek-v4-pro` | 不需要 | DeepSeek 已于 2026 年 8 月为该模型开通 Codex 集成，直连即可；预设的模型菜单里已包含它 |
 
 不只 DeepSeek，Kimi、智谱 GLM、MiniMax、千问AI平台的 Codex 预设也已先后改为原生直连。目前仍是 Chat 格式、需要本文的预设主要有 SiliconFlow、ModelScope、腾讯 Token Plan 系列、百度千帆 Coding Plan / Token Plan、StepFun 等，下文的步骤对它们完全适用。
@@ -65,7 +65,7 @@ CR-Switch 的做法是让 Codex 始终连本机路由，仍以 Responses API 发
 
 > **改造已有的 DeepSeek 供应商**：把 `上游格式` 改成 `Responses（原生）` 即可，不必删掉重建。下次切换到它时，CR-Switch 会认出 `deepseek.com` 地址并套用 DeepSeek 官方的模型目录，freeform `apply_patch`、GPT-5 harness、low/high/max 思考档与 web_search 都会照常生效。
 >
-> 唯一的小差别是上下文窗口：供应商自己保存的模型行优先级更高，3.19.1 之前存下的 `1000000` 会盖掉官方声明的 `1048576`，少 4 万多 token。介意的话，在 `高级选项` → `模型映射` 里把该行的 `上下文窗口` 改成 `1048576` 就行，或者干脆用预设新建一个。
+> 唯一的小差别是上下文窗口：供应商自己保存的模型行优先级更高，CC-Switch 3.19.1 之前存下的 `1000000` 会盖掉官方声明的 `1048576`，少 4 万多 token。介意的话，在 `高级选项` → `模型映射` 里把该行的 `上下文窗口` 改成 `1048576` 就行，或者干脆用预设新建一个。
 >
 > 另外，直连所用的官方模型目录要求 Codex CLI **0.144.0 或更新**（它带的 freeform `apply_patch` 注册需要这个版本），CR-Switch 不会替你校验；生成的目录文件也会涨到 75 KB 左右，因为其中包含完整的 GPT-5 harness 文本。
 

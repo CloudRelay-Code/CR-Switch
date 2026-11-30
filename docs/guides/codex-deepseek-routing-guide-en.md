@@ -1,8 +1,8 @@
 # Using Chat-Format APIs in Codex: Local Routing Guide and DeepSeek Migration Notes
 
-> Applies to CR-Switch 3.20.4 and later. This guide is based on the repository documentation and code. Screenshots are generated with de-identified sample data to avoid exposing a real API key or account balance.
+> Applies to CR-Switch 4.0.46 and later (also covered by upstream CC-Switch 3.20.4). This guide is based on the repository documentation and code. Screenshots are generated with de-identified sample data to avoid exposing a real API key or account balance.
 >
-> **Most DeepSeek users no longer need this guide**: since 3.19.1 the DeepSeek preset connects directly over native Responses, and `deepseek-v4-pro` can now connect directly too. This guide is now mainly for two groups of readers: providers that are still Chat-format (such as SiliconFlow and ModelScope), and older DeepSeek cards saved before 3.19.1 that still go through Chat. Read the next section first to find out which case you are in.
+> **Most DeepSeek users no longer need this guide**: since CC-Switch 3.19.1 the DeepSeek preset connects directly over native Responses, and `deepseek-v4-pro` can now connect directly too. This guide is now mainly for two groups of readers: providers that are still Chat-format (such as SiliconFlow and ModelScope), and older DeepSeek cards saved before CC-Switch 3.19.1 that still go through Chat. Read the next section first to find out which case you are in.
 
 ## First, check whether you still need this guide
 
@@ -18,8 +18,8 @@ The badge is driven by the API format recorded when the provider was saved, so u
 
 | Your situation | Routing needed? | Notes |
 |---|---|---|
-| A DeepSeek provider saved before 3.19.1 | **Yes**, badge still shown | Preset changes only affect newly created providers; a saved configuration is kept as-is. To move it to a direct connection, see the end of Step 1 |
-| A DeepSeek provider created from the preset after 3.19.1 | No | Connects directly to `api.deepseek.com` and picks up DeepSeek's official model catalog; since 3.20.4 the preset's default model is `deepseek-flash` (V4.1 Flash) |
+| A DeepSeek provider saved before CC-Switch 3.19.1 | **Yes**, badge still shown | Preset changes only affect newly created providers; a saved configuration is kept as-is. To move it to a direct connection, see the end of Step 1 |
+| A DeepSeek provider created from the preset after CC-Switch 3.19.1 | No | Connects directly to `api.deepseek.com` and picks up DeepSeek's official model catalog; since CC-Switch 3.20.4 the preset's default model is `deepseek-flash` (V4.1 Flash) |
 | You want to use `deepseek-v4-pro` | No | DeepSeek opened its Codex integration for that model in August 2026, so a direct connection works; it is already in the preset's model menu |
 
 It is not just DeepSeek: the Codex presets for Kimi, Zhipu GLM, MiniMax, and 千问AI平台 have since moved to native direct connections as well. The presets that are still Chat-format and need this guide are mainly SiliconFlow, ModelScope, the Tencent Token Plan series, Baidu Qianfan Coding Plan / Token Plan, StepFun, and others; the steps below apply to them in full.
@@ -65,7 +65,7 @@ Only `Responses (native)` works without routing takeover; the other two require 
 
 > **Converting an existing DeepSeek provider**: change `Upstream Format` to `Responses (native)` — there is no need to delete and recreate it. The next time you switch to it, CR-Switch recognises the `deepseek.com` address and applies DeepSeek's official model catalog, so freeform `apply_patch`, the GPT-5 harness, the low/high/max reasoning levels, and web_search all take effect as usual.
 >
-> The one small difference is the context window: a provider's own saved model rows take priority, so the `1000000` stored before 3.19.1 overrides the officially declared `1048576`, costing you a little over 40k tokens. If that bothers you, open `Advanced Options` → `Model Mapping` and change that row's `Context Window` to `1048576`, or simply create a fresh provider from the preset.
+> The one small difference is the context window: a provider's own saved model rows take priority, so the `1000000` stored before CC-Switch 3.19.1 overrides the officially declared `1048576`, costing you a little over 40k tokens. If that bothers you, open `Advanced Options` → `Model Mapping` and change that row's `Context Window` to `1048576`, or simply create a fresh provider from the preset.
 >
 > One more thing: the official model catalog used by the direct connection requires Codex CLI **0.144.0 or newer** (the freeform `apply_patch` registration it carries needs that release), and CR-Switch does not verify this for you. The generated catalog file also grows to roughly 75 KB, because it contains the full GPT-5 harness text.
 

@@ -4,7 +4,7 @@
 
 如果你是站长，可以通过 CR-Switch 让你的用户一键把你的供应商导入到 Claude Code、Codex 等 Agent 应用中使用。
 
-> 适用版本：CR-Switch v4.0.10 及以上。文中标了「v4.0.10 起」的行为在更早的版本上不同，差异见文末「兼容旧版本」。本文根据当前代码整理，示例里的域名和 Key 都是假的。
+> 适用版本：CR-Switch v4.0.46 及以上。CR-Switch 沿用 CC-Switch v4.0.10 的深链规则，更早的 CC-Switch 版本行为不同，差异见文末「兼容旧版本」。本文根据当前代码整理，示例里的域名和 Key 都是假的。
 
 ## 这篇写给谁
 
@@ -31,7 +31,7 @@
 1. **链接要按用户生成**。导入供应商时 API Key 是必填的，没有 Key 的链接会导入失败。所以「一键导入」按钮应该放在用户登录后的控制台里，由你的后端用这个用户自己的 Key 拼出链接，不要放在公开页面上。按钮怎么做见「把链接放到按钮上」。
 2. **用 `apiFormat` 声明你的接口格式**。取值 `anthropic`、`openai_chat`、`openai_responses`、`gemini_native`，各应用支持哪几种见下文。不写时按应用的默认格式：Claude Code 是 Anthropic Messages，Codex 和 Grok Build 是 OpenAI Responses，OpenCode / OpenClaw / Hermes / Pi 是 OpenAI Chat Completions。
 3. **模型名按需写**。中转站提供的是原版 Claude 模型时，Claude Code 的模型全部留空，Claude Code 会用自带的模型列表；只有 DeepSeek、Kimi 这类非原生模型才需要把 `model`、`haikuModel`、`sonnetModel`、`opusModel` 写上。OpenCode、OpenClaw、Hermes 的模型列表来自 `model`，不写就没有可选的模型；Pi 必须写。
-4. **想让用户看到余额，就带上用量查询脚本**。v4.0.10 起，带了 `usageScript` 就默认启用；想兼容旧版本，同时写上 `usageEnabled=true`。脚本只能请求与供应商地址同源的 HTTPS 接口，详见下文。
+4. **想让用户看到余额，就带上用量查询脚本**。CC-Switch v4.0.10 起，带了 `usageScript` 就默认启用；想兼容旧版本，同时写上 `usageEnabled=true`。脚本只能请求与供应商地址同源的 HTTPS 接口，详见下文。
 5. **「导入后立即切换」由用户决定**。确认框里有这个开关，链接里的 `enabled` 只是开关的初始值。一般不用写。
 6. **Base64 参数要再做 URL 转义**。用 `URLSearchParams` 或等价函数拼链接，不要手工拼字符串。
 
@@ -316,7 +316,7 @@ CR-Switch 的供应商卡片可以显示余额或套餐用量，数据来自一�
 
 | 链接写法 | 导入后 |
 |----------|--------|
-| 带 `usageScript`，不写 `usageEnabled` | 启用（v4.0.10 起；更早的版本不启用） |
+| 带 `usageScript`，不写 `usageEnabled` | 启用（CC-Switch v4.0.10 起；更早的版本不启用） |
 | 带 `usageScript`，`usageEnabled=true` | 启用 |
 | 带 `usageScript`，`usageEnabled=false` | 不启用，用户可以在应用里手动打开 |
 | 不带脚本 | 不启用 |
@@ -396,7 +396,7 @@ Sub2API 自带给 CR-Switch 用的 `GET /v1/usage` 接口，用 API Key 认证�
 - Codex、Grok Build 的供应商地址带 `/v1`，Claude Code 的不带。脚本先去掉末尾的 `/v1` 再拼接，所以各个应用通用，不用写 `usageBaseUrl`。
 - 三种情况都有 `remaining`：钱包余额（`planName` 是「钱包余额」）、订阅分组（`planName` 是分组名，取日 / 周 / 月限额里剩得最少的那个）、Key 单独设了总额度（另有 `quota.used` 和 `quota.limit`）。订阅分组没设任何限额时 `remaining` 是 `-1`，表示不限量，脚本不显示这个数。
 - 响应里还有 `rate_limits`（Key 的 5 小时 / 1 天 / 7 天窗口）和 `subscription`（分组的日 / 周 / 月用量和限额）。想在卡片上分行显示，可以让 `extractor` 返回数组，每个元素一行。
-- 这份脚本和 CR-Switch 应用内「配置用量查询」的 Sub2API 模板（v4.0.10 起）完全一样，用户手动添加你的站时也能一键选用。
+- 这份脚本和 CR-Switch 应用内「配置用量查询」的 Sub2API 模板（CC-Switch v4.0.10 起）完全一样，用户手动添加你的站时也能一键选用。
 - Sub2API 后台「导入到 CR-Switch」按钮生成的链接自带一份查询脚本，用了 `?.` 和 `??` 写法，CR-Switch 也能运行，但订阅分组不限量时会显示 `-1`。
 
 ## MCP、提示词、Skill 链接
@@ -610,7 +610,7 @@ app.post("/api/ccswitch-link", requireLogin, (req, res) => {
 
 你的用户不一定都升级到了最新版。下面这些行为在旧版本上不同：
 
-| 行为 | v4.0.10 起 | v3.19.0 – v4.0.9 |
+| 行为 | CR-Switch 4.0.46+ / CC-Switch v4.0.10+ | CC-Switch v3.19.0 – v4.0.9 |
 |------|-----------|------------------|
 | 带脚本、不写 `usageEnabled` | 启用 | 不启用 |
 | Codex 附带的 `config.toml` | 按白名单收下供应商表和模型字段 | 只取地址、Key 和模型名，其余丢弃，按固定模板重建 |
@@ -621,4 +621,4 @@ app.post("/api/ccswitch-link", requireLogin, (req, res) => {
 | `iconUrl` | 下载并作为卡片图标 | 忽略，显示 `icon` 或名称首字母 |
 | 「导入后立即切换 / 启用」 | 确认框里的开关，`enabled` 是初始值 | 直接按链接的 `enabled` 执行；OpenCode / OpenClaw / Hermes 总是写进应用配置 |
 
-想让各个版本表现一致：用量查询显式写 `usageEnabled=true`；Codex / Grok Build 的关键信息（地址、Key、模型）同时写进 URL 参数，不要只放在 `config` 里。你的接口不是应用的默认格式时，旧版本导入的卡片格式会不对，可以在按钮旁提示用户升级 CR-Switch。
+想让各个版本表现一致：用量查询显式写 `usageEnabled=true`；Codex / Grok Build 的关键信息（地址、Key、模型）同时写进 URL 参数，不要只放在 `config` 里。你的接口不是应用的默认格式时，旧版本导入的卡片格式会不对，可以在按钮旁提示仍使用旧版 CC-Switch 的用户安装 CR-Switch 4.0.46 或更新版本。
