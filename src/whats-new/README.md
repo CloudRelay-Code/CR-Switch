@@ -32,4 +32,4 @@
 
 ## 什么时候写
 
-和三语发布说明一起，放进打 tag 之前的 `docs(release)` 提交。`release.yml` 会先检查 `src/whats-new/<版本>.json` 是否存在，缺了直接失败，不会白跑构建。
+发布候选提交需同时包含该安装版本的摘要和三语说明。Fork 的 `CR-Switch policy` 会检查已提交摘要的格式和详情链接。打包与发布步骤见[上游同步维护指南](../../docs/maintenance/upstream-sync.md#平台发布)。
