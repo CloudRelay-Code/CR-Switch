@@ -225,6 +225,7 @@
             </Directory>
             <Directory Id="ProgramMenuFolder">
                 <Directory Id="ApplicationProgramsFolder" Name="CR-Switch"/>
+                <Directory Id="LegacyApplicationProgramsFolder" Name="{{product_name}}"/>
             </Directory>
         </Directory>
 
@@ -313,6 +314,10 @@
                     <ShortcutProperty Key="System.AppUserModel.ID" Value="{{bundle_id}}"/>
                 </Shortcut>
                 <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall"/>
+                <!-- The upstream MSI skips RemoveShortcuts during a major upgrade. -->
+                <RemoveFile Id="RemoveLegacyMenuShortcut" Directory="LegacyApplicationProgramsFolder"
+                            Name="{{product_name}}.lnk" On="install"/>
+                <RemoveFolder Id="RemoveLegacyMenuFolder" Directory="LegacyApplicationProgramsFolder" On="install"/>
                 <RegistryValue Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}" Name="Start Menu Shortcut" Type="integer" Value="1" KeyPath="yes"/>
            </Component>
         </DirectoryRef>
