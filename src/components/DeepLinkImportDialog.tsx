@@ -159,6 +159,9 @@ export function DeepLinkImportDialog() {
         }
       }
       if (disposed) return false;
+      if (next.resource === "provider" && next.homepage) {
+        next = { ...next, homepage: neutralProviderLink(next.homepage) };
+      }
       // 与请求一起初始化，避免弹窗先显示旧开关状态，再由 effect 更新。
       setActivateAfterImport(initialActivation(next));
       shownRequestRef.current = next;
@@ -498,8 +501,7 @@ export function DeepLinkImportDialog() {
                       {t("deeplink.homepage")}
                     </div>
                     <div className="col-span-2 text-sm break-all text-fg-1">
-                      {request.homepage &&
-                        neutralProviderLink(request.homepage)}
+                      {request.homepage}
                     </div>
                   </div>
 

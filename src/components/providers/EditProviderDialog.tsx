@@ -27,6 +27,7 @@ import type {
 import { useLiveEditConflict } from "@/components/providers/LiveEditConflictDialog";
 import { toastEditorViewFailed } from "@/components/providers/forms/hooks/useDraftEditorProjection";
 import { appHas } from "@/config/appSpecs";
+import { neutralProviderLink } from "@/utils/providerLinks";
 
 interface EditProviderDialogProps {
   open: boolean;
@@ -294,7 +295,8 @@ export function EditProviderDialog({
     return {
       name: provider.name,
       notes: provider.notes,
-      websiteUrl: provider.websiteUrl,
+      websiteUrl:
+        provider.websiteUrl && neutralProviderLink(provider.websiteUrl),
       settingsConfig: initialSettingsConfig,
       category: provider.category,
       meta: provider.meta,

@@ -243,23 +243,6 @@ describe("DeepLinkImportDialog", () => {
     client.clear();
   });
 
-  it("previews the neutral website for an imported legacy provider", async () => {
-    render(<DeepLinkImportDialog />, { wrapper: Wrapper });
-    act(() =>
-      deliverDeepLink({
-        version: "v1",
-        resource: "provider",
-        app: "claude",
-        name: "Imported Provider",
-        homepage: "https://apinebula.ai/VjM74M",
-        endpoint: "https://api.example.com",
-        apiKey: "synthetic-key",
-      }),
-    );
-    expect(await screen.findByText("https://apinebula.ai")).toBeVisible();
-    expect(screen.queryByText("https://apinebula.ai/VjM74M")).toBeNull();
-  });
-
   it("renders masked usage access token and user id for provider imports", async () => {
     render(<DeepLinkImportDialog />, { wrapper: Wrapper });
 
@@ -567,6 +550,26 @@ describe("DeepLinkImportDialog", () => {
       endpoint: "https://api.example.com",
       apiKey: "sk-provider-key",
       ...extra,
+    });
+
+    it.each([
+      ["https://apinebula.ai/VjM74M", "https://apinebula.ai"],
+      [
+        "https://private.example/console?region=eu#keys",
+        "https://private.example/console?region=eu#keys",
+      ],
+    ])("imports the website shown for %s", async (homepage, shown) => {
+      const sent = captureImport();
+      render(<DeepLinkImportDialog />, { wrapper: Wrapper });
+      const request = providerLink({ app: "claude", homepage });
+      act(() => deliverDeepLink(request));
+      expect(await screen.findByText(shown)).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: "deeplink.import" }),
+      );
+      await waitFor(() =>
+        expect(sent).toEqual([{ ...request, homepage: shown, enabled: false }]),
+      );
     });
 
     it.each([

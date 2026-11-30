@@ -17,6 +17,7 @@ import {
   type UniversalProviderPreset,
 } from "@/config/universalProviderPresets";
 import { deepClone } from "@/utils/deepClone";
+import { neutralProviderLink } from "@/utils/providerLinks";
 
 interface UniversalProviderFormModalProps {
   isOpen: boolean;
@@ -69,7 +70,7 @@ export function UniversalProviderFormModal({
       setName(editingProvider.name);
       setBaseUrl(editingProvider.baseUrl);
       setApiKey(editingProvider.apiKey);
-      setWebsiteUrl(editingProvider.websiteUrl || "");
+      setWebsiteUrl(neutralProviderLink(editingProvider.websiteUrl ?? ""));
       setNotes(editingProvider.notes || "");
       setClaudeEnabled(editingProvider.apps.claude);
       setCodexEnabled(editingProvider.apps.codex);

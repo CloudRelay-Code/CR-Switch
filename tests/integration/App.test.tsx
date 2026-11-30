@@ -12,6 +12,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { providersApi } from "@/lib/api/providers";
 import {
+  getProviders,
   resetProviderState,
   setCurrentProviderId,
   setLiveProviderIds,
@@ -579,6 +580,7 @@ describe("App integration with MSW", () => {
       deepseek: {
         id: "deepseek",
         name: "DeepSeek",
+        websiteUrl: "https://apinebula.ai/VjM74M",
         settingsConfig: {
           baseUrl: "https://api.deepseek.com",
           apiKey: "test-key",
@@ -611,6 +613,9 @@ describe("App integration with MSW", () => {
       expect(providerList).toContain("deepseek-copy-2");
       expect(providerList).toContain("DeepSeek copy");
     });
+    const saved = getProviders("openclaw");
+    expect(saved["deepseek-copy-2"].websiteUrl).toBe("https://apinebula.ai");
+    expect(saved.deepseek.websiteUrl).toBe("https://apinebula.ai/VjM74M");
 
     expect(toastErrorMock).not.toHaveBeenCalledWith(
       expect.stringContaining("Provider key is required for openclaw"),
