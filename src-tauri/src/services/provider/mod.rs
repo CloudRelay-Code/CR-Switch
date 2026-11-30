@@ -6455,7 +6455,7 @@ impl ProviderService {
     }
 
     /// 编辑已有供应商时给 [`Self::editor_view`] 的 `category`：按库里那一行，用切换时同一个
-    /// 判断认官方卡。Gemini 还按合作方标记和名字认出旧版没有 `category` 的 Google 卡，Codex
+    /// 判断认官方卡。Gemini 也按认证身份及其旧格式认出没有 `category` 的 Google 卡，Codex
     /// 还认固定 id 和托管账号；只看 `category` 的话，这些卡预览里的登录方式和切换写的不同。
     /// 没有 `provider_id`（新增）或行不存在时原样用 `category`。
     pub fn editor_category(
@@ -6479,6 +6479,11 @@ impl ProviderService {
         };
         Ok(if official {
             Some("official".to_string())
+        } else if matches!(app_type, AppType::Gemini | AppType::Agy)
+            && row.auth_kind() == Some("packycode")
+            && crate::provider::is_official_category(category.as_deref())
+        {
+            None
         } else {
             category
         })

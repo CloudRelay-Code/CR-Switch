@@ -13,13 +13,14 @@ import {
   showFetchModelsError,
   type FetchedModel,
 } from "@/lib/api/model-fetch";
-import type { ProviderCategory } from "@/types";
+import type { ProviderAuthKind, ProviderCategory } from "@/types";
 
 interface EndpointCandidate {
   url: string;
 }
 
 interface GeminiFormFieldsProps {
+  authKind?: ProviderAuthKind;
   appId?: "gemini" | "agy";
   providerId?: string;
   // API Key
@@ -51,6 +52,7 @@ interface GeminiFormFieldsProps {
 }
 
 export function GeminiFormFields({
+  authKind,
   appId = "gemini",
   providerId,
   shouldShowApiKey,
@@ -124,8 +126,7 @@ export function GeminiFormFields({
   }, [appId, baseUrl, apiKey, t]);
 
   // 检测是否为 Google 官方（使用 OAuth）
-  const isGoogleOfficial =
-    partnerPromotionKey?.toLowerCase() === "google-official";
+  const isGoogleOfficial = authKind === "google_official";
 
   return (
     <>

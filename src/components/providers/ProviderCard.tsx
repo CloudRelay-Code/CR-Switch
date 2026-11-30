@@ -1,4 +1,5 @@
 import { neutralProviderLink } from "@/utils/providerLinks";
+import { resolveGeminiAuthKind } from "@/utils/providerMetaUtils";
 import { useMemo, useState, useEffect } from "react";
 import { GripVertical, ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -151,6 +152,10 @@ function HealthChip({
 /** 判断是否为官方供应商（无自定义 base URL / API key，直连官方 API） */
 function isOfficialProvider(provider: Provider, appId: AppId): boolean {
   if (appId === "kimi") return isOfficialAccount(appId, provider);
+  if (appId === "gemini" || appId === "agy") {
+    const kind = resolveGeminiAuthKind(appId, provider);
+    if (kind || appId === "agy") return kind === "google_official";
+  }
   if (provider.category === "official") {
     return true;
   }
@@ -173,7 +178,7 @@ function isOfficialProvider(provider: Provider, appId: AppId): boolean {
       (!apiKey || (typeof apiKey === "string" && apiKey.trim() === ""))
     );
   }
-  if (appId === "gemini" || appId === "agy") {
+  if (appId === "gemini") {
     // 无 GEMINI_API_KEY 且无 GOOGLE_GEMINI_BASE_URL → Google OAuth 官方模式
     const apiKey = config?.env?.GEMINI_API_KEY;
     const baseUrl = config?.env?.GOOGLE_GEMINI_BASE_URL;

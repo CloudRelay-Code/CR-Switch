@@ -35,6 +35,7 @@ import {
 } from "./hooks/useAgyLiveConfig";
 import type {
   ProviderCategory,
+  ProviderAuthKind,
   ProviderMeta,
   ClaudeApiFormat,
   ClaudeStackModel,
@@ -88,7 +89,10 @@ import {
   getApiKeyFromConfig,
   hasApiKeyField,
 } from "@/utils/providerConfigUtils";
-import { mergeProviderMeta } from "@/utils/providerMetaUtils";
+import {
+  mergeProviderMeta,
+  resolveGeminiAuthKind,
+} from "@/utils/providerMetaUtils";
 import {
   BillingMultiplierField,
   isValidBillingMultiplier,
@@ -453,6 +457,7 @@ function ProviderFormFull({
   );
   const [activePreset, setActivePreset] = useState<{
     id: string;
+    authKind?: ProviderAuthKind;
     category?: ProviderCategory;
     suggestedDefaults?: OpenClawSuggestedDefaults;
   } | null>(null);
@@ -475,7 +480,7 @@ function ProviderFormFull({
     return initialData?.meta?.isFullUrl ?? false;
   });
 
-  const { category } = useProviderCategory({
+  const { category: storedCategory } = useProviderCategory({
     appId,
     selectedPresetId,
     isEditMode,
@@ -483,6 +488,18 @@ function ProviderFormFull({
       initialData?.category ??
       (hasExistingCodexOfficialIdentity ? "official" : undefined),
   });
+  const geminiAuthKind =
+    appId === "gemini" || appId === "agy"
+      ? activePreset
+        ? activePreset.authKind
+        : resolveGeminiAuthKind(appId, initialData)
+      : undefined;
+  const category =
+    geminiAuthKind === "google_official"
+      ? "official"
+      : geminiAuthKind === "packycode" && storedCategory === "official"
+        ? "third_party"
+        : storedCategory;
   const isOmoCategory = appId === "opencode" && category === "omo";
   const isOmoSlimCategory = appId === "opencode" && category === "omo-slim";
   const isAnyOmoCategory = isOmoCategory || isOmoSlimCategory;
@@ -2203,6 +2220,7 @@ function ProviderFormFull({
 
     const nextMeta: ProviderMeta = {
       ...(baseMeta ?? {}),
+      ...(geminiAuthKind ? { authKind: geminiAuthKind } : {}),
       opencodeConfigFormat: isNativeOpencode ? "v2" : undefined,
       // Claude Code、Codex、Gemini CLI 的通用配置片段已冻结：沿用行里原有的标记，新增时
       // 由后端写 true（兼容旧版）。
@@ -2364,6 +2382,7 @@ function ProviderFormFull({
         nextMeta.billingMultiplier = billingMultiplier.trim();
       else delete nextMeta.billingMultiplier;
     }
+    delete nextMeta.partnerPromotionKey;
     payload.meta = nextMeta;
 
     await onSubmit(payload);
@@ -2518,6 +2537,7 @@ function ProviderFormFull({
 
     setActivePreset({
       id: value,
+      authKind: "authKind" in entry.preset ? entry.preset.authKind : undefined,
       category: entry.preset.category,
     });
 
@@ -3192,6 +3212,7 @@ function ProviderFormFull({
 
           {usesGeminiStyleForm(appId) && (
             <GeminiFormFields
+              authKind={geminiAuthKind}
               appId={appId as "gemini" | "agy"}
               providerId={providerId}
               shouldShowApiKey={shouldShowApiKey(

@@ -17,10 +17,6 @@ pub(crate) enum GeminiAuthType {
     Generic,
 }
 
-// Partner Promotion Key constants
-const PACKYCODE_PARTNER_KEY: &str = "packycode";
-const GOOGLE_OFFICIAL_PARTNER_KEY: &str = "google-official";
-
 // PackyCode keyword constants
 const PACKYCODE_KEYWORDS: [&str; 3] = ["packycode", "packyapi", "packy"];
 
@@ -34,18 +30,11 @@ const PACKYCODE_KEYWORDS: [&str; 3] = ["packycode", "packyapi", "packy"];
 /// - `GeminiAuthType::Packycode`: PackyCode provider, uses API Key
 /// - `GeminiAuthType::Generic`: Other generic providers, uses API Key
 pub(crate) fn detect_gemini_auth_type(provider: &Provider) -> GeminiAuthType {
-    // Priority 1: Check partner_promotion_key (most reliable)
-    if let Some(key) = provider
-        .meta
-        .as_ref()
-        .and_then(|meta| meta.partner_promotion_key.as_deref())
-    {
-        if key.eq_ignore_ascii_case(GOOGLE_OFFICIAL_PARTNER_KEY) {
-            return GeminiAuthType::GoogleOfficial;
-        }
-        if key.eq_ignore_ascii_case(PACKYCODE_PARTNER_KEY) {
-            return GeminiAuthType::Packycode;
-        }
+    match provider.auth_kind() {
+        Some("google_official") => return GeminiAuthType::GoogleOfficial,
+        Some("packycode") => return GeminiAuthType::Packycode,
+        _ if provider.has_official_category() => return GeminiAuthType::GoogleOfficial,
+        _ => {}
     }
 
     // Priority 2: Check Google Official (name matching)
@@ -95,4 +84,39 @@ fn contains_packycode_keyword(value: &str) -> bool {
 /// This is a convenience wrapper around `detect_gemini_auth_type`.
 pub(crate) fn is_google_official_gemini(provider: &Provider) -> bool {
     detect_gemini_auth_type(provider) == GeminiAuthType::GoogleOfficial
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn gemini_auth_kind_wins_over_name_and_legacy_metadata() {
+        let mut row = Provider::with_id("relay".into(), "Google alias".into(), json!({}), None);
+        row.meta = Some(
+            serde_json::from_value(json!({
+                "authKind":"packycode", "partnerPromotionKey":"google-official"
+            }))
+            .unwrap(),
+        );
+        row.category = Some("official".into());
+        assert_eq!(detect_gemini_auth_type(&row), GeminiAuthType::Packycode);
+        assert!(!super::super::gemini_direct::is_official(&row));
+        row.category = None;
+        row.name = "Renamed".into();
+        row.meta = Some(serde_json::from_value(json!({"authKind":"google_official"})).unwrap());
+        assert_eq!(
+            detect_gemini_auth_type(&row),
+            GeminiAuthType::GoogleOfficial
+        );
+        row.meta = None;
+        assert_eq!(detect_gemini_auth_type(&row), GeminiAuthType::Generic);
+        row.id = "gemini-official".into();
+        row.category = Some("official".into());
+        assert_eq!(
+            detect_gemini_auth_type(&row),
+            GeminiAuthType::GoogleOfficial
+        );
+    }
 }

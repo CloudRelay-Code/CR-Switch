@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
+import type { ProviderMeta } from "@/types";
 import { ProviderForm } from "@/components/providers/forms/ProviderForm";
 import { createTestQueryClient } from "../utils/testQueryClient";
 
@@ -30,6 +31,7 @@ function renderLogin(
   env: Record<string, string> = {},
   appId: "agy" | "gemini" = "agy",
   category: "official" | "custom" = "custom",
+  meta?: ProviderMeta,
 ) {
   const onSubmit = vi.fn();
   render(
@@ -42,6 +44,7 @@ function renderLogin(
         onCancel={vi.fn()}
         initialData={{
           name: "Imported login",
+          meta,
           category,
           settingsConfig: {
             env,
@@ -55,6 +58,36 @@ function renderLogin(
 }
 
 describe("Antigravity login and API authentication", () => {
+  it("saves a renamed legacy Google login with its explicit auth kind", async () => {
+    const onSubmit = renderLogin({}, "agy", "custom", {
+      partnerPromotionKey: "google-official",
+      billingMultiplier: "1.25",
+    });
+    expect(await screen.findByText("OAuth 认证模式")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "save-provider" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    const saved = onSubmit.mock.calls[0][0].meta;
+    expect(saved.authKind).toBe("google_official");
+    expect(saved.billingMultiplier).toBe("1.25");
+    expect(saved).not.toHaveProperty("partnerPromotionKey");
+  });
+
+  it("uses API key behavior when PackyCode overrides a legacy Google login", async () => {
+    const onSubmit = renderLogin(
+      { GEMINI_API_KEY: "synthetic" },
+      "agy",
+      "official",
+      {
+        authKind: "packycode",
+        partnerPromotionKey: "google-official",
+      },
+    );
+    expect(screen.queryByText("OAuth 认证模式")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "save-provider" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0].meta.authKind).toBe("packycode");
+  });
+
   it("saves an imported login after changing its model without a missing-key warning", async () => {
     // 导入的登录卡一律是 official（agy_config 导入时设定）
     const onSubmit = renderLogin({}, "agy", "official");

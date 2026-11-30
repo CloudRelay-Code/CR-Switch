@@ -36,12 +36,11 @@ pub(crate) fn config_file() -> LiveFile {
 
 pub(crate) fn is_official(provider: &Provider) -> bool {
     // Provider names are user editable and must never silently select OAuth.
-    provider.has_official_category()
-        || provider
-            .meta
-            .as_ref()
-            .and_then(|meta| meta.partner_promotion_key.as_deref())
-            == Some("google-official")
+    match provider.auth_kind() {
+        Some("google_official") => true,
+        Some("packycode") => false,
+        _ => provider.has_official_category(),
+    }
 }
 
 pub(crate) fn bound_account_id(provider: &Provider) -> Option<String> {
@@ -491,6 +490,20 @@ mod tests {
             json!({"env":{"GEMINI_API_KEY":"fixture","GOOGLE_GEMINI_BASE_URL":"https://example.test"},"config":{"model":{"name":"test-model"}}}),
             None,
         )
+    }
+    #[test]
+    fn agy_auth_kind_takes_priority_over_legacy_and_category() {
+        let mut row = provider("Google is a user-editable name");
+        row.meta = Some(serde_json::from_value(json!({"authKind":"google_official"})).unwrap());
+        assert!(is_official(&row));
+        row.category = Some("official".into());
+        row.meta = Some(
+            serde_json::from_value(json!({
+                "authKind":"packycode", "partnerPromotionKey":"google-official"
+            }))
+            .unwrap(),
+        );
+        assert!(!is_official(&row));
     }
     #[test]
     fn agy_provider_names_do_not_override_credentials() {

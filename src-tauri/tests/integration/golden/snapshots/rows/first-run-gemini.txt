@@ -20,7 +20,7 @@ sort_index: 0
 notes: NULL
 icon: gemini
 icon_color: #4285F4
-meta: {}
+meta: {"authKind":"google_official"}
 is_current: false
 in_failover_queue: false
 

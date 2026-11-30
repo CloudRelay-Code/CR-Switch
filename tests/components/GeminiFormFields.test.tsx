@@ -41,6 +41,14 @@ function Harness(props: Partial<ComponentProps<typeof GeminiFormFields>>) {
   );
 }
 
+describe("Gemini provider authentication", () => {
+  it("shows OAuth and omits the API key for an explicitly identified Google card", () => {
+    render(<Harness authKind="google_official" shouldShowApiKey />);
+    expect(screen.getByText("OAuth 认证模式")).toBeInTheDocument();
+    expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
+  });
+});
+
 describe("Antigravity model discovery", () => {
   beforeEach(() => {
     // cmdk scrolls its selected option; jsdom does not implement this browser API.

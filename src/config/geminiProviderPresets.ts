@@ -1,4 +1,4 @@
-import type { ProviderCategory } from "@/types";
+import type { ProviderAuthKind, ProviderCategory } from "@/types";
 import type { PresetFamilyFields } from "./presetFamilies";
 
 /**
@@ -23,7 +23,7 @@ export interface GeminiProviderPreset extends PresetFamilyFields {
   model?: string;
   description?: string;
   category?: ProviderCategory;
-  partnerPromotionKey?: string;
+  authKind?: ProviderAuthKind;
   endpointCandidates?: string[];
   theme?: GeminiPresetTheme;
   // 图标配置
@@ -41,7 +41,7 @@ export const geminiProviderPresets: GeminiProviderPreset[] = [
     },
     description: "Google 官方 Gemini API (OAuth)",
     category: "official",
-    partnerPromotionKey: "google-official",
+    authKind: "google_official",
     theme: {
       icon: "gemini",
       backgroundColor: "#4285F4",
@@ -65,7 +65,7 @@ export const geminiProviderPresets: GeminiProviderPreset[] = [
     model: "gemini-3.8-flash",
     description: "PackyCode",
     category: "third_party",
-    partnerPromotionKey: "packycode",
+    authKind: "packycode",
     endpointCandidates: [
       "https://www.packyapi.ai",
       "https://cf.api.fan",
