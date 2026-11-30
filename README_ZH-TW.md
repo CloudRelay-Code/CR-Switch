@@ -35,7 +35,7 @@ Claude Code、Codex、Gemini CLI 等 AI 程式開發工具各有自己的設定�
 
 <table>
 <tr>
-<td align="center" width="50%"><img src="assets/release-notes/v4.0.0/main-en.png" alt="主介面：側欄、直連 / 路由 / 聚合分頁與供應商卡片" width="400"><br>主介面</td>
+<td align="center" width="50%"><img src="assets/screenshots/main-zh.png" alt="主介面：側欄、直連 / 路由 / 聚合分頁與供應商卡片" width="400"><br>主介面</td>
 <td align="center" width="50%"><img src="assets/release-notes/v4.0.0/apps-en.png" alt="應用頁面：一處查看所有 AI 程式開發工具的版本、安裝與升級" width="400"><br>應用頁面</td>
 </tr>
 <tr>

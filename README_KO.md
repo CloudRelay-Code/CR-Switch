@@ -35,7 +35,7 @@ Claude Code, Codex, Gemini CLI 같은 AI 코딩 도구는 저마다 설정 형�
 
 <table>
 <tr>
-<td align="center" width="50%"><img src="assets/release-notes/v4.0.0/main-en.png" alt="메인 화면: 사이드바, 직접 연결 / 라우팅 / 통합 탭, 공급자 카드" width="400"><br>메인 화면</td>
+<td align="center" width="50%"><img src="assets/screenshots/main-en.png" alt="메인 화면: 사이드바, 직접 연결 / 라우팅 / 통합 탭, 공급자 카드" width="400"><br>메인 화면</td>
 <td align="center" width="50%"><img src="assets/release-notes/v4.0.0/apps-en.png" alt="앱 페이지: 모든 AI 코딩 도구의 버전, 설치, 업그레이드를 한곳에서" width="400"><br>앱 페이지</td>
 </tr>
 <tr>

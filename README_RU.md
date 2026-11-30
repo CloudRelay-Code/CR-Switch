@@ -35,7 +35,7 @@ CR-Switch — форк [CC-Switch](https://github.com/farion1231/cc-switch) бе
 
 <table>
 <tr>
-<td align="center" width="50%"><img src="assets/release-notes/v4.0.0/main-en.png" alt="Главный экран: боковая панель, вкладки «Напрямую» / «Маршрутизация» / «Агрегация» и карточки провайдеров" width="400"><br>Главный экран</td>
+<td align="center" width="50%"><img src="assets/screenshots/main-en.png" alt="Главный экран: боковая панель, вкладки «Напрямую» / «Маршрутизация» / «Агрегация» и карточки провайдеров" width="400"><br>Главный экран</td>
 <td align="center" width="50%"><img src="assets/release-notes/v4.0.0/apps-en.png" alt="Страница «Приложения»: версии, установка и обновления всех ИИ-инструментов для программирования в одном месте" width="400"><br>Страница «Приложения»</td>
 </tr>
 <tr>

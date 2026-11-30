@@ -35,7 +35,7 @@ Claude Code, Codex ve Gemini CLI gibi yapay zeka kodlama araçlarının her biri
 
 <table>
 <tr>
-<td align="center" width="50%"><img src="assets/release-notes/v4.0.0/main-en.png" alt="Ana arayüz: kenar çubuğu, Doğrudan / Yönlendirme / Birleştirme sekmeleri ve sağlayıcı kartları" width="400"><br>Ana Arayüz</td>
+<td align="center" width="50%"><img src="assets/screenshots/main-en.png" alt="Ana arayüz: kenar çubuğu, Doğrudan / Yönlendirme / Birleştirme sekmeleri ve sağlayıcı kartları" width="400"><br>Ana Arayüz</td>
 <td align="center" width="50%"><img src="assets/release-notes/v4.0.0/apps-en.png" alt="Uygulamalar sayfası: tüm yapay zeka kodlama araçlarının sürümleri, kurulumu ve yükseltmeleri tek yerde" width="400"><br>Uygulamalar Sayfası</td>
 </tr>
 <tr>

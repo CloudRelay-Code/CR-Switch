@@ -24,7 +24,7 @@ const headingLevels = (text: string) =>
 
 const htmlLinks = (text: string) =>
   [...text.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) =>
-    m[1].replace(/-(?:en|zh)\.png$/, ".png"),
+    m[1].replace(/-(?:en|ja|zh)\.png$/, ".png"),
   );
 
 const english = read("README.md");
