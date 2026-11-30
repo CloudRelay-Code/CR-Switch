@@ -251,7 +251,7 @@ Tray texts are not in the JSON files: the native tray menu (`src-tauri/src/tray.
 
 # 贡献指南
 
-> [English Version](#contributing-to-cc-switch)
+> [English Version](#contributing-to-cr-switch)
 
 感谢你对 CR-Switch 的贡献兴趣！参与之前请阅读我们的[行为准则](./CODE_OF_CONDUCT.md)。
 
