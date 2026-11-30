@@ -21,6 +21,7 @@ jobs:
   # 放在最前面查，不白跑编译。推 tag 和 push main 同时发生，不能指望 CI 先跑完单测，
   # 所以这里自己跑一遍检查所有随包摘要的那份单测。
   whats-new-check:
+    if: github.repository == 'farion1231/cc-switch'
     name: Check in-app what's new summaries
     runs-on: ubuntu-22.04
     steps:
@@ -60,6 +61,7 @@ jobs:
         run: pnpm vitest run tests/config/whatsNewEntries.test.ts
 
   release:
+    if: github.repository == 'farion1231/cc-switch'
     needs: whats-new-check
     runs-on: ${{ matrix.os }}
     environment: release
@@ -357,6 +359,7 @@ jobs:
   # macOS 两个架构分两台机器同时编译（以前在一台机器上串行），再由 macos-release 合并签名。
   # 编译不需要任何 secret；挂 release environment 只是为了和其它平台在开头一起批准一次。
   macos-binary:
+    if: github.repository == 'farion1231/cc-switch'
     name: Build macOS binary (${{ matrix.target }})
     needs: whats-new-check
     runs-on: macos-15
@@ -418,6 +421,7 @@ jobs:
   # 合并成 universal 二进制后打包、签名、公证。不挂 environment：它依赖的 macos-binary
   # 已经过了 release 的批准，这里再挂会在半路要求第二次批准。secret 都是仓库级的。
   macos-release:
+    if: github.repository == 'farion1231/cc-switch'
     name: Bundle macOS release
     runs-on: macos-15
     needs: macos-binary
@@ -805,7 +809,7 @@ jobs:
     needs: [release, macos-release]
     # 只有推 tag 才发布。手动触发时也能选 tag 作为运行版本，单看 ref_type 会把干跑当成正式发布，
     # 覆盖已发布 release 的正文和安装包
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.repository == 'farion1231/cc-switch' && github.event_name == 'push' && github.ref_type == 'tag'
     permissions:
       contents: write
     steps:
