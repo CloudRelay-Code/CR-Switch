@@ -1,3 +1,4 @@
+import { REPOSITORY_URL } from "@/lib/crSwitch";
 import { compareVersions } from "@/lib/version";
 
 /**
@@ -88,12 +89,13 @@ export function resolveWhatsNewLanguage(language: string): WhatsNewLanguage {
     : "en";
 }
 
-/** 官网更新日志：不带版本是列表页。官网只有 zh / en / ja，繁中用简中页面 */
+/** The fork keeps versioned notes in English, Chinese and Japanese. */
 export function changelogUrl(
   language: WhatsNewLanguage,
   version?: string,
 ): string {
-  const siteLanguage = language === "zh-TW" ? "zh" : language;
-  const base = `https://ccswitch.io/${siteLanguage}/changelog`;
-  return version ? `${base}/${version}` : base;
+  const docs = `${REPOSITORY_URL}/blob/main`;
+  if (!version) return `${docs}/CHANGELOG.md`;
+  const locale = language === "zh-TW" ? "zh" : language;
+  return `${docs}/docs/release-notes/v${version}-${locale}.md`;
 }

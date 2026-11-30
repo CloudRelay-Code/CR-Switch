@@ -185,11 +185,11 @@ impl TrayTexts {
     pub fn from_language(language: &str) -> Self {
         match language {
             "en" => Self {
-                show_main: "Open CC Switch",
+                show_main: "Open CR-Switch",
                 open_website: "Open official website",
                 lightweight_mode: "Lightweight mode",
-                quit: "Quit CC Switch",
-                quit_stops_routing: "Quit CC Switch (stops the routing service)",
+                quit: "Quit CR-Switch",
+                quit_stops_routing: "Quit CR-Switch (stops the routing service)",
                 install_update: "Restart to update to v{version}",
                 projects_label: "Projects",
                 no_project_label: "No project",
@@ -211,8 +211,8 @@ impl TrayTexts {
                 problem_attach_failed:
                     "{app}: {mode} couldn't reconnect at startup; back to direct",
                 problem_switch_failed: "{app} didn't switch: {reason}",
-                problem_more: "{count} more issues — open CC Switch to see them",
-                tooltip_problem: "CC Switch · Needs attention: {problem}",
+                problem_more: "{count} more issues — open CR-Switch to see them",
+                tooltip_problem: "CR-Switch · Needs attention: {problem}",
                 feedback_switched: "{app} switched to {name}. Restart {app} to apply",
                 feedback_stack_default:
                     "{app}'s default provider is now {name}. Restart {app} to apply",
@@ -244,11 +244,11 @@ impl TrayTexts {
                 quota_used: false,
             },
             "ko" => Self {
-                show_main: "CC Switch 열기",
+                show_main: "CR-Switch 열기",
                 open_website: "공식 웹사이트 열기",
                 lightweight_mode: "경량 모드",
-                quit: "CC Switch 종료",
-                quit_stops_routing: "CC Switch 종료 (라우팅 서비스 중지)",
+                quit: "CR-Switch 종료",
+                quit_stops_routing: "CR-Switch 종료 (라우팅 서비스 중지)",
                 install_update: "재시작하여 v{version}(으)로 업데이트",
                 projects_label: "프로젝트",
                 no_project_label: "프로젝트 없음",
@@ -269,8 +269,8 @@ impl TrayTexts {
                 problem_service_down: "라우팅 서비스가 실행 중이 아닙니다 (포트 {port})",
                 problem_attach_failed: "{app}: 이전 {mode} 연결에 실패하여 직접 연결로 돌아갔습니다",
                 problem_switch_failed: "{app} 전환 실패: {reason}",
-                problem_more: "문제 {count}개 더 있음 — CC Switch에서 확인하세요",
-                tooltip_problem: "CC Switch · 확인 필요: {problem}",
+                problem_more: "문제 {count}개 더 있음 — CR-Switch에서 확인하세요",
+                tooltip_problem: "CR-Switch · 확인 필요: {problem}",
                 feedback_switched: "{app}의 공급자가 {name}(으)로 전환되었습니다. 적용하려면 {app}을(를) 다시 시작하세요",
                 feedback_stack_default: "{app}의 기본 공급자가 {name}(으)로 변경되었습니다. 적용하려면 {app}을(를) 다시 시작하세요",
                 feedback_profile: "{app}에 {name} 프로젝트를 적용했습니다",
@@ -301,11 +301,11 @@ impl TrayTexts {
                 quota_used: false,
             },
             "de" => Self {
-                show_main: "CC Switch öffnen",
+                show_main: "CR-Switch öffnen",
                 open_website: "Offizielle Website öffnen",
                 lightweight_mode: "Lightweight-Modus",
-                quit: "CC Switch beenden",
-                quit_stops_routing: "CC Switch beenden (Routing-Dienst wird gestoppt)",
+                quit: "CR-Switch beenden",
+                quit_stops_routing: "CR-Switch beenden (Routing-Dienst wird gestoppt)",
                 install_update: "Neu starten und auf v{version} aktualisieren",
                 projects_label: "Projekte",
                 no_project_label: "Kein Projekt",
@@ -327,8 +327,8 @@ impl TrayTexts {
                 problem_attach_failed:
                     "{app}: {mode} konnte beim Start nicht wieder verbunden werden; zurück auf Direkt",
                 problem_switch_failed: "{app} wurde nicht umgeschaltet: {reason}",
-                problem_more: "{count} weitere Probleme – zum Ansehen CC Switch öffnen",
-                tooltip_problem: "CC Switch · Erfordert Aufmerksamkeit: {problem}",
+                problem_more: "{count} weitere Probleme – zum Ansehen CR-Switch öffnen",
+                tooltip_problem: "CR-Switch · Erfordert Aufmerksamkeit: {problem}",
                 feedback_switched: "{app} auf {name} umgeschaltet. {app} neu starten, um es zu übernehmen",
                 feedback_stack_default:
                     "Standardanbieter von {app} ist jetzt {name}. {app} neu starten, um es zu übernehmen",
@@ -360,11 +360,11 @@ impl TrayTexts {
                 quota_used: false,
             },
             "ru" => Self {
-                show_main: "Открыть CC Switch",
+                show_main: "Открыть CR-Switch",
                 open_website: "Открыть официальный сайт",
                 lightweight_mode: "Облегчённый режим",
-                quit: "Выйти из CC Switch",
-                quit_stops_routing: "Выйти из CC Switch (служба маршрутизации остановится)",
+                quit: "Выйти из CR-Switch",
+                quit_stops_routing: "Выйти из CR-Switch (служба маршрутизации остановится)",
                 install_update: "Перезапустить и обновить до v{version}",
                 projects_label: "Проекты",
                 no_project_label: "Без проекта",
@@ -385,8 +385,8 @@ impl TrayTexts {
                 problem_service_down: "Служба маршрутизации не запущена (порт {port})",
                 problem_attach_failed: "{app}: не удалось переподключить {mode} при запуске; включено прямое подключение",
                 problem_switch_failed: "{app} не переключился: {reason}",
-                problem_more: "Ещё проблем: {count} — откройте CC Switch, чтобы посмотреть",
-                tooltip_problem: "CC Switch · Требует внимания: {problem}",
+                problem_more: "Ещё проблем: {count} — откройте CR-Switch, чтобы посмотреть",
+                tooltip_problem: "CR-Switch · Требует внимания: {problem}",
                 feedback_switched: "{app} переключён на {name}. Перезапустите {app}, чтобы применить",
                 feedback_stack_default: "Провайдер по умолчанию для {app} теперь {name}. Перезапустите {app}, чтобы применить",
                 feedback_profile: "Проект \u{00ab}{name}\u{00bb} применён к {app}",
@@ -417,11 +417,11 @@ impl TrayTexts {
                 quota_used: false,
             },
             "tr" => Self {
-                show_main: "CC Switch'i aç",
+                show_main: "CR-Switch'i aç",
                 open_website: "Resmî web sitesini aç",
                 lightweight_mode: "Hafif mod",
-                quit: "CC Switch'ten çık",
-                quit_stops_routing: "CC Switch'ten çık (yönlendirme hizmeti durur)",
+                quit: "CR-Switch'ten çık",
+                quit_stops_routing: "CR-Switch'ten çık (yönlendirme hizmeti durur)",
                 install_update: "Yeniden başlat ve v{version} sürümüne güncelle",
                 projects_label: "Projeler",
                 no_project_label: "Proje yok",
@@ -442,8 +442,8 @@ impl TrayTexts {
                 problem_service_down: "Yönlendirme hizmeti çalışmıyor (port {port})",
                 problem_attach_failed: "{app}: {mode} başlangıçta yeniden bağlanamadı; doğrudan bağlantıya dönüldü",
                 problem_switch_failed: "{app} geçiş yapamadı: {reason}",
-                problem_more: "{count} sorun daha var — görmek için CC Switch'i açın",
-                tooltip_problem: "CC Switch · İlgilenilmesi gerekiyor: {problem}",
+                problem_more: "{count} sorun daha var — görmek için CR-Switch'i açın",
+                tooltip_problem: "CR-Switch · İlgilenilmesi gerekiyor: {problem}",
                 feedback_switched: "{app}, {name} sağlayıcısına geçti. Uygulamak için {app} uygulamasını yeniden başlatın",
                 feedback_stack_default: "{app} için varsayılan sağlayıcı artık {name}. Uygulamak için {app} uygulamasını yeniden başlatın",
                 feedback_profile: "{name} projesi {app} uygulamasına uygulandı",
@@ -474,11 +474,11 @@ impl TrayTexts {
                 quota_used: false,
             },
             "ja" => Self {
-                show_main: "CC Switch を開く",
+                show_main: "CR-Switch を開く",
                 open_website: "公式サイトを開く",
                 lightweight_mode: "軽量モード",
-                quit: "CC Switch を終了",
-                quit_stops_routing: "CC Switch を終了（ルーティングサービスが停止します）",
+                quit: "CR-Switch を終了",
+                quit_stops_routing: "CR-Switch を終了（ルーティングサービスが停止します）",
                 install_update: "再起動して v{version} に更新",
                 projects_label: "プロジェクト",
                 no_project_label: "プロジェクトを使用しない",
@@ -500,8 +500,8 @@ impl TrayTexts {
                 problem_attach_failed: "{app}：前回の{mode}に再接続できず、直接接続に戻りました",
                 problem_switch_failed: "{app} を切り替えられませんでした：{reason}",
                 problem_more:
-                    "ほかに {count} 件の問題があります。CC Switch を開いて確認してください",
-                tooltip_problem: "CC Switch · 対応が必要：{problem}",
+                    "ほかに {count} 件の問題があります。CR-Switch を開いて確認してください",
+                tooltip_problem: "CR-Switch · 対応が必要：{problem}",
                 feedback_switched:
                     "{app} を {name} に切り替えました。反映するには {app} を再起動してください",
                 feedback_stack_default: "{app} のデフォルトのプロバイダーを {name} に変更しました。反映するには {app} を再起動してください",
@@ -533,11 +533,11 @@ impl TrayTexts {
                 quota_used: false,
             },
             "zh-TW" => Self {
-                show_main: "開啟 CC Switch",
+                show_main: "開啟 CR-Switch",
                 open_website: "開啟官方網站",
                 lightweight_mode: "輕量模式",
-                quit: "退出 CC Switch",
-                quit_stops_routing: "退出 CC Switch（路由服務會停止）",
+                quit: "退出 CR-Switch",
+                quit_stops_routing: "退出 CR-Switch（路由服務會停止）",
                 install_update: "重新啟動並更新到 v{version}",
                 projects_label: "專案",
                 no_project_label: "不使用專案",
@@ -558,8 +558,8 @@ impl TrayTexts {
                 problem_service_down: "路由服務沒在執行（連接埠 {port}）",
                 problem_attach_failed: "{app}：上次的{mode}沒能接上，已回到直連",
                 problem_switch_failed: "{app} 沒切換成功：{reason}",
-                problem_more: "還有 {count} 個問題，開啟 CC Switch 查看",
-                tooltip_problem: "CC Switch · 需要處理：{problem}",
+                problem_more: "還有 {count} 個問題，開啟 CR-Switch 查看",
+                tooltip_problem: "CR-Switch · 需要處理：{problem}",
                 feedback_switched: "{app} 已切換到 {name}，重新啟動 {app} 後生效",
                 feedback_stack_default: "{app} 的預設供應商改為 {name}，重新啟動 {app} 後生效",
                 feedback_profile: "已把專案「{name}」套用到 {app}",
@@ -590,11 +590,11 @@ impl TrayTexts {
                 quota_used: false,
             },
             _ => Self {
-                show_main: "打开 CC Switch",
+                show_main: "打开 CR-Switch",
                 open_website: "打开官方网站",
                 lightweight_mode: "轻量模式",
-                quit: "退出 CC Switch",
-                quit_stops_routing: "退出 CC Switch（路由服务会停止）",
+                quit: "退出 CR-Switch",
+                quit_stops_routing: "退出 CR-Switch（路由服务会停止）",
                 install_update: "重启并更新到 v{version}",
                 projects_label: "项目",
                 no_project_label: "不使用项目",
@@ -615,8 +615,8 @@ impl TrayTexts {
                 problem_service_down: "路由服务没在运行（端口 {port}）",
                 problem_attach_failed: "{app}：上次的{mode}没能接上，已回到直连",
                 problem_switch_failed: "{app} 没切换成功：{reason}",
-                problem_more: "还有 {count} 个问题，打开 CC Switch 查看",
-                tooltip_problem: "CC Switch · 需要处理：{problem}",
+                problem_more: "还有 {count} 个问题，打开 CR-Switch 查看",
+                tooltip_problem: "CR-Switch · 需要处理：{problem}",
                 feedback_switched: "{app} 已切换到 {name}，重启 {app} 后生效",
                 feedback_stack_default: "{app} 的默认供应商改为 {name}，重启 {app} 后生效",
                 feedback_profile: "已把项目「{name}」用到 {app}",
@@ -2981,7 +2981,7 @@ pub const TRAY_TOOLTIP_ENABLED: bool = cfg!(not(target_os = "macos"));
 /// 悬停提示：平时 `CC Switch`，出问题时 `CC Switch · 需要处理：<问题区第一条>`。额度不算问题。
 fn tray_tooltip(texts: &TrayTexts, problems: &[TrayProblem]) -> String {
     match problems.first() {
-        None => "CC Switch".to_string(),
+        None => "CR-Switch".to_string(),
         Some(problem) => truncate_chars(
             &fill(
                 texts.tooltip_problem,
@@ -3608,7 +3608,7 @@ pub fn handle_tray_menu_event(app: &tauri::AppHandle, event_id: &str) {
             });
         }
         "open_website" => {
-            if let Err(e) = crate::host_open::open_url(app, "https://ccswitch.io") {
+            if let Err(e) = crate::host_open::open_url(app, include_str!("../../src/config/crSwitchRepository.txt").trim()) {
                 log::error!("打开官方网站失败: {e}");
             }
         }

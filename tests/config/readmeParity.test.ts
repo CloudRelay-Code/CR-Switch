@@ -23,7 +23,9 @@ const headingLevels = (text: string) =>
   [...text.matchAll(/^(#{1,4}) /gm)].map((m) => m[1].length);
 
 const htmlLinks = (text: string) =>
-  [...text.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1].replace(/-(?:en|zh)\.png$/, ".png"));
+  [...text.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) =>
+    m[1].replace(/-(?:en|zh)\.png$/, ".png"),
+  );
 
 const english = read("README.md");
 
@@ -57,9 +59,13 @@ describe.each(READMES)("%s", (file) => {
 
   it("links the fork and credits the upstream without promotional links", () => {
     expect(text).toContain("# CR-Switch");
-    expect(text).toContain("https://github.com/CloudRelay-Code/CR-Switch/releases");
+    expect(text).toContain(
+      "https://github.com/CloudRelay-Code/CR-Switch/releases",
+    );
     expect(text).toContain("https://github.com/farion1231/cc-switch");
-    expect(text).not.toMatch(/assets\/partners\/|trendshift\.io|star-history\.com|support@ccswitch\.io/i);
+    expect(text).not.toMatch(
+      /assets\/partners\/|trendshift\.io|star-history\.com|support@ccswitch\.io/i,
+    );
   });
 
   it("keeps the same HTML links and screenshots in every language", () => {

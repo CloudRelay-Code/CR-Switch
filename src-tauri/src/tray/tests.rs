@@ -1782,7 +1782,7 @@ fn downloaded_update_adds_install_item_right_below_open_main() {
     };
     let entries = build_menu_model(&zh(), &status, &[], false, now());
     let texts = texts_of(&entries);
-    assert_eq!(texts[0], "打开 CC Switch");
+    assert_eq!(texts[0], "打开 CR-Switch");
     assert_eq!(texts[1], "重启并更新到 v4.1.0");
     assert!(matches!(
         &entries[1],
@@ -1822,7 +1822,7 @@ fn top_level_order_is_open_apps_lightweight_website_quit() {
     assert_eq!(
         texts_of(&menu),
         [
-            "打开 CC Switch",
+            "打开 CR-Switch",
             "---",
             "Claude Code · Kimi For Coding",
             "Grok Build · 添加供应商…",
@@ -1830,7 +1830,7 @@ fn top_level_order_is_open_apps_lightweight_website_quit() {
             "轻量模式",
             "---",
             "打开官方网站",
-            "退出 CC Switch",
+            "退出 CR-Switch",
         ]
     );
     assert!(matches!(&menu[3], TrayEntry::Item { id, .. } if id == "nav:add:grokbuild"));
@@ -2037,7 +2037,7 @@ fn service_down_shows_the_problem_row_and_needs_attention_instead_of_quota() {
         matches!(&menu[0], TrayEntry::Item { id, enabled: true, .. } if id == "nav:settings:routing")
     );
     assert_eq!(text_of(&menu[1]), "---");
-    assert_eq!(text_of(&menu[2]), "打开 CC Switch");
+    assert_eq!(text_of(&menu[2]), "打开 CR-Switch");
     assert_eq!(
         text_of(&menu[4]),
         "Claude Desktop · 路由 · Kimi For Coding · 需要处理"
@@ -2066,7 +2066,7 @@ fn problem_area_keeps_two_rows_then_says_how_many_more() {
         [
             "路由服务没在运行（端口 15721）",
             "Claude Code：上次的路由没能接上，已回到直连",
-            "还有 1 个问题，打开 CC Switch 查看",
+            "还有 1 个问题，打开 CR-Switch 查看",
             "---"
         ]
     );
@@ -2210,11 +2210,11 @@ fn quit_says_the_routing_service_stops_only_while_it_is_in_use() {
             other => panic!("last entry is not quit: {other:?}"),
         }
     };
-    assert_eq!(quit_text(&zh(), false), "退出 CC Switch");
-    assert_eq!(quit_text(&zh(), true), "退出 CC Switch（路由服务会停止）");
+    assert_eq!(quit_text(&zh(), false), "退出 CR-Switch");
+    assert_eq!(quit_text(&zh(), true), "退出 CR-Switch（路由服务会停止）");
     assert_eq!(
         quit_text(&en(), true),
-        "Quit CC Switch (stops the routing service)"
+        "Quit CR-Switch (stops the routing service)"
     );
     for &language in crate::settings::LANGUAGES {
         let texts = TrayTexts::from_language(language);
@@ -2240,7 +2240,7 @@ fn quit_says_the_routing_service_stops_only_while_it_is_in_use() {
 
 #[test]
 fn tooltip_names_the_first_problem_and_is_plain_otherwise() {
-    assert_eq!(tray_tooltip(&zh(), &[]), "CC Switch");
+    assert_eq!(tray_tooltip(&zh(), &[]), "CR-Switch");
     let problems = [
         TrayProblem::ServiceDown { port: 15721 },
         TrayProblem::SwitchFailed {
@@ -2250,7 +2250,7 @@ fn tooltip_names_the_first_problem_and_is_plain_otherwise() {
     ];
     assert_eq!(
         tray_tooltip(&zh(), &problems),
-        "CC Switch · 需要处理：路由服务没在运行（端口 15721）"
+        "CR-Switch · 需要处理：路由服务没在运行（端口 15721）"
     );
     let long = [TrayProblem::SwitchFailed {
         app: AppType::Codex,
@@ -2343,7 +2343,7 @@ fn feedback_row_is_a_grey_line_after_the_problems() {
             "路由服务没在运行（端口 15721）",
             "Codex 已切换到 DeepSeek，重启 Codex 后生效",
             "---",
-            "打开 CC Switch",
+            "打开 CR-Switch",
         ]
     );
     assert!(matches!(&menu[1], TrayEntry::Item { enabled: false, .. }));
@@ -2361,7 +2361,7 @@ fn feedback_row_is_a_grey_line_after_the_problems() {
         [
             "Codex 的默认供应商改为 Kimi For Coding，重启 Codex 后生效",
             "---",
-            "打开 CC Switch",
+            "打开 CR-Switch",
         ]
     );
     assert_eq!(

@@ -2,12 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleDisplayName</key>
+  <string>CR-Switch</string>
   <!-- 注册 ccswitch:// 自定义 URL 协议，用于深链接导入 -->
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
       <key>CFBundleURLName</key>
-      <string>CC Switch Deep Link</string>
+      <string>CR-Switch Deep Link</string>
       <key>CFBundleURLSchemes</key>
       <array>
         <string>ccswitch</string>
@@ -17,6 +19,6 @@
 
   <!-- macOS local-network privacy prompt for LAN API endpoints -->
   <key>NSLocalNetworkUsageDescription</key>
-  <string>CC Switch needs access to your local network to connect to local API endpoints.</string>
+  <string>CR-Switch needs access to your local network to connect to local API endpoints.</string>
 </dict>
 </plist>
