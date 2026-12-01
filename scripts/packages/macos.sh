@@ -68,7 +68,6 @@ verify_direct_upgrade() {
     sudo rm -rf "$installed"
 }
 verify_direct_upgrade 4.0.45 4.0.45
-verify_direct_upgrade 4.0.46 4.0.46
 verify_direct_upgrade r1 4.0.46
 
 # Install the real historical cask via a local tap, then follow the ordinary Homebrew
@@ -109,4 +108,4 @@ guard registered.map({ $0.resolvingSymlinksInPath().path }).contains(expected.pa
 }
 SWIFT
 python3 scripts/packages/verify.py verify
-printf 'macOS · %s · Universal (arm64, x86_64), ad-hoc signature verified, no notarization performed. DMG upgrades from CC Switch 4.0.45 / 4.0.46 and CR-Switch r1, ZIP, login item, Homebrew cask removal, preserved data and deep-link registration passed.\n' "$version" >> "$GITHUB_STEP_SUMMARY"
+printf 'macOS · %s · Universal (arm64, x86_64), ad-hoc signature verified, no notarization performed. DMG upgrades from CC Switch 4.0.45 and CR-Switch r1, ZIP, login item, Homebrew cask removal, preserved data and deep-link registration passed.\n' "$version" >> "$GITHUB_STEP_SUMMARY"

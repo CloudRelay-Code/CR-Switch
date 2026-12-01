@@ -117,7 +117,6 @@ Invoke-Msi 'remove-fresh' '/x' $msi
 
 foreach ($baseline in @(
     @{ Ref = '4.0.45'; Name = 'CC Switch'; Version = '4.0.45' }
-    @{ Ref = '4.0.46'; Name = 'CC Switch'; Version = '4.0.46' }
     @{ Ref = 'r1'; Name = 'CR-Switch'; Version = '4.0.46' }
 )) {
     $ref = $baseline.Ref
@@ -191,4 +190,4 @@ foreach ($baseline in @(
 }
 $msiSignature = (Get-AuthenticodeSignature $msi).Status
 $exeSignature = (Get-AuthenticodeSignature $exe).Status
-"Windows $env:PACKAGE_ARCH · $version · MSI Authenticode $msiSignature, executable Authenticode $exeSignature. Fresh install, default and custom path MSI and portable upgrades from CC Switch 4.0.45 / 4.0.46 and CR-Switch r1, shortcuts, startup entry, URI and data digests passed." >> $env:GITHUB_STEP_SUMMARY
+"Windows $env:PACKAGE_ARCH · $version · MSI Authenticode $msiSignature, executable Authenticode $exeSignature. Fresh install, default and custom path MSI and portable upgrades from CC Switch 4.0.45 and CR-Switch r1, shortcuts, startup entry, URI and data digests passed." >> $env:GITHUB_STEP_SUMMARY

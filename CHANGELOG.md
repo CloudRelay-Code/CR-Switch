@@ -7,6 +7,7 @@ CR-Switch releases are listed first. The entries below record the upstream CC-Sw
 - Sign in to CloudRelay with your account password or browser and import existing API keys. Enable a key when you are ready to apply it to a client's configuration.
 - View each key's group and base rate multiplier, and see which keys are recommended for the selected client.
 - Choose a default protocol when importing keys and review protocol changes for keys already in use.
+- The release supports upgrading from upstream CC Switch 4.0.45 and CR-Switch r1. Upstream CC Switch 4.0.46 uses database schema v30. Keep that installation if you already use it.
 
 ## CR-Switch r1 (installation version 4.0.46)
 

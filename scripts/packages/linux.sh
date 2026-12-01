@@ -41,7 +41,7 @@ verify_desktop() {
 python3 scripts/packages/verify.py seed
 test "$(dpkg-deb -f "$prefix.deb" Package)" = cc-switch
 test "$(rpm -qp --qf '%{NAME}' "$prefix.rpm")" = cc-switch
-for baseline in 4.0.45 4.0.46 r1; do
+for baseline in 4.0.45 r1; do
     printf 'Checking Linux upgrade from %s\n' "$baseline"
     old_deb=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.deb" "$baseline")
     old_version=$(dpkg-deb -f "$old_deb" Version)
@@ -81,4 +81,4 @@ for baseline in 4.0.45 4.0.46 r1; do
     verify_desktop "$app_root/cc-switch.desktop"
     python3 scripts/packages/verify.py verify
 done
-printf 'Linux %s · %s · deb, RPM payload and AppImage upgrades from CC Switch 4.0.45 / 4.0.46 and CR-Switch r1, deep links and data digests passed.\n' "$PACKAGE_ARCH" "$version" >> "$GITHUB_STEP_SUMMARY"
+printf 'Linux %s · %s · deb, RPM payload and AppImage upgrades from CC Switch 4.0.45 and CR-Switch r1, deep links and data digests passed.\n' "$PACKAGE_ARCH" "$version" >> "$GITHUB_STEP_SUMMARY"
