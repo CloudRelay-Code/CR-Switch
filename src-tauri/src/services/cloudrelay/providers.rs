@@ -818,7 +818,7 @@ pub(crate) fn prepare_route(
     app: &AppType,
     provider: &Provider,
 ) -> Result<Option<Activation>, AppError> {
-    prepare_route_inner(state, app, provider, false)
+    prepare_route_inner(state, app, provider, RoutePreparation::Reenable)
 }
 
 pub(crate) fn prepare_route_for_membership(
@@ -826,18 +826,32 @@ pub(crate) fn prepare_route_for_membership(
     app: &AppType,
     provider: &Provider,
 ) -> Result<Option<Activation>, AppError> {
-    prepare_route_inner(state, app, provider, true)
+    prepare_route_inner(state, app, provider, RoutePreparation::Membership)
+}
+
+pub(crate) fn prepare_route_for_entry(
+    state: &AppState,
+    app: &AppType,
+    provider: &Provider,
+) -> Result<Option<Activation>, AppError> {
+    prepare_route_inner(state, app, provider, RoutePreparation::Enter)
 }
 
 pub(crate) fn has_route_placement(app: &AppType, id: &str) -> Result<bool, AppError> {
     Ok(placements()?.contains_key(&placement_slot(app, id, PlacementKind::Route)))
 }
 
+enum RoutePreparation {
+    Reenable,
+    Membership,
+    Enter,
+}
+
 fn prepare_route_inner(
     state: &AppState,
     app: &AppType,
     provider: &Provider,
-    reuse_saved_route: bool,
+    preparation: RoutePreparation,
 ) -> Result<Option<Activation>, AppError> {
     if !reserved_id(&provider.id) && managed_meta(provider).is_none() {
         return Ok(None);
@@ -847,10 +861,17 @@ fn prepare_route_inner(
         .db
         .get_provider_by_id(&provider.id, app)?
         .ok_or(CloudRelayError::StaleSession)?;
-    if reuse_saved_route && has_route_placement(app, &provider.id)? {
-        proxy_credential(&state.cloudrelay, app, &provider, None)?;
-        return Ok(None);
-    }
+    let saved_pin_error = if !matches!(preparation, RoutePreparation::Reenable)
+        && has_route_placement(app, &provider.id)?
+    {
+        match proxy_credential(&state.cloudrelay, app, &provider, None) {
+            Ok(_) => return Ok(None),
+            Err(error) if matches!(preparation, RoutePreparation::Enter) => Some(error),
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
     let generation = state.cloudrelay.catalog().generation;
     let mut activation = prepare(state, app, &provider, PlacementKind::Route)?;
     if let Some(activation) = activation.as_mut() {
@@ -863,6 +884,9 @@ fn prepare_route_inner(
             state.db.save_provider(app, &activation.projection)?;
             activation.previous_route_row = Some((state.db.clone(), provider, generation));
         }
+    } else if let Some(error) = saved_pin_error {
+        // Recovery requires a new pin when the saved one failed validation.
+        return Err(error);
     }
     Ok(activation)
 }

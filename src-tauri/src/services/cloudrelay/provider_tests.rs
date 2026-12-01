@@ -323,10 +323,27 @@ async fn cloudrelay_activation_switches_native_clients_without_persisting_keys()
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 
     check_protocol_default_changes(&state, &origin).await;
+    check_manual_route_entry_recovers_missing_pin(&state, &origin).await;
 
     let id = card_id(&origin, "1", "1");
     state.cloudrelay.logout().await.unwrap();
     reconcile(&state).await.unwrap();
+    let claude = AppType::Claude;
+    let route_slot = placement_slot(&claude, &id, PlacementKind::Route);
+    let pin_id = placements().unwrap()[&route_slot].pin_id.clone();
+    state.cloudrelay.unpin_key(&pin_id).unwrap();
+    let detached_placements = std::fs::read(placements_path()).unwrap();
+    assert!(
+        crate::mode::controller::enter_with_route(&state, &claude, false, Some(&id))
+            .await
+            .is_err(),
+        "a detached route with a missing pin cannot be restored"
+    );
+    assert_eq!(
+        std::fs::read(placements_path()).unwrap(),
+        detached_placements
+    );
+
     state.cloudrelay = Arc::new(CloudRelayService::for_test(&origin, state_path, vault));
     let provider = state
         .db
@@ -566,4 +583,45 @@ async fn check_protocol_default_changes(state: &AppState, origin: &str) {
         .await
         .unwrap();
     controller::exit(state, &claude).await.unwrap();
+}
+
+async fn check_manual_route_entry_recovers_missing_pin(state: &AppState, origin: &str) {
+    use crate::mode::controller;
+
+    let app = AppType::Claude;
+    let id = card_id(origin, "1", "1");
+    let route_slot = placement_slot(&app, &id, PlacementKind::Route);
+    controller::enter_with_route(state, &app, false, Some(&id))
+        .await
+        .unwrap();
+    let old_pin = placements().unwrap()[&route_slot].pin_id.clone();
+    state.cloudrelay.unpin_key(&old_pin).unwrap();
+    state.cloudrelay.sync_keys().await.unwrap();
+    reconcile(state).await.unwrap();
+
+    assert!(controller::resync_route(state, &app).await.is_err());
+    {
+        let _guard = controller::lock_settled(state, &app).await.unwrap();
+        assert!(
+            controller::switch_route_for_failover_locked(state, &app, &id)
+                .await
+                .is_err()
+        );
+    }
+    assert!(controller::set_stack_member(state, &app, &id, true)
+        .await
+        .is_err());
+    assert_eq!(placements().unwrap()[&route_slot].pin_id, old_pin);
+    assert!(state.cloudrelay.placement_reference(&old_pin).is_none());
+
+    controller::exit(state, &app).await.unwrap();
+    controller::enter_with_route(state, &app, false, Some(&id))
+        .await
+        .expect("manual entry should recover the remembered route");
+    let placement = &placements().unwrap()[&route_slot];
+    assert_ne!(placement.pin_id, old_pin);
+    let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert!(proxy_credential(&state.cloudrelay, &app, &saved, None)
+        .is_ok_and(|key| key.as_deref() == Some(OPENAI)));
+    controller::exit(state, &app).await.unwrap();
 }

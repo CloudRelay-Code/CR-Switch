@@ -841,7 +841,7 @@ async fn enter_locked(
         })?,
     };
     let activation = if selected_new_route {
-        cloudrelay_providers::prepare_route_for_membership(state, app, &route).map_err(err)?
+        cloudrelay_providers::prepare_route_for_entry(state, app, &route).map_err(err)?
     } else if route
         .meta
         .as_ref()
@@ -850,8 +850,7 @@ async fn enter_locked(
         match cloudrelay_providers::proxy_credential(&state.cloudrelay, app, &route, None) {
             Ok(Some(_)) => None,
             _ if op_name == op::ENTER => {
-                cloudrelay_providers::prepare_route_for_membership(state, app, &route)
-                    .map_err(err)?
+                cloudrelay_providers::prepare_route_for_entry(state, app, &route).map_err(err)?
             }
             _ => {
                 return Err("CloudRelay credentials for the saved route are unavailable".to_string())
