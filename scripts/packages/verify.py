@@ -69,8 +69,9 @@ def hashes():
     files = sorted(p for p in assets.iterdir() if p.is_file() and p.name != "SHA256SUMS")
     if not files:
         raise ValueError("No packages to hash")
-    (assets / "SHA256SUMS").write_text("".join(f"{digest(p)}  {p.name}\n" for p in files),
-                                      encoding="utf-8")
+    # GNU sha256sum treats a Windows CR before the newline as part of the filename.
+    lines = (f"{digest(p)}  {p.name}\n" for p in files)
+    (assets / "SHA256SUMS").write_bytes("".join(lines).encode("utf-8"))
 
 
 if __name__ == "__main__":

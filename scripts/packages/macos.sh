@@ -17,7 +17,7 @@ if not any('ccswitch' in entry['CFBundleURLSchemes'] for entry in types):
     raise SystemExit('Missing ccswitch URL scheme')
 PY
 exe=$(get_plist :CFBundleExecutable "$plist")
-lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/$exe"
+lipo "$app/Contents/MacOS/$exe" -verify_arch x86_64 arm64
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
@@ -58,7 +58,7 @@ test "$(get_plist :CFBundleIdentifier "$installed/Contents/Info.plist")" = "$old
 test "$(get_plist :CFBundleDisplayName "$installed/Contents/Info.plist")" = CR-Switch
 test ! -e /Applications/CR-Switch.app
 codesign --verify --strict "$installed"
-lipo -verify_arch x86_64 arm64 "$installed/Contents/MacOS/$exe"
+lipo "$installed/Contents/MacOS/$exe" -verify_arch x86_64 arm64
 test "$(login_path)" = "$installed"
 osascript -e 'tell application "System Events" to delete login item "CC Switch"'
 zip_stage=$(mktemp -d)
