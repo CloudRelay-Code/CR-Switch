@@ -33,6 +33,9 @@
     "copyKey": "キーをコピー",
     "copied": "キーをコピーしました",
     "compatibleClients": "対応クライアント",
+    "platforms": {
+      "zhipu": "智譜 GLM"
+    },
     "unavailableClients": "利用不可のクライアント（{{count}}）",
     "detached": "有効な CloudRelay 設定",
     "reenable": "CloudRelay キーを再度有効にする",

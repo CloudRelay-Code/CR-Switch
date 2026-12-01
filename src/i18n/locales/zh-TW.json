@@ -33,6 +33,9 @@
     "copyKey": "複製 Key",
     "copied": "已複製 Key",
     "compatibleClients": "相容的用戶端",
+    "platforms": {
+      "zhipu": "智譜 GLM"
+    },
     "unavailableClients": "無法使用的用戶端（{{count}}）",
     "detached": "已啟用的 CloudRelay 設定",
     "reenable": "重新啟用 CloudRelay Key",

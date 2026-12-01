@@ -33,6 +33,9 @@
     "copyKey": "Anahtarı kopyala",
     "copied": "Anahtar kopyalandı",
     "compatibleClients": "Uyumlu istemciler",
+    "platforms": {
+      "zhipu": "Zhipu GLM"
+    },
     "unavailableClients": "Kullanılamayan istemciler ({{count}})",
     "detached": "Etkin CloudRelay yapılandırması",
     "reenable": "CloudRelay anahtarını yeniden etkinleştir",

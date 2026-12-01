@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import { CloudRelayPage } from "@/components/cloudrelay/CloudRelayPage";
+import zh from "@/i18n/locales/zh.json";
 import type { CloudRelayStatus } from "@/lib/api/cloudrelay";
 
 const status: CloudRelayStatus = {
@@ -93,5 +96,43 @@ describe("CloudRelay dashboard", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "cloudrelay.sync" }));
     expect(sync).toHaveBeenCalledOnce();
+  });
+
+  it("searches platform IDs and the localized platform name", async () => {
+    const i18n = createInstance();
+    await i18n.init({ lng: "zh", resources: { zh: { translation: zh } } });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <CloudRelayPage
+          status={{
+            ...status,
+            keys: [
+              ...status.keys,
+              {
+                ...status.keys[0],
+                id: "7",
+                name: "Coding key",
+                platform: "zhipu",
+              },
+            ],
+          }}
+          onLogin={vi.fn()}
+          onSync={vi.fn()}
+          onLogout={vi.fn()}
+          onCopy={vi.fn()}
+          onOpenClient={vi.fn()}
+          onManageKeys={vi.fn()}
+        />
+      </I18nextProvider>,
+    );
+    const search = screen.getByRole("searchbox");
+    for (const value of ["zhipu", "智谱", "GLM"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(screen.getByText("Coding key")).toBeInTheDocument();
+      expect(screen.queryByText("Team key")).not.toBeInTheDocument();
+    }
+    expect(
+      screen.getByText("智谱 GLM", { selector: "span" }),
+    ).toBeInTheDocument();
   });
 });

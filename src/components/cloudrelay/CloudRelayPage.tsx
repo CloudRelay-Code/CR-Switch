@@ -51,7 +51,7 @@ export function CloudRelayPage({
       item.name,
       item.groupName,
       item.platform,
-      cloudRelayPlatformName(item.platform),
+      cloudRelayPlatformName(item.platform, t),
     ].some((value) => value?.toLocaleLowerCase().includes(query)),
   );
   const date = status?.synchronizedAt ? new Date(status.synchronizedAt) : null;

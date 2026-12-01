@@ -33,6 +33,9 @@
     "copyKey": "Copy key",
     "copied": "Key copied",
     "compatibleClients": "Compatible clients",
+    "platforms": {
+      "zhipu": "Zhipu GLM"
+    },
     "unavailableClients": "Unavailable clients ({{count}})",
     "detached": "Active CloudRelay configuration",
     "reenable": "Re-enable CloudRelay key",

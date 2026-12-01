@@ -19,7 +19,9 @@ describe("CloudRelay key metadata", () => {
     );
     expect(screen.getByText("Team")).toBeInTheDocument();
     expect(screen.getByText("Fast")).toBeInTheDocument();
-    expect(screen.getByText("OpenAI")).toBeInTheDocument();
+    expect(
+      screen.getByText("OpenAI", { selector: "span" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("0×")).toBeInTheDocument();
   });
 
@@ -29,4 +31,38 @@ describe("CloudRelay key metadata", () => {
     expect(screen.getAllByText("—")).toHaveLength(2);
     expect(screen.queryByText("0×")).not.toBeInTheDocument();
   });
+
+  it.each([
+    ["anthropic", "Anthropic", "Claude", "bg-amber-50", "dark:bg-amber-950/50"],
+    ["openai", "OpenAI", "OpenAI", "bg-green-50", "dark:bg-green-950/50"],
+    ["gemini", "Gemini", "Gemini", "bg-sky-50", "dark:bg-sky-950/50"],
+    ["grok", "Grok", "Grok", "bg-zinc-100", "dark:bg-zinc-800"],
+    ["kimi", "Kimi", "Kimi", "bg-pink-50", "dark:bg-pink-950/50"],
+    ["deepseek", "DeepSeek", "DeepSeek", "bg-teal-50", "dark:bg-teal-950/50"],
+    ["zhipu", "Zhipu GLM", "Zhipu", "bg-indigo-50", "dark:bg-indigo-950/50"],
+  ])(
+    "gives %s a recognizable platform badge",
+    (platform, label, iconTitle, light, dark) => {
+      render(<CloudRelayKeyBadges metadata={{ name: "Team", platform }} />);
+      const badge = screen
+        .getByText(label, { selector: "span" })
+        .closest('[data-cloudrelay-badge="platform"]');
+      expect(badge).toHaveClass(light, dark);
+      expect(
+        badge?.querySelector('span[aria-hidden="true"] svg title'),
+      ).toHaveTextContent(iconTitle);
+    },
+  );
+
+  it.each(["future_platform", "constructor", "__proto__"])(
+    "shows unrecognized platform %s with the neutral badge",
+    (platform) => {
+      render(<CloudRelayKeyBadges metadata={{ name: "Team", platform }} />);
+      expect(
+        screen
+          .getByText(platform)
+          .closest('[data-cloudrelay-badge="platform"]'),
+      ).toHaveClass("border-border", "bg-subtle");
+    },
+  );
 });
