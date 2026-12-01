@@ -7,9 +7,8 @@ import sqlite3
 import subprocess
 import sys
 
-RELEASE = "https://github.com/farion1231/cc-switch/releases/download/v4.0.45"
-# Digests published by the upstream release for the previous installation.
-DIGESTS = {
+# Digests published by the upstream releases and CR-Switch r1's SHA256SUMS.
+UPSTREAM_4_0_45 = {
     "Linux-arm64.AppImage": "122cb4d275670e74a55931c140d1800a439423faf51f7ec2815db62efc0d2de6",
     "Linux-x86_64.AppImage": "df641bceab11d4ec6197ff3b68758576d3cecc4d7b0d7b420d6ec7d056768ec6",
     "Linux-arm64.rpm": "5ac8eabf4a5baf08568b58405c3db2c27072c76166c4709952483ba3d9d9f0dc",
@@ -22,6 +21,23 @@ DIGESTS = {
     "Windows-arm64-Portable.zip": "10b08f80d25b28778f2d3700e615b491b9c6348ecbcc58cc9f28d83a90290ca8",
     "Windows-Portable.zip": "67e042421b02f8ec379bce1e50ed7dbe543150c76e2501bfcf0a297a7f5feb24",
 }
+CR_SWITCH_R1 = {
+    "Linux-arm64.AppImage": "92ddee90ecbc180c6cbdf494ea0f5196e090bf915cd5b068a5e3fe09fac89dc5",
+    "Linux-x86_64.AppImage": "6f4079ec024e1695b58474339061abdf86cbd5441183731f623f6100171a4928",
+    "Linux-arm64.rpm": "843a24a7de199ea616b5ac07cdf743a4f485b014b64c313915070cd7522ce95e",
+    "Linux-x86_64.rpm": "2d5e889132a5fddcaf2e5c5d1cff1f10fccc822f211ee6194628fa2270808450",
+    "Linux-arm64.deb": "4e9a6af0d1d37a52faada5e38a588774cc77cf30d5569aaffb5e7a1ed717277a",
+    "Linux-x86_64.deb": "1de93352d23675d873607efa3aaf8d65734d835994d09e39a0009e4a78d41916",
+    "macOS.zip": "5a800bbfa3d550757671f29bd699a95fbb5d058313053dd94f543b254f4f3965",
+    "Windows-arm64.msi": "29dcd7e70c72c6439b0344d513bb39858f0c1bf799dc52428dc7a2cf75e9541a",
+    "Windows.msi": "f4e41feff0dedd70156d3064a0a11aac6657f2bf1405ce5d84dcb19f6eb40709",
+    "Windows-arm64-Portable.zip": "c0cba77b1da7335bff035e6f383299b3bad2ba83fbc8f44d34dafff5938a6158",
+    "Windows-Portable.zip": "7197d8e24b2bdb3e09c76886743166e2db1e9b2aaf12f9b3ec6b8e9676a657aa",
+}
+BASELINES = {
+    "4.0.45": ("farion1231/cc-switch", "v4.0.45", "CC-Switch-v4.0.45", UPSTREAM_4_0_45),
+    "r1": ("CloudRelay-Code/CR-Switch", "cr-v4.0.45-r1", "CR-Switch-v4.0.46", CR_SWITCH_R1),
+}
 
 
 def digest(path):
@@ -32,12 +48,15 @@ def digest(path):
     return result.hexdigest()
 
 
-def download(suffix):
-    filename = "CC-Switch-v4.0.45-" + suffix
+def download(suffix, baseline):
+    repo, tag, prefix, digests = BASELINES[baseline]
+    expected = digests[suffix]
+    filename = f"{prefix}-{suffix}"
+    release = f"https://github.com/{repo}/releases/download/{tag}"
     dest = Path(os.environ["RUNNER_TEMP"]) / filename
     subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
-                    "--retry", "3", "-o", str(dest), f"{RELEASE}/{filename}"], check=True)
-    if digest(dest) != DIGESTS[suffix]:
+                    "--retry", "3", "-o", str(dest), f"{release}/{filename}"], check=True)
+    if digest(dest) != expected:
         raise ValueError(f"Unexpected SHA256 for {filename}")
     print(dest)
 
@@ -77,7 +96,7 @@ def hashes():
 if __name__ == "__main__":
     task = sys.argv[1]
     if task == "download":
-        download(sys.argv[2])
+        download(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "4.0.45")
     elif task == "seed" or task == "verify":
         if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
             raise SystemExit("Installer fixtures require a disposable GitHub-hosted runner")
