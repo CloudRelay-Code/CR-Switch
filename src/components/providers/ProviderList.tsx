@@ -638,12 +638,17 @@ export function ProviderList({
     return provider.id === currentProviderId;
   };
 
+  // onSwitch applies the provider in the active mode.
+  const canReenableCloudRelay =
+    !switchMode || switchMode.view === switchMode.active;
+
   const renderCard = (provider: Provider, presentation: CardPresentation) => (
     <SortableProviderCard
       key={provider.id}
       provider={provider}
       appId={appId}
       presentation={
+        canReenableCloudRelay &&
         isCloudRelayReenableReason(
           provider.meta?.cloudrelay?.activationDisabledReason,
         )
