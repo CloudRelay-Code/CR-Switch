@@ -16,16 +16,6 @@ cp "${debs[0]}" "$prefix.deb"
 cp "${rpms[0]}" "$prefix.rpm"
 install -m 755 "${images[0]}" "$prefix.AppImage"
 
-python3 scripts/packages/verify.py seed
-old_deb=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.deb")
-test "$(dpkg-deb -f "$old_deb" Package)" = cc-switch
-test "$(dpkg-deb -f "$prefix.deb" Package)" = cc-switch
-test "$(dpkg-deb -f "$prefix.deb" Architecture)" = "$(dpkg-deb -f "$old_deb" Architecture)"
-dpkg --compare-versions "$(dpkg-deb -f "$prefix.deb" Version)" gt "$(dpkg-deb -f "$old_deb" Version)"
-sudo apt-get install -y "$old_deb"
-sudo apt-get install -y "$PWD/$prefix.deb"
-test "$(dpkg-query -W -f='${Version}' cc-switch)" = "$version"
-test -x /usr/bin/cc-switch
 desktop=/usr/share/applications/cc-switch.desktop
 test_uri='ccswitch://v1/import?source=package-test'
 launcher=$(mktemp -d)
@@ -48,33 +38,47 @@ verify_desktop() {
     done
     test "$(cat "$capture")" = "$test_uri"
 }
-verify_desktop "$desktop"
-gio mime x-scheme-handler/ccswitch | grep -F 'cc-switch.desktop'
-python3 scripts/packages/verify.py verify
-xvfb-run -a dbus-run-session -- bash scripts/packages/check-linux-deeplink.sh /usr/bin/cc-switch
-
-# Exercise RPM version ordering and file replacement in a private RPM database.
-# Runtime dependencies live in the Debian host, so this packaging check omits RPM scripts.
-old_rpm=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.rpm")
+python3 scripts/packages/verify.py seed
+test "$(dpkg-deb -f "$prefix.deb" Package)" = cc-switch
 test "$(rpm -qp --qf '%{NAME}' "$prefix.rpm")" = cc-switch
-test "$(rpm -qp --qf '%{ARCH}' "$prefix.rpm")" = "$(rpm -qp --qf '%{ARCH}' "$old_rpm")"
-rpm_root=$(mktemp -d)
-sudo rpm --root "$rpm_root" --initdb
-sudo rpm --root "$rpm_root" -i --nodeps --noscripts --notriggers "$old_rpm"
-sudo rpm --root "$rpm_root" -U --nodeps --noscripts --notriggers "$PWD/$prefix.rpm"
-test "$(sudo rpm --root "$rpm_root" -q --qf '%{VERSION}' cc-switch)" = "$version"
-verify_desktop "$rpm_root$desktop"
+for baseline in 4.0.45 4.0.46 r1; do
+    printf 'Checking Linux upgrade from %s\n' "$baseline"
+    old_deb=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.deb" "$baseline")
+    old_version=$(dpkg-deb -f "$old_deb" Version)
+    test "$(dpkg-deb -f "$old_deb" Package)" = cc-switch
+    test "$(dpkg-deb -f "$prefix.deb" Architecture)" = "$(dpkg-deb -f "$old_deb" Architecture)"
+    dpkg --compare-versions "$(dpkg-deb -f "$prefix.deb" Version)" gt "$old_version"
+    sudo apt-get install -y "$old_deb"
+    test "$(dpkg-query -W -f='${Version}' cc-switch)" = "$old_version"
+    sudo apt-get install -y "$PWD/$prefix.deb"
+    test "$(dpkg-query -W -f='${Version}' cc-switch)" = "$version"
+    test -x /usr/bin/cc-switch
+    verify_desktop "$desktop"
+    gio mime x-scheme-handler/ccswitch | grep -F 'cc-switch.desktop'
+    python3 scripts/packages/verify.py verify
+    xvfb-run -a dbus-run-session -- bash scripts/packages/check-linux-deeplink.sh /usr/bin/cc-switch
+    sudo apt-get remove -y cc-switch
 
-# Portable users replace the AppImage at its existing path.
-old_image=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.AppImage")
-portable="$RUNNER_TEMP/cc-switch.AppImage"
-install -m 755 "$old_image" "$portable"
-install -m 755 "$prefix.AppImage" "$portable"
-cmp "$portable" "$prefix.AppImage"
-mkdir "$RUNNER_TEMP/appimage-check"
-(cd "$RUNNER_TEMP/appimage-check" && "$portable" --appimage-extract > /dev/null)
-app_root="$RUNNER_TEMP/appimage-check/squashfs-root"
-test -x "$app_root/usr/bin/cc-switch"
-verify_desktop "$app_root/cc-switch.desktop"
-python3 scripts/packages/verify.py verify
-printf 'Linux %s · %s · deb upgrade, RPM payload upgrade, AppImage replacement, and data digest passed.\n' "$PACKAGE_ARCH" "$version" >> "$GITHUB_STEP_SUMMARY"
+    # Verify upgrade and file replacement in a private RPM database on the Debian host.
+    old_rpm=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.rpm" "$baseline")
+    test "$(rpm -qp --qf '%{ARCH}' "$prefix.rpm")" = "$(rpm -qp --qf '%{ARCH}' "$old_rpm")"
+    rpm_root=$(mktemp -d)
+    sudo rpm --root "$rpm_root" --initdb
+    sudo rpm --root "$rpm_root" -i --nodeps --noscripts --notriggers "$old_rpm"
+    sudo rpm --root "$rpm_root" -U --nodeps --noscripts --notriggers "$PWD/$prefix.rpm"
+    test "$(sudo rpm --root "$rpm_root" -q --qf '%{VERSION}' cc-switch)" = "$version"
+    verify_desktop "$rpm_root$desktop"
+
+    old_image=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.AppImage" "$baseline")
+    appimage_dir=$(mktemp -d)
+    portable="$appimage_dir/cc-switch.AppImage"
+    install -m 755 "$old_image" "$portable"
+    install -m 755 "$prefix.AppImage" "$portable"
+    cmp "$portable" "$prefix.AppImage"
+    (cd "$appimage_dir" && "$portable" --appimage-extract > /dev/null)
+    app_root="$appimage_dir/squashfs-root"
+    test -x "$app_root/usr/bin/cc-switch"
+    verify_desktop "$app_root/cc-switch.desktop"
+    python3 scripts/packages/verify.py verify
+done
+printf 'Linux %s · %s · deb, RPM payload and AppImage upgrades from CC Switch 4.0.45 / 4.0.46 and CR-Switch r1, deep links and data digests passed.\n' "$PACKAGE_ARCH" "$version" >> "$GITHUB_STEP_SUMMARY"

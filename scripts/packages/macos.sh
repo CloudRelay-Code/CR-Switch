@@ -30,45 +30,50 @@ ditto "$app" "$stage/$name"
 ln -s /Applications "$stage/Applications"
 hdiutil create -fs HFS+ -format UDZO -volname CR-Switch -srcfolder "$stage" "$prefix.dmg"
 
-# Exercise replacing the original on-disk bundle using the actual DMG on a disposable runner.
 installed="/Applications/$name"
-test ! -e "$installed"
 python3 scripts/packages/verify.py seed
-old_zip=$(python3 scripts/packages/verify.py download macOS.zip)
-old_stage=$(mktemp -d)
-ditto -x -k "$old_zip" "$old_stage"
-sudo ditto "$old_stage/$name" "$installed"
-old_id=$(get_plist :CFBundleIdentifier "$installed/Contents/Info.plist")
-test "$old_id" = com.ccswitch.desktop
-test "$(get_plist :CFBundleShortVersionString "$installed/Contents/Info.plist")" = 4.0.45
-python3 scripts/packages/verify.py verify
-# Exercise the direct-download route first, keeping the previous login item.
-# Use the same System Events login item API as the desktop application's auto-launch setting.
-osascript -e 'tell application "System Events" to make login item at end with properties {name:"CC Switch", path:"/Applications/CC Switch.app", hidden:false}'
 login_path() { osascript -e 'tell application "System Events" to get the path of login item "CC Switch"'; }
-test "$(login_path)" = "$installed"
 volume=$(mktemp -d)
 hdiutil attach "$prefix.dmg" -readonly -nobrowse -mountpoint "$volume"
 trap 'hdiutil detach "$volume"' EXIT
 test -L "$volume/Applications"
-# Remove only the old bundle this script installed on the disposable runner.
-sudo rm -rf "$installed"
-sudo ditto "$volume/$name" "$installed"
-test "$(get_plist :CFBundleIdentifier "$installed/Contents/Info.plist")" = "$old_id"
-test "$(get_plist :CFBundleDisplayName "$installed/Contents/Info.plist")" = CR-Switch
-test ! -e /Applications/CR-Switch.app
-codesign --verify --strict "$installed"
-lipo "$installed/Contents/MacOS/$exe" -verify_arch x86_64 arm64
-test "$(login_path)" = "$installed"
-osascript -e 'tell application "System Events" to delete login item "CC Switch"'
-zip_stage=$(mktemp -d)
-ditto -x -k "$prefix.zip" "$zip_stage"
-cmp "$installed/Contents/MacOS/$exe" "$zip_stage/$name/Contents/MacOS/$exe"
+
+# Replace each published bundle at its original path and retain its login item.
+verify_direct_upgrade() {
+    local baseline=$1 old_version=$2 old_zip old_stage old_id
+    printf 'Checking macOS upgrade from %s\n' "$baseline"
+    test ! -e "$installed"
+    old_zip=$(python3 scripts/packages/verify.py download macOS.zip "$baseline")
+    old_stage=$(mktemp -d)
+    ditto -x -k "$old_zip" "$old_stage"
+    sudo ditto "$old_stage/$name" "$installed"
+    old_id=$(get_plist :CFBundleIdentifier "$installed/Contents/Info.plist")
+    test "$old_id" = com.ccswitch.desktop
+    test "$(get_plist :CFBundleShortVersionString "$installed/Contents/Info.plist")" = "$old_version"
+    python3 scripts/packages/verify.py verify
+    osascript -e 'tell application "System Events" to make login item at end with properties {name:"CC Switch", path:"/Applications/CC Switch.app", hidden:false}'
+    test "$(login_path)" = "$installed"
+    # Remove the bundle installed by this test on the disposable runner.
+    sudo rm -rf "$installed"
+    sudo ditto "$volume/$name" "$installed"
+    test "$(get_plist :CFBundleIdentifier "$installed/Contents/Info.plist")" = "$old_id"
+    test "$(get_plist :CFBundleDisplayName "$installed/Contents/Info.plist")" = CR-Switch
+    test "$(get_plist :CFBundleShortVersionString "$installed/Contents/Info.plist")" = "$version"
+    test ! -e /Applications/CR-Switch.app
+    codesign --verify --strict "$installed"
+    lipo "$installed/Contents/MacOS/$exe" -verify_arch x86_64 arm64
+    test "$(login_path)" = "$installed"
+    osascript -e 'tell application "System Events" to delete login item "CC Switch"'
+    python3 scripts/packages/verify.py verify
+    sudo rm -rf "$installed"
+}
+verify_direct_upgrade 4.0.45 4.0.45
+verify_direct_upgrade 4.0.46 4.0.46
+verify_direct_upgrade r1 4.0.46
 
 # Install the real historical cask via a local tap, then follow the ordinary Homebrew
 # uninstall instructions. Its original Ruby definition includes a zap stanza for old
 # settings, so this also verifies that a regular uninstall preserves the data.
-sudo rm -rf "$installed"
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1
 tap=cr-switch-ci/previous
 brew tap-new "$tap"
@@ -88,6 +93,9 @@ python3 scripts/packages/verify.py verify
 sudo ditto "$volume/$name" "$installed"
 test "$(get_plist :CFBundleShortVersionString "$installed/Contents/Info.plist")" = "$version"
 brew untap "$tap"
+zip_stage=$(mktemp -d)
+ditto -x -k "$prefix.zip" "$zip_stage"
+cmp "$installed/Contents/MacOS/$exe" "$zip_stage/$name/Contents/MacOS/$exe"
 
 launch_services=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 "$launch_services" -f "$installed"
@@ -101,4 +109,4 @@ guard registered.map({ $0.resolvingSymlinksInPath().path }).contains(expected.pa
 }
 SWIFT
 python3 scripts/packages/verify.py verify
-printf 'macOS · %s · Universal (arm64, x86_64), ad-hoc signature verified, no notarization performed. DMG replacement, ZIP, login item, Homebrew cask removal, preserved data and deep-link registration passed.\n' "$version" >> "$GITHUB_STEP_SUMMARY"
+printf 'macOS · %s · Universal (arm64, x86_64), ad-hoc signature verified, no notarization performed. DMG upgrades from CC Switch 4.0.45 / 4.0.46 and CR-Switch r1, ZIP, login item, Homebrew cask removal, preserved data and deep-link registration passed.\n' "$version" >> "$GITHUB_STEP_SUMMARY"
