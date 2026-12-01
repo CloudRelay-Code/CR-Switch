@@ -20,7 +20,7 @@ impl CredentialStore for SystemCredentialStore {
         #[cfg(target_os = "macos")]
         {
             use base64::{engine::general_purpose::STANDARD, Engine as _};
-            return value
+            value
                 .map(|encoded| {
                     let bytes = STANDARD
                         .decode(encoded)
@@ -28,7 +28,7 @@ impl CredentialStore for SystemCredentialStore {
                     String::from_utf8(bytes)
                         .map_err(|_| CloudRelayError::CredentialStoreUnavailable)
                 })
-                .transpose();
+                .transpose()
         }
         #[cfg(not(target_os = "macos"))]
         Ok(value)
