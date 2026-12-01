@@ -5,19 +5,37 @@ import {
   LogIn,
   RefreshCw,
   Search,
+  Star,
   UserRound,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { getAppLabel } from "@/config/appConfig";
-import type { AppId } from "@/lib/api/types";
-import type { CloudRelayKey, CloudRelayStatus } from "@/lib/api/cloudrelay";
-import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
+import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
+import type { CloudRelayKey, CloudRelayStatus } from "@/lib/api/cloudrelay";
+import type { AppId } from "@/lib/api/types";
+import { cn } from "@/lib/utils";
 import {
   CloudRelayKeyBadges,
   cloudRelayPlatformName,
 } from "./CloudRelayKeyBadges";
+
+const recommendedPlatforms = Object.freeze<Partial<Record<AppId, string>>>({
+  claude: "anthropic",
+  "claude-desktop": "anthropic",
+  codex: "openai",
+  gemini: "gemini",
+  grokbuild: "grok",
+  kimi: "kimi",
+  dsh: "deepseek",
+  zcode: "zhipu",
+});
+
+function clientDisplayName(appId: AppId) {
+  const name = APP_DISPLAY_NAME[appId];
+  return typeof name === "string" ? name : appId;
+}
 
 interface CloudRelayPageProps {
   status?: CloudRelayStatus;
@@ -239,8 +257,26 @@ function KeyRow({
     client.compatible || client.reason === "requiresRouting";
   const available = clients.filter(canOpen);
   const unavailable = clients.filter((client) => !canOpen(client));
+  const recommendedClients = new Set(
+    state === "active" && item.platform
+      ? available
+          .filter(
+            ({ appId, compatible }) =>
+              compatible === true &&
+              recommendedPlatforms[appId] === item.platform,
+          )
+          .map(({ appId }) => appId)
+      : [],
+  );
   return (
-    <li className="space-y-2.5 rounded-control border border-border bg-surface p-3.5">
+    <li
+      className={cn(
+        "space-y-2.5 rounded-control border p-3.5",
+        recommendedClients.size > 0
+          ? "border-action bg-action-soft"
+          : "border-border bg-surface",
+      )}
+    >
       <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div className="min-w-0 flex-1 space-y-2">
           <CloudRelayKeyBadges metadata={item} />
@@ -266,7 +302,13 @@ function KeyRow({
               size="sm"
               onClick={() => onOpenClient(appId)}
             >
-              {getAppLabel(appId)}
+              {clientDisplayName(appId)}
+              {recommendedClients.has(appId) && (
+                <span className="inline-flex shrink-0 items-center gap-1 text-caption font-semibold text-action-text">
+                  <Star aria-hidden="true" className="size-3" />
+                  {t("cloudrelay.recommended")}
+                </span>
+              )}
               {reason === "requiresRouting" && (
                 <span className="text-xs text-fg-2">
                   {t("cloudrelay.reasons.requiresRouting")}
@@ -285,7 +327,7 @@ function KeyRow({
             {unavailable.map(({ appId, reason }) => (
               <li key={appId} className="flex flex-wrap gap-x-1.5">
                 <span className="font-medium">
-                  {getAppLabel(appId)}
+                  {clientDisplayName(appId)}
                   <span aria-hidden="true"> ·</span>
                 </span>
                 <span>

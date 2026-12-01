@@ -1,10 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import { CloudRelayPage } from "@/components/cloudrelay/CloudRelayPage";
+import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import zh from "@/i18n/locales/zh.json";
-import type { CloudRelayStatus } from "@/lib/api/cloudrelay";
+import type { CloudRelayKey, CloudRelayStatus } from "@/lib/api/cloudrelay";
+import type { AppId } from "@/lib/api/types";
 
 const status: CloudRelayStatus = {
   phase: "signedIn",
@@ -40,6 +42,52 @@ const status: CloudRelayStatus = {
   ],
 };
 
+function fixtureKey(
+  name: string,
+  platform: CloudRelayKey["platform"],
+  clients: CloudRelayKey["clients"],
+  overrides: Partial<CloudRelayKey> = {},
+): CloudRelayKey {
+  return {
+    id: name,
+    name,
+    maskedKey: "••••",
+    status: "active",
+    platform,
+    clients,
+    ...overrides,
+  };
+}
+
+function renderKeys(keys: CloudRelayKey[]) {
+  return render(
+    <CloudRelayPage
+      status={{ ...status, keys }}
+      onLogin={vi.fn()}
+      onSync={vi.fn()}
+      onLogout={vi.fn()}
+      onCopy={vi.fn()}
+      onOpenClient={vi.fn()}
+      onManageKeys={vi.fn()}
+    />,
+  );
+}
+
+function keyRow(name: string) {
+  return screen.getByText(name).closest("li")!;
+}
+
+const recommendationPairs: [AppId, string][] = [
+  ["claude", "anthropic"],
+  ["claude-desktop", "anthropic"],
+  ["codex", "openai"],
+  ["gemini", "gemini"],
+  ["grokbuild", "grok"],
+  ["kimi", "kimi"],
+  ["dsh", "deepseek"],
+  ["zcode", "zhipu"],
+];
+
 describe("CloudRelay dashboard", () => {
   it("finds a Key by group, supports explicit copy, and opens the compatible client without activating it", () => {
     const copy = vi.fn();
@@ -63,11 +111,11 @@ describe("CloudRelay dashboard", () => {
     expect(screen.getByText("0×")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "cloudrelay.copyKey" }));
     expect(copy).toHaveBeenCalledWith("5");
-    fireEvent.click(screen.getByRole("button", { name: "Codex" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Codex\b/ }));
     expect(open).toHaveBeenCalledWith("codex");
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Claude cloudrelay.reasons.requiresRouting",
+        name: /^Claude(?: Code)? cloudrelay\.reasons\.requiresRouting$/,
       }),
     );
     expect(open).toHaveBeenCalledWith("claude");
@@ -133,6 +181,102 @@ describe("CloudRelay dashboard", () => {
     }
     expect(
       screen.getByText("智谱 GLM", { selector: "span" }),
+    ).toBeInTheDocument();
+  });
+
+  it.each(recommendationPairs)(
+    "recommends %s for a usable %s Key",
+    (appId, platform) => {
+      renderKeys([
+        fixtureKey("Matching key", platform, [{ appId, compatible: true }]),
+      ]);
+      const row = keyRow("Matching key");
+      expect(row).toHaveClass("border-action", "bg-action-soft");
+      expect(
+        within(row).getByRole("button", {
+          name: `${APP_DISPLAY_NAME[appId]} cloudrelay.recommended`,
+        }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("highlights all eligible rows in catalog order and labels both Claude clients", () => {
+    renderKeys([
+      fixtureKey("Cross-platform key", "openai", [
+        { appId: "claude", compatible: true },
+      ]),
+      fixtureKey("First Anthropic key", "anthropic", [
+        { appId: "claude", compatible: true },
+        { appId: "claude-desktop", compatible: true },
+        { appId: "hermes", compatible: true },
+      ]),
+      fixtureKey("Second Anthropic key", "anthropic", [
+        { appId: "claude", compatible: true },
+        {
+          appId: "claude-desktop",
+          compatible: false,
+          reason: "claudeCodeOnly",
+        },
+      ]),
+    ]);
+
+    const ordinary = keyRow("Cross-platform key");
+    const first = keyRow("First Anthropic key");
+    const second = keyRow("Second Anthropic key");
+    expect(Array.from(ordinary.parentElement!.children)).toEqual([
+      ordinary,
+      first,
+      second,
+    ]);
+    expect(ordinary).toHaveClass("border-border", "bg-surface");
+    expect(
+      within(ordinary).queryByText("cloudrelay.recommended"),
+    ).not.toBeInTheDocument();
+    expect(first).toHaveClass("border-action");
+    expect(
+      within(first).getByRole("button", {
+        name: "Claude Code cloudrelay.recommended",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(first).getByRole("button", {
+        name: "Claude Desktop cloudrelay.recommended",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(first).getByRole("button", { name: "Hermes" }),
+    ).toBeInTheDocument();
+    expect(second).toHaveClass("border-action");
+    expect(within(second).getAllByText("cloudrelay.recommended")).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps inactive, expired, routing-only and unevaluated Keys out of the recommendations", () => {
+    const codex = { appId: "codex", compatible: true } as const;
+    const keys = [
+      fixtureKey("Inactive key", "openai", [codex], { status: "inactive" }),
+      fixtureKey("Expired key", "openai", [codex], {
+        expiresAt: "2000-01-01T00:00:00Z",
+      }),
+      fixtureKey("Routing key", "anthropic", [
+        { appId: "claude", compatible: false, reason: "requiresRouting" },
+      ]),
+      fixtureKey("Unverified key", "openai", undefined),
+      fixtureKey("Composite key", "composite", [codex]),
+      fixtureKey("Ungrouped key", undefined, [codex]),
+    ];
+    renderKeys(keys);
+    expect(
+      screen.queryByText("cloudrelay.recommended"),
+    ).not.toBeInTheDocument();
+    for (const { name } of keys) {
+      expect(keyRow(name)).toHaveClass("border-border", "bg-surface");
+    }
+    expect(
+      screen.getByRole("button", {
+        name: /^Claude(?: Code)? cloudrelay\.reasons\.requiresRouting$/,
+      }),
     ).toBeInTheDocument();
   });
 });

@@ -33,6 +33,7 @@
     "copyKey": "Копировать ключ",
     "copied": "Ключ скопирован",
     "compatibleClients": "Совместимые клиенты",
+    "recommended": "Рекомендуется",
     "platforms": {
       "zhipu": "Zhipu GLM"
     },

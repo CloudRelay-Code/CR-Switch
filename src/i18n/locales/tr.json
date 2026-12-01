@@ -33,6 +33,7 @@
     "copyKey": "Anahtarı kopyala",
     "copied": "Anahtar kopyalandı",
     "compatibleClients": "Uyumlu istemciler",
+    "recommended": "Önerilen",
     "platforms": {
       "zhipu": "Zhipu GLM"
     },

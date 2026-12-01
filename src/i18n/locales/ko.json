@@ -33,6 +33,7 @@
     "copyKey": "키 복사",
     "copied": "키가 복사됨",
     "compatibleClients": "호환 클라이언트",
+    "recommended": "추천",
     "platforms": {
       "zhipu": "Zhipu GLM"
     },

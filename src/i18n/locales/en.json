@@ -33,6 +33,7 @@
     "copyKey": "Copy key",
     "copied": "Key copied",
     "compatibleClients": "Compatible clients",
+    "recommended": "Recommended",
     "platforms": {
       "zhipu": "Zhipu GLM"
     },

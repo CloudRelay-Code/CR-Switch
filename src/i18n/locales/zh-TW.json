@@ -33,6 +33,7 @@
     "copyKey": "複製 Key",
     "copied": "已複製 Key",
     "compatibleClients": "相容的用戶端",
+    "recommended": "推薦",
     "platforms": {
       "zhipu": "智譜 GLM"
     },
