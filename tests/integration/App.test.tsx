@@ -11,6 +11,7 @@ import {
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { providersApi } from "@/lib/api/providers";
+import { version as appVersion } from "../../package.json";
 import {
   getProviders,
   resetProviderState,
@@ -247,69 +248,6 @@ describe("App integration with MSW", () => {
     localStorage.removeItem("cc-switch-last-app");
   });
 
-  it("reads CloudRelay client compatibility again after reopening the page", async () => {
-    const { default: App } = await import("@/App");
-    setSettings({
-      firstRunNoticeConfirmed: true,
-      newLayoutNoticeConfirmed: true,
-      whatsNewSeenVersion: "4.0.46",
-    });
-    let compatible = false;
-    server.use(
-      http.post("http://tauri.local/cloudrelay_get_status", () =>
-        HttpResponse.json({
-          phase: "signedIn",
-          account: { id: "42", email: "fixture@example.invalid" },
-          keys: [
-            {
-              id: "12",
-              name: "Claude route fixture",
-              maskedKey: "••••",
-              status: "active",
-              platform: "anthropic",
-              clients: [
-                {
-                  appId: "claude",
-                  compatible,
-                  reason: compatible ? undefined : "requiresRouting",
-                },
-              ],
-            },
-          ],
-          browserAvailable: false,
-          passwordAvailable: true,
-          noticePending: false,
-          generation: 7,
-          persistent: true,
-          syncing: false,
-        }),
-      ),
-    );
-    const { client } = renderApp(App);
-    fireEvent.click(sidebarApp("CloudRelay"));
-    expect(
-      await screen.findByRole("button", {
-        name: "Claude Code cloudrelay.reasons.requiresRouting",
-      }),
-    ).toBeInTheDocument();
-    await waitFor(() =>
-      expect(client.isFetching({ queryKey: ["cloudrelay", "status"] })).toBe(0),
-    );
-
-    fireEvent.click(sidebarApp("Codex"));
-    await screen.findByTestId("provider-list");
-    compatible = true;
-    fireEvent.click(sidebarApp("CloudRelay"));
-    expect(
-      await screen.findByRole("button", {
-        name: "Claude Code cloudrelay.recommended",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText("cloudrelay.reasons.requiresRouting"),
-    ).not.toBeInTheDocument();
-  });
-
   it("covers basic provider flows via real hooks", async () => {
     const { default: App } = await import("@/App");
     renderApp(App);
@@ -370,6 +308,92 @@ describe("App integration with MSW", () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(toastSuccessMock).toHaveBeenCalled();
   }, 10_000);
+
+  it("reads CloudRelay client compatibility again after reopening the page", async () => {
+    const { default: App } = await import("@/App");
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    const statusQueryKey = ["cloudrelay", "status"] as const;
+    let compatible = false;
+    let staleResponseBarrier: Promise<void> | undefined;
+    let capturedStaleStatus = false;
+    server.use(
+      http.post("http://tauri.local/cloudrelay_get_status", async () => {
+        const compatibleAtDispatch = compatible;
+        if (staleResponseBarrier) {
+          const barrier = staleResponseBarrier;
+          staleResponseBarrier = undefined;
+          capturedStaleStatus = true;
+          await barrier;
+        }
+
+        return HttpResponse.json({
+          phase: "signedIn",
+          account: { id: "42", email: "fixture@example.invalid" },
+          keys: [
+            {
+              id: "12",
+              name: "Claude route fixture",
+              maskedKey: "••••",
+              status: "active",
+              platform: "anthropic",
+              clients: [
+                {
+                  appId: "claude",
+                  compatible: compatibleAtDispatch,
+                  reason: compatibleAtDispatch ? undefined : "requiresRouting",
+                },
+              ],
+            },
+          ],
+          browserAvailable: false,
+          passwordAvailable: true,
+          noticePending: false,
+          generation: 7,
+          persistent: true,
+          syncing: false,
+        });
+      }),
+    );
+    const { client } = renderApp(App);
+    fireEvent.click(sidebarApp("CloudRelay"));
+    expect(
+      await screen.findByRole("button", {
+        name: "Claude Code cloudrelay.reasons.requiresRouting",
+      }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(client.isFetching({ queryKey: statusQueryKey })).toBe(0),
+    );
+
+    fireEvent.click(sidebarApp("Codex"));
+    await screen.findByTestId("provider-list");
+
+    let releaseStaleStatus!: () => void;
+    staleResponseBarrier = new Promise<void>((resolve) => {
+      releaseStaleStatus = resolve;
+    });
+    const pendingStatus = client.refetchQueries({ queryKey: statusQueryKey });
+    try {
+      await waitFor(() => expect(capturedStaleStatus).toBe(true));
+      compatible = true;
+      fireEvent.click(sidebarApp("CloudRelay"));
+      expect(
+        await screen.findByRole("button", {
+          name: "Claude Code cloudrelay.recommended",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText("cloudrelay.reasons.requiresRouting"),
+      ).not.toBeInTheDocument();
+    } finally {
+      releaseStaleStatus();
+      await pendingStatus;
+    }
+  });
 
   it("refreshes the route pointer when the proxy fails over to another provider", async () => {
     let routeProviderId = "claude-1";

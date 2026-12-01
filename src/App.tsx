@@ -249,7 +249,8 @@ function App() {
   const refreshCloudRelayStatus = cloudRelay.refreshStatus;
   useEffect(() => {
     if (currentView === "cloudrelay") {
-      void refreshCloudRelayStatus({ cancelRefetch: false });
+      // 取消返回页面前已发出的刷新，避免沿用旧路由模式的兼容状态。
+      void refreshCloudRelayStatus();
     }
   }, [currentView, refreshCloudRelayStatus]);
   const [cloudRelayLoginOpen, setCloudRelayLoginOpen] = useState(false);
