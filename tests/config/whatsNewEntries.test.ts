@@ -1,5 +1,10 @@
+import { readdirSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { REPOSITORY_URL } from "@/lib/crSwitch";
 import {
+  changelogUrl,
+  WHATS_NEW_ENTRIES,
   WHATS_NEW_ITEM_TYPES,
   WHATS_NEW_LANGUAGES,
   type WhatsNewLanguage,
@@ -73,6 +78,23 @@ describe("what's new entries", () => {
       problemsOf(path, data),
     );
     expect(problems).toEqual([]);
+  });
+
+  it("ships the version details document for each summary language", () => {
+    const directory = "docs/release-notes";
+    const docs = new Set(
+      readdirSync(path.resolve(__dirname, "../..", directory)).map(
+        (name) => `${REPOSITORY_URL}/blob/main/${directory}/${name}`,
+      ),
+    );
+    for (const entry of WHATS_NEW_ENTRIES.filter(
+      (entry) => entry.items.length,
+    )) {
+      for (const language of WHATS_NEW_LANGUAGES) {
+        const url = changelogUrl(language, entry.version);
+        expect(docs.has(url), url).toBe(true);
+      }
+    }
   });
 
   it("the checker catches broken entries", () => {

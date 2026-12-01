@@ -583,6 +583,31 @@ describe("useProviderActions", () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
+  it("blocks Gemini OAuth takeover and lets a PackyCode API-key card switch", async () => {
+    switchProviderMutateAsync.mockResolvedValue(undefined);
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useProviderActions("gemini", true), {
+      wrapper,
+    });
+    await act(async () => {
+      await result.current.switchProvider(
+        createProvider({
+          id: "oauth",
+          category: "third_party",
+          meta: { authKind: "google_official" },
+        }),
+      );
+      await result.current.switchProvider(
+        createProvider({
+          id: "keyed",
+          category: "official",
+          meta: { authKind: "packycode" },
+        }),
+      );
+    });
+    expect(switchProviderMutateAsync.mock.calls).toEqual([["keyed"]]);
+  });
+
   it("continues blocking other official providers during takeover", async () => {
     const { wrapper } = createWrapper();
     const provider = createProvider({

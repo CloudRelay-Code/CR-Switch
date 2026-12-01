@@ -2,7 +2,6 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { DatabaseUpgrade } from "./components/DatabaseUpgrade";
-import { UpdateProvider } from "./contexts/UpdateContext";
 import "./index.css";
 // 导入国际化配置
 import i18n, { i18nReady, syncLanguageFromSettings } from "./i18n";
@@ -26,7 +25,7 @@ import {
   MODELS_DEV_SYNC_CONFIG_QUERY_KEY,
   syncModelsDevPricingOnStartup,
 } from "./lib/modelsDevAutoSync";
-import { notifyBackgroundTaskFailed } from "@/lib/backgroundTaskNotice";
+import { notifyModelsDevSyncFailed } from "@/lib/backgroundTaskNotice";
 import { initializeWindowActivity } from "@/lib/windowActivity";
 import { initializeInputModality } from "@/lib/inputModality";
 import { initializeInterfacePrefs } from "@/lib/interfacePrefs";
@@ -108,7 +107,7 @@ async function bootstrap() {
   try {
     const initError = (await initErrorPromise) as ConfigLoadErrorPayload | null;
     if (initError && initError.kind === "db_version_too_new") {
-      // 数据库版本过新：渲染应用内「升级应用」恢复界面，不进入正常 App
+      // 数据库版本过新：渲染手动恢复界面，不进入正常 App
       ReactDOM.createRoot(document.getElementById("root")!).render(
         <React.StrictMode>
           <FrontendErrorBoundary>
@@ -146,16 +145,14 @@ async function bootstrap() {
       <FrontendErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
-            <UpdateProvider>
-              {/* 系统开了「减少动态效果」时，framer-motion 的位移动画一律跳过 */}
-              <MotionConfig reducedMotion="user">
-                {/* 全局悬停提示：移上去立即出现（HoverTip） */}
-                <TooltipProvider delayDuration={0} skipDelayDuration={0}>
-                  <App />
-                </TooltipProvider>
-              </MotionConfig>
-              <Toaster />
-            </UpdateProvider>
+            {/* 系统开了「减少动态效果」时，framer-motion 的位移动画一律跳过 */}
+            <MotionConfig reducedMotion="user">
+              {/* 全局悬停提示：移上去立即出现（HoverTip） */}
+              <TooltipProvider delayDuration={0} skipDelayDuration={0}>
+                <App />
+              </TooltipProvider>
+            </MotionConfig>
+            <Toaster />
           </ThemeProvider>
         </QueryClientProvider>
       </FrontendErrorBoundary>
@@ -176,7 +173,7 @@ async function bootstrap() {
     .catch((error) => {
       // 离线或 models.dev 暂时不可用不应阻塞应用启动，但要说清楚是哪个请求失败了。
       reportFrontendError("models_dev_startup_sync", error);
-      notifyBackgroundTaskFailed("modelsDevSync", error);
+      notifyModelsDevSyncFailed(error);
       void queryClient.invalidateQueries({
         queryKey: MODELS_DEV_SYNC_CONFIG_QUERY_KEY,
       });

@@ -130,7 +130,7 @@ pub(super) fn is_local_source(source: &str) -> bool {
 
 /// CLI 交不出去时的提示（来源里有空格、`~`、`\` 之类）。
 pub(super) fn terminal_hint(command: &str, source: &str) -> String {
-    format!("This package source can't be passed safely from CC Switch. Run `pi {command} {source}` in a terminal instead.")
+    format!("This package source can't be passed safely from CR-Switch. Run `pi {command} {source}` in a terminal instead.")
 }
 
 // ───────────────────────────── settings.json ─────────────────────────────

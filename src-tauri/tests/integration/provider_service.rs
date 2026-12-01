@@ -2205,10 +2205,8 @@ fn packycode_partner_meta_triggers_security_flag_even_without_keywords() {
             }),
             Some("https://example.com".to_string()),
         );
-        provider.meta = Some(ProviderMeta {
-            partner_promotion_key: Some("packycode".to_string()),
-            ..ProviderMeta::default()
-        });
+        provider.meta =
+            Some(serde_json::from_value(json!({"partnerPromotionKey":"packycode"})).unwrap());
         manager.providers.insert("packy-meta".to_string(), provider);
     }
 
@@ -2302,6 +2300,56 @@ fn imported_gemini_default_reads_quoted_env_values_without_the_quotes() {
 }
 
 #[test]
+fn gemini_official_seed_keeps_auth_kind_when_renamed_and_restored_from_backup() {
+    let _guard = test_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    reset_test_fs();
+    let home = ensure_test_home();
+    let state = create_test_state().expect("isolated state");
+    state.db.init_default_official_providers().unwrap();
+
+    let original = state.db.export_sql_string().unwrap();
+    let current = r#""authKind":"google_official""#;
+    assert!(
+        original.contains(current),
+        "new official seed must declare its auth kind"
+    );
+    // Older copies seeded this row without auth metadata. The id and category are
+    // stable even after the user renames it.
+    let old = original.replace(current, "");
+    state.db.import_sql_string(&old).unwrap();
+    let mut row = state
+        .db
+        .get_provider_by_id("gemini-official", &AppType::Gemini)
+        .unwrap()
+        .unwrap();
+    assert!(
+        !state.db.export_sql_string().unwrap().contains(current),
+        "reading an old row must not rewrite it"
+    );
+    row.name = "Personal work account".into();
+    state.db.save_provider(&AppType::Gemini, &row).unwrap();
+    let backup = state.db.export_sql_string().unwrap();
+    assert!(backup.contains(current));
+    state.db.import_sql_string(&backup).unwrap();
+    let recovered = state
+        .db
+        .get_provider_by_id("gemini-official", &AppType::Gemini)
+        .unwrap()
+        .unwrap();
+    assert_eq!(recovered.name, "Personal work account");
+    assert_eq!(
+        serde_json::to_value(recovered).unwrap()["meta"]["authKind"],
+        "google_official"
+    );
+    ProviderService::switch(&state, AppType::Gemini, "gemini-official").unwrap();
+    let settings: serde_json::Value = read_json_file(&home.join(".gemini/settings.json")).unwrap();
+    assert_eq!(
+        settings.pointer("/security/auth/selectedType"),
+        Some(&json!("oauth-personal"))
+    );
+}
+
+#[test]
 fn switch_google_official_gemini_preserves_env_vars() {
     let _guard = test_mutex().lock().unwrap_or_else(|e| e.into_inner());
     reset_test_fs();
@@ -2323,10 +2371,8 @@ fn switch_google_official_gemini_preserves_env_vars() {
             }),
             Some("https://ai.google.dev".to_string()),
         );
-        provider.meta = Some(ProviderMeta {
-            partner_promotion_key: Some("google-official".to_string()),
-            ..ProviderMeta::default()
-        });
+        provider.meta =
+            Some(serde_json::from_value(json!({"partnerPromotionKey":"google-official"})).unwrap());
         manager
             .providers
             .insert("google-official".to_string(), provider);

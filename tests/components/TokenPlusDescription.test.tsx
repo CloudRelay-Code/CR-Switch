@@ -6,7 +6,7 @@ import zh from "@/i18n/locales/zh.json";
 import { ApiKeySection } from "@/components/providers/forms/shared/ApiKeySection";
 
 describe("TokenPlus description", () => {
-  it("renders the complete Chinese introduction below the key input", async () => {
+  it("offers a Chinese Key link without an advertisement", async () => {
     const i18n = createInstance();
     await i18n.init({ lng: "zh", resources: { zh: { translation: zh } } });
     render(
@@ -17,12 +17,13 @@ describe("TokenPlus description", () => {
           category="aggregator"
           shouldShowLink
           websiteUrl="https://www.tokenplus.cn/workspace"
-          partnerPromotionKey="tokenplus"
         />
       </I18nextProvider>,
     );
-    expect(
-      screen.getByText(zh.providerForm.partnerPromotion.tokenplus),
-    ).toBeVisible();
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      "https://www.tokenplus.cn/workspace",
+    );
+    expect(zh.providerForm).not.toHaveProperty("partnerPromotion");
   });
 });

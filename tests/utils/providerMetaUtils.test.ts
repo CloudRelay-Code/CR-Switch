@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderMeta } from "@/types";
-import { mergeProviderMeta } from "@/utils/providerMetaUtils";
+import {
+  mergeProviderMeta,
+  providerMetaForSave,
+} from "@/utils/providerMetaUtils";
 
 const buildEndpoint = (url: string) => ({
   url,
@@ -76,5 +79,34 @@ describe("mergeProviderMeta", () => {
     };
 
     expect(mergeProviderMeta(initial, null)).toBeUndefined();
+  });
+});
+
+describe("provider metadata written from old records", () => {
+  it("normalizes a shared or Gemini provider without mutating the old object", () => {
+    const old = {
+      isPartner: true,
+      partnerPromotionKey: "google-official",
+      billingMultiplier: "1.5",
+    };
+    for (const app of ["gemini", undefined] as const) {
+      expect(providerMetaForSave(app, old)).toEqual({
+        authKind: "google_official",
+        billingMultiplier: "1.5",
+      });
+    }
+    expect(providerMetaForSave("claude", old)).toEqual({
+      billingMultiplier: "1.5",
+    });
+    expect(old.partnerPromotionKey).toBe("google-official");
+  });
+
+  it("retains an explicit PackyCode identity over older metadata", () => {
+    expect(
+      providerMetaForSave("agy", {
+        authKind: "packycode",
+        partnerPromotionKey: "google-official",
+      }),
+    ).toEqual({ authKind: "packycode" });
   });
 });

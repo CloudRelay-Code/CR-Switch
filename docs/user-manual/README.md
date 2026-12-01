@@ -1,4 +1,4 @@
-# CC Switch User Manual / 用户手册 / ユーザーマニュアル
+# CR-Switch User Manual / 用户手册 / ユーザーマニュアル
 
 > Claude Code / Claude Desktop / Codex / Gemini CLI / OpenCode / OpenClaw / Hermes
 
@@ -12,11 +12,11 @@
 
 ## Version / 版本 / バージョン
 
-- Documentation version: v3.16.0
+- Upstream manual index: CC-Switch v3.16.0
 - Last updated: 2026-05-29
-- Compatible with CC Switch v3.16.0+
+- Compatible with CR-Switch 4.0.46+
 
 ## Links
 
-- [GitHub Issues](https://github.com/farion1231/cc-switch/issues)
-- [GitHub Repository](https://github.com/farion1231/cc-switch)
+- [GitHub Issues](https://github.com/CloudRelay-Code/CR-Switch/issues)
+- [GitHub Repository](https://github.com/CloudRelay-Code/CR-Switch)

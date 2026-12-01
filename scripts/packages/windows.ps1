@@ -1,0 +1,176 @@
+# Build and replace published per-user packages on a disposable Windows runner.
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'A disposable runner is required' }
+
+function Read-MsiProperties([string] $Path) {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($Path, 0))
+    $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @('SELECT * FROM `Property`'))
+    $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+    $properties = @{}
+    while ($record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)) {
+        $key = $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, 1)
+        $properties[$key] = $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, 2)
+    }
+    $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+    return $properties
+}
+
+function Invoke-Msi([string] $Label, [string] $Operation, [string] $Package, [string[]] $Properties = @()) {
+    $log = Join-Path $env:RUNNER_TEMP "$Label.log"
+    $start = [Diagnostics.ProcessStartInfo]::new('msiexec.exe')
+    $start.UseShellExecute = $false
+    # msiexec expects PROPERTY="value with spaces". ArgumentList produces
+    # "PROPERTY=value with spaces", which opens its usage dialog before a log exists.
+    $start.Arguments = ('{0} "{1}" /qn /norestart /L*v "{2}" {3}' -f $Operation, $Package, $log, ($Properties -join ' '))
+    Write-Host "Running $Label"
+    $process = [Diagnostics.Process]::Start($start)
+    if (-not $process.WaitForExit(300000)) {
+        if (Test-Path $log) { Get-Content $log -Tail 30 }
+        throw "$Label exceeded five minutes. See $log"
+    }
+    if ($process.ExitCode -notin 0, 3010) {
+        Select-String -Path $log -Pattern 'Return value 3' -Context 4,1
+        throw "$Label returned $($process.ExitCode). See $log"
+    }
+}
+
+function Get-InstalledEntries {
+    $suffix = 'Microsoft\Windows\CurrentVersion\Uninstall\*'
+    foreach ($root in 'HKCU:\Software', 'HKCU:\Software\WOW6432Node', 'HKLM:\Software', 'HKLM:\Software\WOW6432Node') {
+        Get-ItemProperty "$root\$suffix" -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -in 'CC Switch', 'CR-Switch' }
+    }
+}
+
+function Assert-Shortcut([string] $Path, [string] $ExpectedHash) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing shortcut $Path" }
+    $shortcut = $shell.CreateShortcut($Path)
+    if ((Get-FileHash -LiteralPath $shortcut.TargetPath).Hash -ne $ExpectedHash) {
+        throw "Wrong executable in shortcut $Path (target $($shortcut.TargetPath))"
+    }
+}
+
+$version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+$suffix = ''
+$target = 'src-tauri/target/release'
+if ($env:PACKAGE_ARCH -eq 'arm64') {
+    $suffix = '-arm64'
+    $llvm = 'C:\Program Files\LLVM\bin'
+    $env:LIBCLANG_PATH = $llvm
+    $env:CLANG_PATH = Join-Path $llvm 'clang.exe'
+    if (-not (Test-Path $env:CLANG_PATH)) { throw "Missing LLVM at $llvm" }
+    $env:PATH = "$llvm;$env:PATH"
+    rustup target add aarch64-pc-windows-msvc
+    pnpm tauri build --target aarch64-pc-windows-msvc --bundles msi
+    $target = 'src-tauri/target/aarch64-pc-windows-msvc/release'
+} else {
+    pnpm tauri build --bundles msi
+}
+
+$msiFiles = @(Get-ChildItem "$target/bundle/msi/*.msi" -File)
+if ($msiFiles.Count -ne 1) { throw "Expected one MSI, got $($msiFiles.Count)" }
+$exe = (Get-Item "$target/cc-switch.exe").FullName
+$exeHash = (Get-FileHash $exe).Hash
+$assets = New-Item -ItemType Directory -Path 'release-assets' -Force
+$prefix = Join-Path $assets.FullName "CR-Switch-v$version-Windows$suffix"
+$msi = "$prefix.msi"
+$zip = "$prefix-Portable.zip"
+Copy-Item $msiFiles[0].FullName $msi
+$stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'portable-stage')
+Copy-Item $exe $stage.FullName
+$marker = @('portable=true')
+if ($suffix) { $marker += 'arch=arm64' }
+$marker | Set-Content "$stage/portable.ini" -Encoding utf8
+Compress-Archive -Path "$stage/*" -DestinationPath $zip
+
+python scripts/packages/verify.py seed
+$oldZip = python scripts/packages/verify.py download "Windows$suffix-Portable.zip"
+$portable = Join-Path $env:RUNNER_TEMP 'portable-install'
+Expand-Archive $oldZip -DestinationPath $portable
+if (-not (Test-Path "$portable/cc-switch.exe")) { throw 'Missing previous portable executable' }
+Expand-Archive $zip -DestinationPath $portable -Force
+if ((Get-FileHash "$portable/cc-switch.exe").Hash -ne $exeHash) { throw 'Portable executable mismatch' }
+if (Compare-Object $marker @(Get-Content "$portable/portable.ini")) { throw 'Invalid portable marker' }
+python scripts/packages/verify.py verify
+
+$oldMsi = python scripts/packages/verify.py download "Windows$suffix.msi"
+$old = Read-MsiProperties $oldMsi
+$new = Read-MsiProperties $msi
+if (-not $old.UpgradeCode -or $new.UpgradeCode -ne $old.UpgradeCode -or $old.Manufacturer -ne $new.Manufacturer) {
+    throw 'Installation identity changed'
+}
+if ($old.ProductName -ne 'CC Switch' -or $new.ProductName -ne 'CR-Switch' -or $new.REBOOT -ne 'ReallySuppress') {
+    throw 'Unexpected MSI branding or reboot behavior'
+}
+if ([version]$new.ProductVersion -le [version]$old.ProductVersion -or [version]$new.ProductVersion -ne [version]$version) {
+    throw 'The candidate must have a higher installer version'
+}
+if (@(Get-InstalledEntries).Count -ne 0) { throw 'Existing installation on this runner' }
+# Tauri marks the executable inside each package with its bundle type, then restores
+# the unmarked build-output executable used by the portable ZIP. Extract the MSI's
+# own payload as the independent reference for shortcuts, installation and deep links.
+$imageDir = Join-Path $env:RUNNER_TEMP 'msi-reference'
+Invoke-Msi 'extract-msi' '/a' $msi ('TARGETDIR="{0}"' -f $imageDir)
+$payloads = @(Get-ChildItem -Path $imageDir -Recurse -File -Filter 'cc-switch.exe')
+if ($payloads.Count -ne 1) { throw "Unexpected MSI executable count: $($payloads.Count)" }
+$msiExeHash = (Get-FileHash $payloads[0].FullName).Hash
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+$programs = [Environment]::GetFolderPath('Programs')
+$installKey = "HKCU:\Software\$($old.Manufacturer)\CC Switch"
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$deepLinkKey = 'HKCU:\Software\Classes\ccswitch\shell\open\command'
+$shell = New-Object -ComObject WScript.Shell
+$defaultDir = Join-Path $env:LOCALAPPDATA 'Programs\CC Switch'
+if (Test-Path -LiteralPath $defaultDir) { throw "Existing files at $defaultDir" }
+
+Invoke-Msi 'fresh-install' '/i' $msi
+Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
+Invoke-Msi 'remove-fresh' '/x' $msi
+
+foreach ($scenario in 'default', 'custom') {
+    $expectedDir = $defaultDir
+    $properties = @('CREATEDESKTOPSHORTCUT=1')
+    if ($scenario -eq 'custom') {
+        $expectedDir = Join-Path $env:RUNNER_TEMP 'Custom CC Switch'
+        $properties += 'INSTALLDIR="{0}"' -f $expectedDir
+    }
+    Invoke-Msi "$scenario-old" '/i' $oldMsi $properties
+    $binary = Join-Path $expectedDir 'cc-switch.exe'
+    $oldHash = (Get-FileHash $binary).Hash
+    Assert-Shortcut "$desktop/CC Switch.lnk" $oldHash
+    Assert-Shortcut "$programs/CC Switch/CC Switch.lnk" $oldHash
+    if ((Get-ItemPropertyValue $installKey 'InstallDir').TrimEnd('\') -ne $expectedDir) {
+        throw "Unexpected previous $scenario path"
+    }
+    # Seed the auto-launch entry an existing user can enable through the app.
+    # auto-launch 0.5 writes the path followed by a space and joined arguments.
+    $startup = $binary + ' '
+    if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
+    New-ItemProperty $runKey -Name 'CC Switch' -Value $startup -PropertyType String -Force | Out-Null
+
+    Invoke-Msi "$scenario-upgrade" '/i' $msi
+    $entries = @(Get-InstalledEntries)
+    if ($entries.Count -ne 1 -or $entries[0].DisplayName -ne 'CR-Switch') {
+        throw 'Expected one CR-Switch entry in installed applications'
+    }
+    if ((Get-ItemPropertyValue $installKey 'InstallDir').TrimEnd('\') -ne $expectedDir -or
+            (Get-FileHash $binary).Hash -ne $msiExeHash) { throw "Failed $scenario path replacement" }
+    Assert-Shortcut "$desktop/CR-Switch.lnk" $msiExeHash
+    Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
+    if ((Test-Path "$desktop/CC Switch.lnk") -or (Test-Path "$programs/CC Switch/CC Switch.lnk")) {
+        throw 'A previous shortcut remains after upgrading'
+    }
+    $command = (Get-Item $deepLinkKey).GetValue('')
+    if ($command -notmatch '^"([^"]+)"\s+"%1"$' -or (Get-FileHash -LiteralPath $Matches[1]).Hash -ne $msiExeHash) {
+        throw 'Unexpected ccswitch:// handler'
+    }
+    if ((Get-ItemPropertyValue $runKey 'CC Switch') -ne $startup) { throw 'Auto-launch entry changed' }
+    python scripts/packages/verify.py verify
+    Remove-ItemProperty $runKey -Name 'CC Switch'
+    Invoke-Msi "$scenario-remove" '/x' $msi
+}
+$msiSignature = (Get-AuthenticodeSignature $msi).Status
+$exeSignature = (Get-AuthenticodeSignature $exe).Status
+"Windows $env:PACKAGE_ARCH · $version · MSI Authenticode $msiSignature, executable Authenticode $exeSignature. Fresh install, default and custom path upgrades, shortcuts, startup entry, URI, portable replacement and data digests passed." >> $env:GITHUB_STEP_SUMMARY

@@ -172,11 +172,11 @@ impl StreamCheckService {
     /// 响应都证明端口可达，因此无需像旧的真实请求检查那样解析具体 API 路径
     /// （`/v1/messages` vs `/chat/completions` vs `:streamGenerateContent`）。
     ///
-    /// 官方供应商（`category == "official"`）base_url 故意留空（走客户端默认/OAuth 端点），
+    /// 官方供应商的 base_url 故意留空（走客户端默认/OAuth 端点），
     /// 没有 cc-switch 能可靠探测的目标——这类供应商的连通检测按钮在前端已隐藏
     /// （见 `ProviderCard.tsx`），故此处对其提取失败直接报错即可，不做官方端点回退。
     fn resolve_base_url(app_type: &AppType, provider: &Provider) -> Result<String, AppError> {
-        if provider.has_official_category() {
+        if crate::services::provider::has_effective_official_category(app_type, provider) {
             return Err(AppError::Message(
                 "Official providers do not expose a reachability-check target".to_string(),
             ));
@@ -206,18 +206,11 @@ impl StreamCheckService {
                 .map_err(|e| AppError::Message(format!("Failed to extract base_url: {e}"))),
             // agy 的 settings 与 Gemini 同形（env.GOOGLE_GEMINI_BASE_URL），借用 Gemini
             // adapter 提取；未配置端点时 agy 自身走 Google 默认端点，这里保持一致。
-            AppType::Agy => {
-                if crate::services::provider::agy_direct::is_official(provider) {
-                    return Err(AppError::Message(
-                        "Official providers do not expose a reachability-check target".to_string(),
-                    ));
-                }
-                Ok(GeminiAdapter::new()
-                    .extract_base_url(provider)
-                    .ok()
-                    .filter(|url| !url.trim().is_empty())
-                    .unwrap_or_else(|| DEFAULT_GEMINI_BASE_URL.to_string()))
-            }
+            AppType::Agy => Ok(GeminiAdapter::new()
+                .extract_base_url(provider)
+                .ok()
+                .filter(|url| !url.trim().is_empty())
+                .unwrap_or_else(|| DEFAULT_GEMINI_BASE_URL.to_string())),
             AppType::Copilot => {
                 if crate::services::provider::copilot_direct::is_official(provider) {
                     return Err(AppError::Message(
@@ -716,6 +709,26 @@ mod tests {
         let mut official = make_provider(serde_json::json!({ "env": {} }));
         official.category = Some("official".to_string());
         assert!(StreamCheckService::resolve_base_url(&AppType::Agy, &official).is_err());
+    }
+
+    #[test]
+    fn auth_kind_controls_google_family_reachability_targets() {
+        use crate::test_support::google_family_card;
+        use serde_json::json;
+
+        let key = google_family_card("renamed-key", "official", json!({"authKind": "packycode"}));
+        let login = google_family_card(
+            "renamed-login",
+            "third_party",
+            json!({"authKind": "google_official"}),
+        );
+        for app in [AppType::Gemini, AppType::Agy] {
+            assert_eq!(
+                StreamCheckService::resolve_base_url(&app, &key).unwrap(),
+                "https://relay.example/v1"
+            );
+            assert!(StreamCheckService::resolve_base_url(&app, &login).is_err());
+        }
     }
 
     #[test]

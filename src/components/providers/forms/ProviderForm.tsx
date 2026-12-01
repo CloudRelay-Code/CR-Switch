@@ -35,6 +35,7 @@ import {
 } from "./hooks/useAgyLiveConfig";
 import type {
   ProviderCategory,
+  ProviderAuthKind,
   ProviderMeta,
   ClaudeApiFormat,
   ClaudeStackModel,
@@ -88,7 +89,11 @@ import {
   getApiKeyFromConfig,
   hasApiKeyField,
 } from "@/utils/providerConfigUtils";
-import { mergeProviderMeta } from "@/utils/providerMetaUtils";
+import {
+  mergeProviderMeta,
+  providerMetaForSave,
+  resolveGeminiAuthKind,
+} from "@/utils/providerMetaUtils";
 import {
   BillingMultiplierField,
   isValidBillingMultiplier,
@@ -453,9 +458,8 @@ function ProviderFormFull({
   );
   const [activePreset, setActivePreset] = useState<{
     id: string;
+    authKind?: ProviderAuthKind;
     category?: ProviderCategory;
-    isPartner?: boolean;
-    partnerPromotionKey?: string;
     suggestedDefaults?: OpenClawSuggestedDefaults;
   } | null>(null);
   const [isEndpointModalOpen, setIsEndpointModalOpen] = useState(false);
@@ -477,7 +481,7 @@ function ProviderFormFull({
     return initialData?.meta?.isFullUrl ?? false;
   });
 
-  const { category } = useProviderCategory({
+  const { category: storedCategory } = useProviderCategory({
     appId,
     selectedPresetId,
     isEditMode,
@@ -485,6 +489,18 @@ function ProviderFormFull({
       initialData?.category ??
       (hasExistingCodexOfficialIdentity ? "official" : undefined),
   });
+  const geminiAuthKind =
+    appId === "gemini" || appId === "agy"
+      ? activePreset
+        ? activePreset.authKind
+        : resolveGeminiAuthKind(appId, initialData)
+      : undefined;
+  const category =
+    geminiAuthKind === "google_official"
+      ? "official"
+      : geminiAuthKind === "packycode" && storedCategory === "official"
+        ? "third_party"
+        : storedCategory;
   const isOmoCategory = appId === "opencode" && category === "omo";
   const isOmoSlimCategory = appId === "opencode" && category === "omo-slim";
   const isAnyOmoCategory = isOmoCategory || isOmoSlimCategory;
@@ -2117,9 +2133,6 @@ function ProviderFormFull({
       if (activePreset.category) {
         payload.presetCategory = activePreset.category;
       }
-      if (activePreset.isPartner) {
-        payload.isPartner = activePreset.isPartner;
-      }
       // OpenClaw: align preset model refs with the actual submitted provider key.
       if (activePreset.suggestedDefaults) {
         payload.suggestedDefaults =
@@ -2167,23 +2180,9 @@ function ProviderFormFull({
       const needsClearEndpoints =
         hadEndpoints && draftCustomEndpoints.length === 0;
 
-      let mergedMeta = needsClearEndpoints
+      const mergedMeta = needsClearEndpoints
         ? mergeProviderMeta(initialData?.meta, {})
         : mergeProviderMeta(initialData?.meta, customEndpointsToSave);
-
-      if (activePreset?.isPartner) {
-        mergedMeta = {
-          ...(mergedMeta ?? {}),
-          isPartner: true,
-        };
-      }
-
-      if (activePreset?.partnerPromotionKey) {
-        mergedMeta = {
-          ...(mergedMeta ?? {}),
-          partnerPromotionKey: activePreset.partnerPromotionKey,
-        };
-      }
 
       if (mergedMeta !== undefined) {
         payload.meta = mergedMeta;
@@ -2222,6 +2221,7 @@ function ProviderFormFull({
 
     const nextMeta: ProviderMeta = {
       ...(baseMeta ?? {}),
+      ...(geminiAuthKind ? { authKind: geminiAuthKind } : {}),
       opencodeConfigFormat: isNativeOpencode ? "v2" : undefined,
       // Claude Code、Codex、Gemini CLI 的通用配置片段已冻结：沿用行里原有的标记，新增时
       // 由后端写 true（兼容旧版）。
@@ -2383,7 +2383,7 @@ function ProviderFormFull({
         nextMeta.billingMultiplier = billingMultiplier.trim();
       else delete nextMeta.billingMultiplier;
     }
-    payload.meta = nextMeta;
+    payload.meta = providerMetaForSave(appId, nextMeta);
 
     await onSubmit(payload);
   };
@@ -2394,8 +2394,6 @@ function ProviderFormFull({
   const {
     shouldShowApiKeyLink: shouldShowClaudeApiKeyLink,
     websiteUrl: claudeWebsiteUrl,
-    isPartner: isClaudePartner,
-    partnerPromotionKey: claudePartnerPromotionKey,
   } = useApiKeyLink({
     appId: "claude",
     category,
@@ -2408,8 +2406,6 @@ function ProviderFormFull({
   const {
     shouldShowApiKeyLink: shouldShowCodexApiKeyLink,
     websiteUrl: codexWebsiteUrl,
-    isPartner: isCodexPartner,
-    partnerPromotionKey: codexPartnerPromotionKey,
   } = useApiKeyLink({
     appId: "codex",
     category,
@@ -2422,8 +2418,6 @@ function ProviderFormFull({
   const {
     shouldShowApiKeyLink: shouldShowGeminiApiKeyLink,
     websiteUrl: geminiWebsiteUrl,
-    isPartner: isGeminiPartner,
-    partnerPromotionKey: geminiPartnerPromotionKey,
   } = useApiKeyLink({
     appId: "gemini",
     category,
@@ -2436,8 +2430,6 @@ function ProviderFormFull({
   const {
     shouldShowApiKeyLink: shouldShowOpencodeApiKeyLink,
     websiteUrl: opencodeWebsiteUrl,
-    isPartner: isOpencodePartner,
-    partnerPromotionKey: opencodePartnerPromotionKey,
   } = useApiKeyLink({
     appId: "opencode",
     category,
@@ -2451,8 +2443,6 @@ function ProviderFormFull({
   const {
     shouldShowApiKeyLink: shouldShowOpenclawApiKeyLink,
     websiteUrl: openclawWebsiteUrl,
-    isPartner: isOpenclawPartner,
-    partnerPromotionKey: openclawPartnerPromotionKey,
   } = useApiKeyLink({
     appId: "openclaw",
     category,
@@ -2466,8 +2456,6 @@ function ProviderFormFull({
   const {
     shouldShowApiKeyLink: shouldShowHermesApiKeyLink,
     websiteUrl: hermesWebsiteUrl,
-    isPartner: isHermesPartner,
-    partnerPromotionKey: hermesPartnerPromotionKey,
   } = useApiKeyLink({
     appId: "hermes",
     category,
@@ -2481,8 +2469,6 @@ function ProviderFormFull({
   const {
     shouldShowApiKeyLink: shouldShowZcodeApiKeyLink,
     websiteUrl: zcodeWebsiteUrl,
-    isPartner: isZcodePartner,
-    partnerPromotionKey: zcodePartnerPromotionKey,
   } = useApiKeyLink({
     appId: "zcode",
     category,
@@ -2551,9 +2537,8 @@ function ProviderFormFull({
 
     setActivePreset({
       id: value,
+      authKind: "authKind" in entry.preset ? entry.preset.authKind : undefined,
       category: entry.preset.category,
-      isPartner: entry.preset.isPartner,
-      partnerPromotionKey: entry.preset.partnerPromotionKey,
     });
 
     if (appId === "codex") {
@@ -2646,8 +2631,6 @@ function ProviderFormFull({
       setActivePreset({
         id: value,
         category: preset.category,
-        isPartner: preset.isPartner,
-        partnerPromotionKey: preset.partnerPromotionKey,
         suggestedDefaults: preset.suggestedDefaults,
       });
 
@@ -3045,8 +3028,6 @@ function ProviderFormFull({
               category={category}
               shouldShowApiKeyLink={shouldShowClaudeApiKeyLink}
               websiteUrl={claudeWebsiteUrl}
-              isPartner={isClaudePartner}
-              partnerPromotionKey={claudePartnerPromotionKey}
               isCopilotPreset={isCopilotProvider}
               isCodexOauthPreset={isClaudeCodexOauthProvider}
               isXaiOauthPreset={isXaiOauthProvider}
@@ -3152,8 +3133,6 @@ function ProviderFormFull({
               category={category}
               shouldShowApiKeyLink={shouldShowCodexApiKeyLink}
               websiteUrl={codexWebsiteUrl}
-              isPartner={isCodexPartner}
-              partnerPromotionKey={codexPartnerPromotionKey}
               isCodexOauthPreset={isCodexOfficialProvider}
               selectedCodexAccountId={selectedCodexAccountId}
               onCodexAccountSelect={setSelectedCodexAccountId}
@@ -3233,6 +3212,7 @@ function ProviderFormFull({
 
           {usesGeminiStyleForm(appId) && (
             <GeminiFormFields
+              authKind={geminiAuthKind}
               appId={appId as "gemini" | "agy"}
               providerId={providerId}
               shouldShowApiKey={shouldShowApiKey(
@@ -3244,8 +3224,6 @@ function ProviderFormFull({
               category={category}
               shouldShowApiKeyLink={shouldShowGeminiApiKeyLink}
               websiteUrl={geminiWebsiteUrl}
-              isPartner={isGeminiPartner}
-              partnerPromotionKey={geminiPartnerPromotionKey}
               shouldShowSpeedTest={shouldShowSpeedTest}
               baseUrl={geminiBaseUrl}
               onBaseUrlChange={handleGeminiBaseUrlChange}
@@ -3300,8 +3278,6 @@ function ProviderFormFull({
               category={category}
               shouldShowApiKeyLink={shouldShowOpencodeApiKeyLink}
               websiteUrl={opencodeWebsiteUrl}
-              isPartner={isOpencodePartner}
-              partnerPromotionKey={opencodePartnerPromotionKey}
               baseUrl={opencodeForm.opencodeBaseUrl}
               onBaseUrlChange={opencodeForm.handleOpencodeBaseUrlChange}
               headers={opencodeForm.opencodeHeaders}
@@ -3345,8 +3321,6 @@ function ProviderFormFull({
               category={category}
               shouldShowApiKeyLink={shouldShowOpenclawApiKeyLink}
               websiteUrl={openclawWebsiteUrl}
-              isPartner={isOpenclawPartner}
-              partnerPromotionKey={openclawPartnerPromotionKey}
               api={openclawForm.openclawApi}
               onApiChange={openclawForm.handleOpenclawApiChange}
               models={openclawForm.openclawModels}
@@ -3366,8 +3340,6 @@ function ProviderFormFull({
               category={category}
               shouldShowApiKeyLink={shouldShowHermesApiKeyLink}
               websiteUrl={hermesWebsiteUrl}
-              isPartner={isHermesPartner}
-              partnerPromotionKey={hermesPartnerPromotionKey}
               apiMode={hermesForm.hermesApiMode}
               onApiModeChange={hermesForm.handleHermesApiModeChange}
               models={hermesForm.hermesModels}
@@ -3391,8 +3363,6 @@ function ProviderFormFull({
               category={category}
               shouldShowApiKeyLink={shouldShowZcodeApiKeyLink}
               websiteUrl={zcodeWebsiteUrl}
-              isPartner={isZcodePartner}
-              partnerPromotionKey={zcodePartnerPromotionKey}
               baseUrl={zcodeForm.zcodeBaseUrl}
               onBaseUrlChange={zcodeForm.handleZcodeBaseUrlChange}
               providerId={providerId}
@@ -3638,7 +3608,6 @@ function ProviderFormFull({
 export type ProviderFormValues = ProviderFormData & {
   presetId?: string;
   presetCategory?: ProviderCategory;
-  isPartner?: boolean;
   meta?: ProviderMeta;
   providerKey?: string; // OpenCode/OpenClaw: user-defined provider key
   suggestedDefaults?: OpenClawSuggestedDefaults; // OpenClaw: suggested default model configuration

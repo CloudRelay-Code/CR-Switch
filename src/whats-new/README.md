@@ -1,8 +1,8 @@
 # 更新摘要（应用内弹窗）
 
-用户升级后第一次打开 CC Switch，会弹一个窗口，列出从上次看过的版本到当前版本之间每一版的几条摘要。数据就是这个目录下的文件，构建时打进安装包（`src/lib/whatsNew.ts`），弹窗不联网。
+用户升级后第一次打开 CR-Switch，会弹一个窗口，列出从上次看过的版本到当前版本之间每一版的几条摘要。数据就是这个目录下的文件，构建时打进安装包（`src/lib/whatsNew.ts`），弹窗不联网。
 
-详细内容仍在 `docs/release-notes/`。弹窗里每个版本的「详情」链到官网 `https://ccswitch.io/<zh|en|ja>/changelog/<version>`，所以发版后要照常同步官网更新日志。
+详细内容在 Fork 的 `docs/release-notes/`。每个发行版本配套英文、简中和日文说明，繁中界面的详情链接使用简中说明。弹窗中的“全部更新”打开 Fork 的 `CHANGELOG.md`。
 
 ## 每个版本一个文件
 
@@ -32,4 +32,4 @@
 
 ## 什么时候写
 
-和三语发布说明一起，放进打 tag 之前的 `docs(release)` 提交。`release.yml` 会先检查 `src/whats-new/<版本>.json` 是否存在，缺了直接失败，不会白跑构建。
+发布候选提交需同时包含该安装版本的摘要和三语说明。Fork 的 `CR-Switch policy` 会检查已提交摘要的格式和详情链接。打包与发布步骤见[上游同步维护指南](../../docs/maintenance/upstream-sync.md#平台发布)。

@@ -116,6 +116,7 @@ vi.mock("@/components/providers/forms/ProviderForm", () => ({
         <output data-testid="settings-config">
           {JSON.stringify(initialData.settingsConfig ?? {})}
         </output>
+        <output data-testid="website-url">{initialData.websiteUrl}</output>
         <output data-testid="is-proxy-takeover">
           {isProxyTakeover ? "true" : "false"}
         </output>
@@ -155,6 +156,42 @@ describe("EditProviderDialog", () => {
     );
     apiMocks.getLiveProviderSettings.mockReset();
     apiMocks.getOpenClawLiveProvider.mockReset();
+  });
+
+  it.each([
+    ["https://apinebula.ai/VjM74M", "https://apinebula.ai"],
+    [
+      "https://private.example/console?region=eu#keys",
+      "https://private.example/console?region=eu#keys",
+    ],
+  ])("displays and saves the provider website for %s", async (saved, shown) => {
+    const provider = {
+      id: "site",
+      name: "Site",
+      settingsConfig: {},
+      websiteUrl: saved,
+    };
+    const onSubmit = vi.fn();
+    render(
+      <EditProviderDialog
+        open
+        appId="claude"
+        provider={provider}
+        onOpenChange={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+    expect((await screen.findByTestId("website-url")).textContent).toBe(shown);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(provider.websiteUrl).toBe(saved);
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: expect.objectContaining({ websiteUrl: shown }),
+        }),
+      ),
+    );
   });
 
   it.each(["claude", "codex", "gemini", "grokbuild"] as const)(
@@ -676,7 +713,7 @@ describe("EditProviderDialog", () => {
         models: [{ id: "model" }],
       },
       meta: {
-        isPartner: true,
+        billingMultiplier: "1.25",
         endpointAutoSelect: true,
         custom_endpoints: {
           "https://failover.example.com/v1": {
@@ -702,7 +739,7 @@ describe("EditProviderDialog", () => {
 
     await waitFor(() => expect(handleSubmit).toHaveBeenCalledTimes(1));
     expect(handleSubmit.mock.calls[0][0].provider.meta).toMatchObject({
-      isPartner: true,
+      billingMultiplier: "1.25",
     });
     expect(handleSubmit.mock.calls[0][0]).not.toHaveProperty(
       "expectedSettingsConfig",

@@ -232,7 +232,7 @@ describe("SiliconFlow OpenCode provider presets", () => {
         expect(preset.settingsConfig.models[model.model].reasoning).toBe(true);
       }
       expect(preset.category).toBe("aggregator");
-      expect(preset.partnerPromotionKey).toBe(openclaw.partnerPromotionKey);
+      expect(preset.apiKeyUrl).toBe(openclaw.apiKeyUrl);
       expect(preset.icon).toBe(openclaw.icon);
     },
   );

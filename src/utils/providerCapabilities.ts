@@ -2,6 +2,7 @@ import type { AppId } from "@/lib/api";
 import type { Provider } from "@/types";
 import { isOAuthProviderType } from "@/config/constants";
 import { isCopilotOfficialCard } from "@/config/copilotConfig";
+import { resolveGeminiAuthKind } from "@/utils/providerMetaUtils";
 import { resolveManagedAccountId } from "@/lib/authBinding";
 import {
   extractCodexBaseUrl,
@@ -91,8 +92,12 @@ export function resolveCodexOfficialIdentity(
  */
 export function isOfficialAccount(
   appId: AppId,
-  provider: Pick<Provider, "id" | "category" | "meta" | "settingsConfig">,
+  provider: Pick<Provider, "id" | "category" | "meta" | "settingsConfig"> &
+    Partial<Pick<Provider, "name" | "websiteUrl">>,
 ): boolean {
+  if (appId === "gemini" || appId === "agy") {
+    return resolveGeminiAuthKind(appId, provider) === "google_official";
+  }
   if (appId === "kimi") {
     const config = provider.settingsConfig.provider as
       | { type?: string; oauth?: { key?: unknown } }
@@ -111,10 +116,10 @@ export function isOfficialAccount(
  * 能进故障转移队列（对应后端 `provider_router::provider_supports_failover`）：
  * Codex 官方账号卡靠客户端自己的登录走路由，不能和别家轮换。
  */
-export function supportsFailover(
-  appId: AppId,
-  provider: Pick<Provider, "id" | "category" | "meta" | "settingsConfig">,
-): boolean {
+export function supportsFailover(appId: AppId, provider: Provider): boolean {
+  if (appId === "gemini" || appId === "agy") {
+    return !isOfficialAccount(appId, provider);
+  }
   return !supportsOfficialProxyTakeover(appId, provider);
 }
 
@@ -129,7 +134,8 @@ export function supportsFailover(
  */
 export function supportsConnectivityCheck(
   appId: AppId,
-  provider: Pick<Provider, "category">,
+  provider: Pick<Provider, "category"> &
+    Partial<Pick<Provider, "name" | "websiteUrl" | "meta" | "settingsConfig">>,
 ): boolean {
   if (
     appId === "mcode" ||
@@ -139,10 +145,12 @@ export function supportsConnectivityCheck(
     appId === "codebuddy"
   )
     return false;
+  const official =
+    appId === "gemini" || appId === "agy"
+      ? resolveGeminiAuthKind(appId, provider) === "google_official"
+      : provider.category === "official";
   return (
-    provider.category !== "official" &&
-    provider.category !== "omo" &&
-    provider.category !== "omo-slim"
+    !official && provider.category !== "omo" && provider.category !== "omo-slim"
   );
 }
 

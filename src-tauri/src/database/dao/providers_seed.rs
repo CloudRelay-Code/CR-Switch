@@ -62,7 +62,7 @@ pub(crate) const OFFICIAL_SEEDS: &[OfficialProviderSeed] = &[
         settings_config_json: r#"{"auth":{},"config":""}"#,
     },
     OfficialProviderSeed {
-        id: "gemini-official",
+        id: crate::provider::GEMINI_OFFICIAL_PROVIDER_ID,
         app_type: AppType::Gemini,
         name: "Google Official",
         website_url: "https://ai.google.dev/",

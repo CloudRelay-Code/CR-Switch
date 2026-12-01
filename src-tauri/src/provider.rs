@@ -73,7 +73,17 @@ pub fn is_official_category(category: Option<&str>) -> bool {
     category == Some("official")
 }
 
+pub(crate) const GEMINI_OFFICIAL_PROVIDER_ID: &str = "gemini-official";
+
 impl Provider {
+    pub(crate) fn is_gemini_official_seed(&self) -> bool {
+        self.id == GEMINI_OFFICIAL_PROVIDER_ID && self.has_official_category()
+    }
+
+    pub(crate) fn auth_kind(&self) -> Option<&str> {
+        self.meta.as_ref()?.auth_kind.as_deref()
+    }
+
     pub fn has_official_category(&self) -> bool {
         is_official_category(self.category.as_deref())
     }
@@ -561,6 +571,43 @@ impl LocalProxyRequestOverrides {
     }
 }
 
+// These keys used to share their meaning. Read both in any order, and always
+// serialize the resolved value under authKind. Unknown new modes round-trip.
+mod auth_kind_fields {
+    use serde::{ser::SerializeMap, Deserialize, Deserializer, Serializer};
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Stored {
+        #[serde(default)]
+        auth_kind: serde_json::Value,
+        #[serde(default)]
+        partner_promotion_key: serde_json::Value,
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+        let stored = Stored::deserialize(d)?;
+        let current = stored.auth_kind.as_str();
+        let resolved = match current {
+            Some("google_official" | "packycode") => current,
+            _ => match stored.partner_promotion_key.as_str() {
+                Some(k) if k.eq_ignore_ascii_case("google-official") => Some("google_official"),
+                Some(k) if k.eq_ignore_ascii_case("packycode") => Some("packycode"),
+                _ => current,
+            },
+        };
+        Ok(resolved.map(str::to_owned))
+    }
+
+    pub fn serialize<S: Serializer>(kind: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
+        let mut map = s.serialize_map(None)?;
+        if let Some(kind) = kind {
+            map.serialize_entry("authKind", kind)?;
+        }
+        map.end()
+    }
+}
+
 /// 供应商元数据
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProviderMeta {
@@ -589,15 +636,9 @@ pub struct ProviderMeta {
     /// 请求地址管理：测速后自动选择最佳端点
     #[serde(rename = "endpointAutoSelect", skip_serializing_if = "Option::is_none")]
     pub endpoint_auto_select: Option<bool>,
-    /// 合作伙伴标记（前端使用 isPartner，保持字段名一致）
-    #[serde(rename = "isPartner", skip_serializing_if = "Option::is_none")]
-    pub is_partner: Option<bool>,
-    /// 合作伙伴促销 key，用于识别 PackyCode 等特殊供应商
-    #[serde(
-        rename = "partnerPromotionKey",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub partner_promotion_key: Option<String>,
+    /// Only authentication metadata is emitted, even for a provider imported from CC-Switch.
+    #[serde(flatten, with = "auth_kind_fields")]
+    pub auth_kind: Option<String>,
     /// Explicit opt-in multiplier for future proxy cost estimates. Legacy costMultiplier remains inert.
     #[serde(rename = "billingMultiplier", skip_serializing_if = "Option::is_none")]
     pub billing_multiplier: Option<String>,
@@ -1302,6 +1343,43 @@ mod tests {
     };
     use serde_json::json;
     use std::collections::HashMap;
+
+    #[test]
+    fn provider_auth_kind_replaces_legacy_metadata_without_dropping_other_fields() {
+        for (input, expected) in [
+            (
+                serde_json::json!({"partnerPromotionKey":"GoOgLe-OfFiCiAl"}),
+                Some("google_official"),
+            ),
+            (
+                serde_json::json!({"partnerPromotionKey":"packycode"}),
+                Some("packycode"),
+            ),
+            (
+                serde_json::json!({"authKind":"packycode", "partnerPromotionKey":"google-official"}),
+                Some("packycode"),
+            ),
+            (
+                serde_json::json!({"authKind":"future_mode", "partnerPromotionKey":"google-official"}),
+                Some("google_official"),
+            ),
+            (
+                serde_json::json!({"authKind":"future_mode"}),
+                Some("future_mode"),
+            ),
+            (serde_json::json!({"partnerPromotionKey":"unrelated"}), None),
+        ] {
+            let mut input = input;
+            input["billingMultiplier"] = serde_json::json!("1.25");
+            input["isPartner"] = serde_json::json!(true);
+            let meta: ProviderMeta = serde_json::from_value(input).unwrap();
+            let encoded = serde_json::to_value(&meta).unwrap();
+            assert_eq!(encoded.get("authKind").and_then(|k| k.as_str()), expected);
+            assert_eq!(encoded["billingMultiplier"], "1.25");
+            assert!(encoded.get("partnerPromotionKey").is_none());
+            assert!(encoded.get("isPartner").is_none());
+        }
+    }
 
     #[test]
     fn proxy_injected_oauth_excludes_codex_oauth() {

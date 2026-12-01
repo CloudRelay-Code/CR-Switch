@@ -29,7 +29,10 @@ import { usageKeys } from "@/lib/query/usage";
 import { routeSwitchNotification } from "@/utils/routeSwitchNotification";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { openclawKeys } from "@/hooks/useOpenClaw";
-import { supportsOfficialProxyTakeover } from "@/utils/providerCapabilities";
+import {
+  isOfficialAccount,
+  supportsOfficialProxyTakeover,
+} from "@/utils/providerCapabilities";
 import { getRoutingReason } from "@/utils/routingReason";
 import { logFrontendInfo } from "@/lib/frontendLogger";
 import { codexHistorySplitToastExtras } from "@/utils/codexHistorySplitHint";
@@ -206,7 +209,7 @@ export function useProviderActions(
       );
       if (
         isProxyTakeover &&
-        provider.category === "official" &&
+        isOfficialAccount(activeApp, provider) &&
         !officialSupportsTakeover
       ) {
         logFrontendInfo(

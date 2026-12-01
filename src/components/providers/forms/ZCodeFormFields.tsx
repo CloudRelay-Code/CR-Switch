@@ -78,8 +78,6 @@ interface ZCodeFormFieldsProps {
   category?: ProviderCategory;
   shouldShowApiKeyLink: boolean;
   websiteUrl: string;
-  isPartner?: boolean;
-  partnerPromotionKey?: string;
 
   // Base URL
   baseUrl: string;
@@ -109,8 +107,6 @@ export function ZCodeFormFields({
   category,
   shouldShowApiKeyLink,
   websiteUrl,
-  isPartner,
-  partnerPromotionKey,
   baseUrl,
   onBaseUrlChange,
   providerId,
@@ -377,8 +373,6 @@ export function ZCodeFormFields({
         category={category}
         shouldShowLink={shouldShowApiKeyLink}
         websiteUrl={websiteUrl}
-        isPartner={isPartner}
-        partnerPromotionKey={partnerPromotionKey}
       />
 
       {/* Base URL */}

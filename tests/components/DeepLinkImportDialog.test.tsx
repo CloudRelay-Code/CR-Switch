@@ -553,6 +553,26 @@ describe("DeepLinkImportDialog", () => {
     });
 
     it.each([
+      ["https://apinebula.ai/VjM74M", "https://apinebula.ai"],
+      [
+        "https://private.example/console?region=eu#keys",
+        "https://private.example/console?region=eu#keys",
+      ],
+    ])("imports the website shown for %s", async (homepage, shown) => {
+      const sent = captureImport();
+      render(<DeepLinkImportDialog />, { wrapper: Wrapper });
+      const request = providerLink({ app: "claude", homepage });
+      act(() => deliverDeepLink(request));
+      expect(await screen.findByText(shown)).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: "deeplink.import" }),
+      );
+      await waitFor(() =>
+        expect(sent).toEqual([{ ...request, homepage: shown, enabled: false }]),
+      );
+    });
+
+    it.each([
       {
         resource: "provider",
         app: "opencode",

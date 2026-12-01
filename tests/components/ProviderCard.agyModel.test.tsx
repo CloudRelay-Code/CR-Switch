@@ -135,6 +135,24 @@ describe("ProviderCard Antigravity official quota", () => {
     },
   };
 
+  it("shows official quota for a bound card with explicit auth metadata", () => {
+    renderCard({
+      ...official,
+      category: "custom",
+      name: "My renamed login",
+      meta: { ...official.meta, authKind: "google_official" },
+    });
+    expect(screen.getByTestId("subscription-quota")).toBeInTheDocument();
+  });
+
+  it("keeps a key-authenticated card out of official quota handling", () => {
+    renderCard({
+      ...official,
+      meta: { ...official.meta, authKind: "packycode" },
+    });
+    expect(screen.queryByTestId("subscription-quota")).not.toBeInTheDocument();
+  });
+
   it("shows the signed-in quota once official usage is turned on", () => {
     renderCard(official);
     expect(screen.getByTestId("subscription-quota")).toHaveTextContent("agy");

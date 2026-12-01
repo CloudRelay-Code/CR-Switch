@@ -38,7 +38,15 @@ describe("provider billing multiplier", () => {
                   ANTHROPIC_BASE_URL: "https://example.com",
                 },
               },
-              meta: { billingMultiplier: "0.5", isPartner: true },
+              meta: {
+                billingMultiplier: "0.5",
+                isPartner: true,
+                usage_script: {
+                  enabled: false,
+                  code: "",
+                  language: "javascript",
+                },
+              },
             }}
             submitLabel="save-provider"
             onSubmit={submit}
@@ -53,7 +61,8 @@ describe("provider billing multiplier", () => {
       expect(submit.mock.calls[0][0].meta.billingMultiplier).toBe(
         value || undefined,
       );
-      expect(submit.mock.calls[0][0].meta.isPartner).toBe(true);
+      expect(submit.mock.calls[0][0].meta).not.toHaveProperty("isPartner");
+      expect(submit.mock.calls[0][0].meta.usage_script?.enabled).toBe(false);
     },
   );
 

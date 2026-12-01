@@ -7,6 +7,7 @@ use crate::database::Database;
 use crate::error::AppError;
 use crate::provider::Provider;
 use crate::proxy::circuit_breaker::{CircuitBreaker, CircuitBreakerConfig, HalfOpenPermitGuard};
+use crate::services::provider::{is_official_account, official_provider_supports_proxy_takeover};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -21,8 +22,12 @@ pub struct ProviderPermit {
 /// Codex Official requests carry the selected account's native Authorization
 /// header. Reusing that request against another account card would cross the
 /// account boundary, so these cards must never participate in provider retry.
+/// Google login cards use the client's OAuth session and cannot be retry targets.
 pub(crate) fn provider_supports_failover(app_type: &AppType, provider: &Provider) -> bool {
-    *app_type != AppType::Codex || !crate::proxy::providers::is_codex_official_provider(provider)
+    match app_type {
+        AppType::Gemini | AppType::Agy => !is_official_account(app_type, provider),
+        _ => !official_provider_supports_proxy_takeover(app_type, provider),
+    }
 }
 
 /// 供应商路由器
@@ -85,9 +90,9 @@ impl ProviderRouter {
         let mut circuit_open_count = 0usize;
 
         if auto_failover_enabled
-            && current_provider
-                .as_ref()
-                .is_some_and(|provider| !provider_supports_failover(app_type, provider))
+            && current_provider.as_ref().is_some_and(|provider| {
+                official_provider_supports_proxy_takeover(app_type, provider)
+            })
         {
             // A selected Codex Official account is an explicit account choice.
             // Keep it as a single route even if an old failover setting remains
@@ -531,6 +536,42 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["fallback"]
         );
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn auth_kind_filters_stale_gemini_failover_queue_entries() {
+        use crate::test_support::google_family_card;
+
+        let _home = temp_home();
+        let app = AppType::Gemini;
+        let db = Arc::new(Database::memory().unwrap());
+        let login = google_family_card(
+            "renamed-login",
+            "third_party",
+            json!({"partnerPromotionKey": "google-official"}),
+        );
+        let key = google_family_card("renamed-key", "official", json!({"authKind": "packycode"}));
+        for row in [&login, &key] {
+            db.save_provider(&app, row).unwrap();
+            db.add_to_failover_queue(&app, &row.id).unwrap();
+        }
+        let router = ProviderRouter::new(db.clone());
+        for current in [&key, &login] {
+            let targets = router
+                .select_providers_with_current(&app, Some(current.clone()), true)
+                .await
+                .unwrap();
+            let ids: Vec<_> = targets.iter().map(|row| row.id.as_str()).collect();
+            assert_eq!(ids, ["renamed-key"]);
+        }
+        db.remove_from_failover_queue(&app, &key.id).unwrap();
+        assert!(matches!(
+            router
+                .select_providers_with_current(&app, Some(login), true)
+                .await,
+            Err(AppError::NoProvidersConfigured)
+        ));
     }
 
     #[tokio::test]

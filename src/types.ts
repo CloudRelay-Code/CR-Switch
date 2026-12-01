@@ -28,8 +28,6 @@ export interface Provider {
   sortIndex?: number; // 排序索引（用于自定义拖拽排序）
   // 备注信息
   notes?: string;
-  // 新增：是否为商业合作伙伴
-  isPartner?: boolean;
   // 可选：供应商元数据（仅存于 ~/.cc-switch/config.json，不写入 live 配置）
   meta?: ProviderMeta;
   // 图标配置
@@ -178,7 +176,10 @@ export interface LocalProxyRequestOverrides {
 }
 
 // 供应商元数据（字段名与后端一致，保持 snake_case）
+export type ProviderAuthKind = "google_official" | "packycode";
+
 export interface ProviderMeta {
+  authKind?: ProviderAuthKind;
   /** Explicit multiplier for future local-proxy reference costs; absent means 1. */
   billingMultiplier?: string;
   // 自定义端点：以 URL 为键，值为端点信息
@@ -193,9 +194,8 @@ export interface ProviderMeta {
   usage_script?: UsageScript;
   // 请求地址管理：测速后自动选择最佳端点
   endpointAutoSelect?: boolean;
-  // 是否为官方合作伙伴
+  // Read compatibility for older CC-Switch records. Normal saves omit these fields.
   isPartner?: boolean;
-  // 合作伙伴促销 key（用于后端识别 PackyCode 等）
   partnerPromotionKey?: string;
   // API 格式（Claude / Codex 供应商使用）
   // - "anthropic": 原生 Anthropic Messages API 格式，直接透传

@@ -95,6 +95,20 @@ fn fit_into(
 
 /// 窗口状态恢复后、首次显示或从托盘唤回时调用。
 pub fn fit_to_work_area<R: Runtime>(window: &WebviewWindow<R>) {
+    #[cfg(target_os = "linux")]
+    {
+        // Wry resolves the monitor's GDK work area on the calling thread. A second
+        // instance or tray callback can run on a worker while GTK is polling X11.
+        let handle = window.clone();
+        if let Err(error) = window.run_on_main_thread(move || fit_window(&handle)) {
+            log::warn!("无法在 GTK 主线程修正主窗口尺寸: {error}");
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    fit_window(window);
+}
+
+fn fit_window<R: Runtime>(window: &WebviewWindow<R>) {
     // 不把最小化的临时尺寸当成损坏；最大化 / 全屏窗口由系统负责。
     if window.is_minimized().unwrap_or(false)
         || window.is_maximized().unwrap_or(false)

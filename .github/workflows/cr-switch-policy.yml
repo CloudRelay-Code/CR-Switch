@@ -1,0 +1,47 @@
+name: CR-Switch checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    name: CR-Switch policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the recorded upstream commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream_sha=$(cat docs/maintenance/upstream-main.sha)
+          [[ "$upstream_sha" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$upstream_sha" HEAD
+      - run: node --experimental-strip-types scripts/check-promotions.ts
+      - run: scripts/test-upstream-sync.sh
+      - name: Verify provider and application behavior
+        run: >-
+          pnpm test:unit tests/config/crSwitchPolicy.test.ts tests/config/readmeParity.test.ts
+          tests/config/whatsNewEntries.test.ts tests/components/GeminiFormFields.test.tsx
+          src/utils/providerCapabilities.test.ts tests/utils/providerMetaUtils.test.ts
+          tests/hooks/useProviderActions.test.tsx tests/components/ProviderForm.billingMultiplier.test.tsx
+          tests/hooks/useApiKeyLink.test.tsx tests/components/ApiKeySection.test.tsx
+          tests/components/ProviderCardActions.test.tsx tests/components/ProviderCard.website.test.tsx
+          tests/components/DeepLinkImportDialog.test.tsx tests/components/EditProviderDialog.test.tsx
+          tests/components/UniversalProviderFormModal.test.tsx tests/integration/App.test.tsx
+          tests/components/NewLayoutDialog.test.tsx
+          tests/integration/manualReleaseStartup.test.tsx tests/components/AboutSection.manualRelease.test.tsx
+          tests/components/DatabaseUpgrade.manualRelease.test.tsx

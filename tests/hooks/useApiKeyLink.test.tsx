@@ -5,12 +5,7 @@ import { useApiKeyLink } from "@/components/providers/forms/hooks/useApiKeyLink"
 type Props = Parameters<typeof useApiKeyLink>[0];
 type Entries = Props["presetEntries"];
 
-const claudePreset = (
-  id: string,
-  baseUrl: string,
-  apiKeyUrl: string,
-  partnerPromotionKey?: string,
-) =>
+const claudePreset = (id: string, baseUrl: string, apiKeyUrl: string) =>
   ({
     id,
     preset: {
@@ -18,8 +13,6 @@ const claudePreset = (
       websiteUrl: `https://${id}.example`,
       apiKeyUrl,
       category: "aggregator",
-      isPartner: Boolean(partnerPromotionKey),
-      partnerPromotionKey,
       settingsConfig: { env: { ANTHROPIC_BASE_URL: baseUrl } },
     },
   }) as unknown as Entries[number];
@@ -41,8 +34,7 @@ describe("useApiKeyLink", () => {
     claudePreset(
       "hub",
       "https://hub.example.com",
-      "https://hub.example/key?ref=cc",
-      "hub",
+      "https://www.packyapi.ai/register?aff=cc-switch",
     ),
     claudePreset(
       "other",
@@ -58,10 +50,7 @@ describe("useApiKeyLink", () => {
       formWebsiteUrl: "https://my-note.example",
     });
     expect(link.shouldShowApiKeyLink).toBe(true);
-    expect(link.websiteUrl).toBe("https://hub.example/key?ref=cc");
-    // 推广语跟着链接一起带出来，和添加页一致
-    expect(link.isPartner).toBe(true);
-    expect(link.partnerPromotionKey).toBe("hub");
+    expect(link.websiteUrl).toBe("https://www.packyapi.ai/register");
   });
 
   it("falls back to the website field when no preset matches", () => {
@@ -89,21 +78,49 @@ describe("useApiKeyLink", () => {
     expect(link.websiteUrl).toBe("https://my-note.example");
   });
 
-  it("does not guess when presets sharing the link differ in promotion", () => {
+  it("uses the same neutral destination for former and current versions of one preset", () => {
     const link = render({
       presetEntries: [
         ...entries,
         claudePreset(
           "hub-2",
           "https://hub.example.com",
-          "https://hub.example/key?ref=cc",
+          "https://www.packyapi.ai/register",
         ),
       ],
       formBaseUrl: "https://hub.example.com",
       formWebsiteUrl: "https://my-note.example",
     });
-    expect(link.websiteUrl).toBe("https://my-note.example");
-    expect(link.partnerPromotionKey).toBeUndefined();
+    expect(link.websiteUrl).toBe("https://www.packyapi.ai/register");
+  });
+
+  it("neutralizes a saved shortlink when no preset matches", () => {
+    const link = render({ formWebsiteUrl: "https://apinebula.ai/VjM74M" });
+    expect(link.websiteUrl).toBe("https://apinebula.ai");
+  });
+
+  it.each([
+    [
+      "https://api.fenno.ai/register?redirect=/purchase?tab=subscription%26group=16&aff=P9MR3D3PLCNL",
+      "https://api.fenno.ai/register",
+    ],
+    ["https://s.qiniu.com/nMvAvy", "https://www.qiniu.com"],
+    [
+      "https://home.qwencloud.com/api-keys?utm_content=g_20000002975",
+      "https://home.qwencloud.com/api-keys",
+    ],
+    [
+      "https://sudocode.chat/sign-up?utm_medium=sponsor&utm_source=cc-switch&utm_campaign=ccswitch&aff=CC-SWITCH",
+      "https://sudocode.chat/sign-up",
+    ],
+  ])("recognizes a previously shipped website %s", (saved, destination) => {
+    expect(render({ formWebsiteUrl: saved }).websiteUrl).toBe(destination);
+  });
+
+  it("preserves the query and fragment of a user-defined Key page", () => {
+    const website =
+      "https://my-note.example/token?ref=department&scope=usage#keys";
+    expect(render({ formWebsiteUrl: website }).websiteUrl).toBe(website);
   });
 
   it("a selected preset still wins over the base URL lookup", () => {

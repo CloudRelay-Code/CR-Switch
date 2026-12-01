@@ -157,6 +157,27 @@ function commandStrings(files: ts.SourceFile[]) {
 }
 
 describe("Tauri command registry", () => {
+  it("does not expose a native app update or install command", () => {
+    const commands = registeredCommands();
+    for (const retired of [
+      "check_app_update_available",
+      "check_for_updates",
+      "get_auto_update_status",
+      "download_app_update",
+      "install_update_and_restart",
+      "open_portable_update_download",
+    ])
+      expect(commands).not.toContain(retired);
+    for (const supported of [
+      "open_external",
+      "open_app_config_folder",
+      "restart_app",
+      "is_portable_mode",
+    ]) {
+      expect(commands).toContain(supported);
+    }
+  });
+
   it("registers only commands the frontend reaches through a used wrapper", () => {
     const files = frontendFiles(path.join(ROOT, "src"));
     const sites = commandStrings(files);

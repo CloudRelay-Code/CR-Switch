@@ -1,6 +1,6 @@
 # Flatpak Build Guide
 
-This directory contains the Flatpak manifest (`com.ccswitch.desktop`) for CC Switch, used to convert the generated `.deb` artifact into an installable `.flatpak` package via CI or local builds.
+Use the `com.ccswitch.desktop` manifest to build a Flatpak locally from a CR-Switch `.deb` package.
 
 ## Dependencies
 
@@ -12,7 +12,7 @@ For Ubuntu/Debian:
 
 ```bash
 sudo apt install flatpak flatpak-builder
-flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install -y --user flathub org.gnome.Platform//46 org.gnome.Sdk//46
 ```
 
@@ -22,12 +22,6 @@ flatpak install -y --user flathub org.gnome.Platform//46 org.gnome.Sdk//46
 
 ```bash
 pnpm tauri build --bundles deb
-```
-
-The last step of this build signs the auto-update bundles, which requires the release private key `TAURI_SIGNING_PRIVATE_KEY`. Without the key, the `.deb` is still produced but the command exits with an error. To skip updater bundle generation instead:
-
-```bash
-pnpm tauri build --bundles deb -c '{"bundle":{"createUpdaterArtifacts":false}}'
 ```
 
 2) Copy the generated deb to this directory:
@@ -40,13 +34,13 @@ cp "$(find src-tauri/target/release/bundle -name '*.deb' | head -n 1)" flatpak/c
 
 ```bash
 flatpak-builder --force-clean --user --disable-cache --repo flatpak-repo flatpak-build flatpak/com.ccswitch.desktop.yml
-flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo flatpak-repo CC-Switch-Linux.flatpak com.ccswitch.desktop
+flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo flatpak-repo CR-Switch-Linux.flatpak com.ccswitch.desktop
 ```
 
 4) Install and run:
 
 ```bash
-flatpak install --user ./CC-Switch-Linux.flatpak
+flatpak install --user ./CR-Switch-Linux.flatpak
 flatpak run com.ccswitch.desktop
 ```
 

@@ -1,11 +1,11 @@
-# CC Switch ユーザーマニュアル
+# CR-Switch ユーザーマニュアル
 
 > Claude Code / Claude Desktop / Codex / Gemini CLI / Grok Build / OpenCode / OpenClaw / Hermes / Pi / MiniMax Code オールインワンアシスタント
 
 ## 目次構成
 
 ```
-📚 CC Switch ユーザーマニュアル
+📚 CR-Switch ユーザーマニュアル
 │
 ├── 1. はじめに
 │   ├── 1.1 ソフトウェア紹介
@@ -92,7 +92,7 @@
 
 | ファイル | 内容 |
 |------|------|
-| [5.1-config-files.md](./5-faq/5.1-config-files.md) | CC Switch のストレージ、CLI 設定ファイル形式 |
+| [5.1-config-files.md](./5-faq/5.1-config-files.md) | CR-Switch のストレージ、CLI 設定ファイル形式 |
 | [5.2-questions.md](./5-faq/5.2-questions.md) | よくある質問と回答 |
 | [5.3-deeplink.md](./5-faq/5.3-deeplink.md) | ディープリンクプロトコル、生成と使用方法 |
 | [5.4-env-conflict.md](./5-faq/5.4-env-conflict.md) | 環境変数の競合検出と対処 |
@@ -108,11 +108,11 @@
 
 ## バージョン情報
 
-- ドキュメントバージョン：v4.0.4
+- 上流マニュアルのバージョン：CC-Switch v4.0.4
 - 最終更新：2026-10-07
-- CC Switch v4.0.4+ 対応
+- CR-Switch 4.0.46+ 対応
 
-### 最近の主な変更（v4.0）
+### 最近の主な変更（CC-Switch v4.0）
 
 - **インターフェースの刷新**：上部のナビゲーションが左サイドバーになり、使用量、アカウント、MCP、Skills、プロンプト、セッション、アプリがそれぞれ独立したページになりました。設定は一般、アプリ設定、ローカルルーティング、ネットワーク、データ、情報の 6 グループに分かれています — 詳細は [1.3 インターフェース概要](./1-getting-started/1.3-interface.md)、[1.5 個人設定](./1-getting-started/1.5-settings.md)
 - **直接接続 / ルーティング / 集約の 3 つの接続モード**：各アプリページの上部で選び、直接接続へは 1 ステップで戻せます — 詳細は [2.2 プロバイダーの切り替え](./2-providers/2.2-switch.md)
@@ -120,11 +120,11 @@
 - **切り替えはキーとなるフィールドだけを変更**：アドレス、キー、モデルなど以外の設定はそのまま残り、共通設定スニペットは使われなくなりました — 詳細は [2.3 プロバイダーの編集](./2-providers/2.3-edit.md)
 - **アカウント**：ChatGPT、GitHub Copilot、xAI などのログインをサイドバーの「アカウント」でまとめて管理します — 詳細は [1.5 個人設定](./1-getting-started/1.5-settings.md)
 - **「アプリ」ページ**：各 CLI ツールのインストールとアップグレード、サイドバーに表示するアプリの選択ができます — 詳細は [1.2 インストールガイド](./1-getting-started/1.2-installation.md)
-- すべての変更点は [v4.0 リリースノート](../../release-notes/v4.0.4-ja.md) をご覧ください
+- すべての変更点は [CC-Switch v4.0 リリースノート](../../release-notes/v4.0.4-ja.md) をご覧ください
 
 ## コントリビュート
 
 Issue や PR でドキュメントの改善にご協力ください：
 
-- [GitHub Issues](https://github.com/farion1231/cc-switch/issues)
-- [GitHub Repository](https://github.com/farion1231/cc-switch)
+- [GitHub Issues](https://github.com/CloudRelay-Code/CR-Switch/issues)
+- [GitHub Repository](https://github.com/CloudRelay-Code/CR-Switch)

@@ -27,7 +27,13 @@ fn require_failover_provider(
         .map_err(|error| error.to_string())?
         .ok_or_else(|| format!("供应商不存在: {provider_id}"))?;
     if !crate::proxy::provider_router::provider_supports_failover(app_type, &provider) {
-        return Err("Codex Official 账号卡不支持自动故障转移".to_string());
+        return Err(match app_type {
+            AppType::Codex => "Codex Official 账号卡不支持自动故障转移".to_string(),
+            _ => format!(
+                "{} 的 Google 登录账号不支持自动故障转移",
+                app_type.display_name()
+            ),
+        });
     }
     Ok(provider)
 }
@@ -69,6 +75,33 @@ mod tests {
 
         assert!(require_failover_provider(&db, &AppType::Codex, &official.id).is_err());
     }
+
+    #[test]
+    fn auth_kind_controls_gemini_failover_admission() {
+        use crate::test_support::google_family_card;
+
+        let db = Database::memory().unwrap();
+        let app = AppType::Gemini;
+        for (id, category, meta, eligible) in [
+            (
+                "login",
+                "third_party",
+                json!({"authKind": "google_official"}),
+                false,
+            ),
+            ("key", "official", json!({"authKind": "packycode"}), true),
+            ("standard-login", "official", json!({}), false),
+            ("standard-key", "third_party", json!({}), true),
+        ] {
+            db.save_provider(&app, &google_family_card(id, category, meta))
+                .unwrap();
+            assert_eq!(
+                require_failover_provider(&db, &app, id).is_ok(),
+                eligible,
+                "{id}"
+            );
+        }
+    }
 }
 
 #[tauri::command]
@@ -78,7 +111,7 @@ pub async fn get_failover_queue(
 ) -> Result<Vec<FailoverQueueItem>, String> {
     let app_enum = require_failover_app(&app_type)?;
     let queue = state.db.get_failover_queue(&app_enum)?;
-    if app_enum != AppType::Codex {
+    if !matches!(app_enum, AppType::Codex | AppType::Gemini) {
         return Ok(queue);
     }
     let providers = state

@@ -68,9 +68,6 @@ pub(crate) use live::{
 use live::remove_provider_from_live;
 use usage::validate_usage_script;
 
-/// Codex official providers are safe to select during takeover: Codex keeps
-/// ownership of the active ChatGPT login and the proxy only forwards the
-/// authenticated request. Other apps' official providers retain the block.
 /// Claude Desktop 直连模式下用不了要经路由的卡。
 fn desktop_needs_routing_error() -> AppError {
     AppError::localized(
@@ -80,9 +77,33 @@ fn desktop_needs_routing_error() -> AppError {
     )
 }
 
+/// Gemini and Antigravity can declare authentication separately from the card's category.
+/// Use the direct client's rules wherever this category controls account capabilities.
+pub(crate) fn has_effective_official_category(app: &AppType, provider: &Provider) -> bool {
+    match app {
+        AppType::Gemini => gemini_direct::is_official(provider),
+        AppType::Agy => agy_direct::is_official(provider),
+        _ => provider.has_official_category(),
+    }
+}
+
+/// Older Codex account cards can carry a native login without an official category.
+pub(crate) fn is_official_account(app: &AppType, provider: &Provider) -> bool {
+    if *app == AppType::Codex {
+        codex_direct::is_official(provider)
+    } else {
+        has_effective_official_category(app, provider)
+    }
+}
+
+/// Codex keeps ownership of its active ChatGPT login during proxy takeover.
 pub fn official_provider_supports_proxy_takeover(app_type: &AppType, provider: &Provider) -> bool {
     matches!(app_type, AppType::Codex)
         && crate::proxy::providers::is_codex_official_provider(provider)
+}
+
+pub(crate) fn blocked_from_routing(app: &AppType, provider: &Provider) -> bool {
+    is_official_account(app, provider) && !official_provider_supports_proxy_takeover(app, provider)
 }
 
 /// 统一会话开关变更后，立即按新开关状态重写当前官方 Codex 供应商的选路（关键字段），
@@ -6455,7 +6476,7 @@ impl ProviderService {
     }
 
     /// 编辑已有供应商时给 [`Self::editor_view`] 的 `category`：按库里那一行，用切换时同一个
-    /// 判断认官方卡。Gemini 还按合作方标记和名字认出旧版没有 `category` 的 Google 卡，Codex
+    /// 判断认官方卡。Gemini 也按认证身份及其旧格式认出没有 `category` 的 Google 卡，Codex
     /// 还认固定 id 和托管账号；只看 `category` 的话，这些卡预览里的登录方式和切换写的不同。
     /// 没有 `provider_id`（新增）或行不存在时原样用 `category`。
     pub fn editor_category(
@@ -6479,6 +6500,11 @@ impl ProviderService {
         };
         Ok(if official {
             Some("official".to_string())
+        } else if matches!(app_type, AppType::Gemini | AppType::Agy)
+            && row.auth_kind() == Some("packycode")
+            && crate::provider::is_official_category(category.as_deref())
+        {
+            None
         } else {
             category
         })
@@ -7583,9 +7609,7 @@ impl ProviderService {
         if crate::mode::current::is_proxy(&app_type) {
             // 代理模式：只换代理路由，直连指针不变。契约没变时客户端文件不读也不写；
             // 变了在同一个操作里先改写客户端，再发布路由。
-            if _provider.has_official_category()
-                && !official_provider_supports_proxy_takeover(&app_type, _provider)
-            {
+            if blocked_from_routing(&app_type, _provider) {
                 return Err(AppError::localized(
                     "switch.official_blocked_by_proxy",
                     "路由模式下不能切换到官方供应商，使用代理访问官方 API 可能导致账号被封禁。请先退出路由模式，或选择第三方供应商。",

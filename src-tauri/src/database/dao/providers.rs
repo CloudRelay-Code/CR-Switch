@@ -376,6 +376,13 @@ impl Database {
             .map_err(|e| AppError::Database(e.to_string()))?;
 
         let mut meta_clone = provider.meta.clone().unwrap_or_default();
+        // Covers both seed creation paths and edits to pre-fork, renamed official cards.
+        if app_type == &AppType::Gemini
+            && provider.is_gemini_official_seed()
+            && meta_clone.auth_kind.is_none()
+        {
+            meta_clone.auth_kind = Some("google_official".into());
+        }
         let endpoints = std::mem::take(&mut meta_clone.custom_endpoints);
         let mut meta_json = serde_json::to_string(&meta_clone)
             .map_err(|e| AppError::Database(format!("Failed to serialize meta: {e}")))?;

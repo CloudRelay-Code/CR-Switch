@@ -1,4 +1,10 @@
-import type { CustomEndpoint, ProviderMeta } from "@/types";
+import type { AppId } from "@/lib/api/types";
+import type {
+  CustomEndpoint,
+  ProviderAuthKind,
+  ProviderCategory,
+  ProviderMeta,
+} from "@/types";
 
 /**
  * 合并供应商元数据中的自定义端点。
@@ -56,4 +62,58 @@ export function mergeProviderMeta(
   }
 
   return { ...initialMeta };
+}
+
+/** Resolve existing Gemini-family cards, including backups written before authKind existed. */
+export function resolveGeminiAuthKind(
+  appId: "gemini" | "agy",
+  provider:
+    | {
+        meta?: ProviderMeta;
+        name?: string;
+        websiteUrl?: string;
+        category?: ProviderCategory;
+        settingsConfig?: Record<string, unknown>;
+      }
+    | undefined,
+): ProviderAuthKind | undefined {
+  if (!provider) return undefined;
+  const current = provider.meta?.authKind;
+  if (current === "google_official" || current === "packycode") return current;
+  const legacy = provider.meta?.partnerPromotionKey?.toLowerCase();
+  if (legacy === "google-official") return "google_official";
+  if (legacy === "packycode") return "packycode";
+
+  if (provider.category === "official") return "google_official";
+  if (appId === "agy") return undefined;
+  const name = provider.name?.toLowerCase() ?? "";
+  if (name === "google" || name.startsWith("google ")) return "google_official";
+  const env = provider.settingsConfig?.env;
+  const baseUrl =
+    env && typeof env === "object" && "GOOGLE_GEMINI_BASE_URL" in env
+      ? env.GOOGLE_GEMINI_BASE_URL
+      : undefined;
+  return [name, provider.websiteUrl, baseUrl].some(
+    (value) =>
+      typeof value === "string" && value.toLowerCase().includes("packy"),
+  )
+    ? "packycode"
+    : undefined;
+}
+
+/** Preserve an old Gemini-family identity when saving the current metadata format. */
+export function providerMetaForSave(
+  app: AppId | undefined,
+  meta: ProviderMeta,
+): ProviderMeta {
+  if (!("isPartner" in meta || "partnerPromotionKey" in meta)) return meta;
+  const { isPartner, partnerPromotionKey, ...current } = meta;
+  if (
+    partnerPromotionKey &&
+    (app === undefined || app === "gemini" || app === "agy")
+  ) {
+    const identity = resolveGeminiAuthKind(app ?? "gemini", { meta });
+    if (identity) current.authKind = identity;
+  }
+  return current;
 }

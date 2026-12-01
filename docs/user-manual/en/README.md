@@ -1,11 +1,11 @@
-# CC Switch User Manual
+# CR-Switch User Manual
 
 > All-in-One Assistant for Claude Code / Claude Desktop / Codex / Gemini CLI / Grok Build / OpenCode / OpenClaw / Hermes / Pi / MiniMax Code
 
 ## Table of Contents
 
 ```
-📚 CC Switch User Manual
+📚 CR-Switch User Manual
 │
 ├── 1. Getting Started
 │   ├── 1.1 Introduction
@@ -92,7 +92,7 @@
 
 | File | Description |
 |------|-------------|
-| [5.1-config-files.md](./5-faq/5.1-config-files.md) | CC Switch storage, CLI configuration file formats |
+| [5.1-config-files.md](./5-faq/5.1-config-files.md) | CR-Switch storage, CLI configuration file formats |
 | [5.2-questions.md](./5-faq/5.2-questions.md) | Frequently asked questions |
 | [5.3-deeplink.md](./5-faq/5.3-deeplink.md) | Deep link protocol, generation and usage |
 | [5.4-env-conflict.md](./5-faq/5.4-env-conflict.md) | Environment variable conflict detection and resolution |
@@ -108,11 +108,11 @@
 
 ## Version Information
 
-- Documentation version: v4.0.4
+- Upstream manual: CC-Switch v4.0.4
 - Last updated: 2026-10-07
-- Applicable to CC Switch v4.0.4+
+- Applicable to CR-Switch 4.0.46+
 
-### Recent Major Changes (v4.0)
+### Recent Major Changes (CC-Switch v4.0)
 
 - **Redesigned interface**: the top navigation is replaced by a left sidebar, with separate pages for Usage, Accounts, MCP, Skills, Prompts, Sessions, and Apps; Settings is split into six groups: General, App config, Local routing, Network, Data, About — see [1.3 Interface Overview](./1-getting-started/1.3-interface.md) and [1.5 Personalization](./1-getting-started/1.5-settings.md)
 - **Three connection modes: Direct / Routing / Aggregation**: chosen at the top of each app page; going back to direct is one step — see [2.2 Switch Provider](./2-providers/2.2-switch.md)
@@ -120,11 +120,11 @@
 - **Switching only changes key fields**: everything other than the address, key, model, and other key fields is left as is; common config snippets are no longer used — see [2.3 Edit Provider](./2-providers/2.3-edit.md)
 - **Accounts**: ChatGPT, GitHub Copilot, xAI, and other sign-ins are managed in one place under **Accounts** in the sidebar — see [1.5 Personalization](./1-getting-started/1.5-settings.md)
 - **Apps page**: install and upgrade each CLI tool, and choose which apps show in the sidebar — see [1.2 Installation Guide](./1-getting-started/1.2-installation.md)
-- For the full list of changes, see the [v4.0 release notes](../../release-notes/v4.0.4-en.md)
+- For the full list of changes, see the [CC-Switch v4.0 release notes](../../release-notes/v4.0.4-en.md)
 
 ## Contributing
 
 Feel free to submit Issues or PRs to improve the documentation:
 
-- [GitHub Issues](https://github.com/farion1231/cc-switch/issues)
-- [GitHub Repository](https://github.com/farion1231/cc-switch)
+- [GitHub Issues](https://github.com/CloudRelay-Code/CR-Switch/issues)
+- [GitHub Repository](https://github.com/CloudRelay-Code/CR-Switch)

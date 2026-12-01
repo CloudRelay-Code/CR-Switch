@@ -1,0 +1,86 @@
+name: CR-Switch installation packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cr-switch-packages.yml'
+      - 'scripts/packages/**'
+      - 'src-tauri/tauri*.json'
+      - 'src-tauri/Info.plist'
+      - 'src-tauri/wix/**'
+      - 'src-tauri/desktop/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Package and verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x86_64
+          - os: ubuntu-22.04-arm
+            arch: arm64
+          - os: windows-2022
+            arch: x86_64
+          - os: windows-11-arm
+            arch: arm64
+          - os: macos-15-intel
+            arch: universal
+    env:
+      PACKAGE_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install the repository toolchain
+        shell: bash
+        run: rustup show active-toolchain
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install Linux bundling tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config curl wget file patchelf rpm elfutils xdg-utils desktop-file-utils xvfb xauth dbus-daemon libssl-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev
+      - name: Build Linux packages and exercise upgrades
+        if: runner.os == 'Linux'
+        env:
+          LINUXDEPLOY_EXCLUDED_LIBRARIES: 'libwayland-*.so*;libXcursor.so*;libxkbcommon.so*'
+        run: |
+          pnpm tauri build --bundles appimage,deb,rpm
+          bash scripts/packages/linux.sh
+
+      - name: Build and verify Windows packages
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/packages/windows.ps1
+
+      - name: Build and verify universal macOS packages
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          pnpm tauri build --target universal-apple-darwin --bundles app
+          bash scripts/packages/macos.sh
+
+      - name: Hash validated packages
+        shell: bash
+        run: python scripts/packages/verify.py hashes
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CR-Switch-${{ runner.os }}-${{ matrix.arch }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 14

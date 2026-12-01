@@ -1,11 +1,11 @@
-# CC Switch 用户手册
+# CR-Switch 用户手册
 
 > Claude Code / Claude Desktop / Codex / Gemini CLI / Grok Build / OpenCode / OpenClaw / Hermes / Pi / MiniMax Code 全方位辅助工具
 
 ## 目录结构
 
 ```
-📚 CC Switch 用户手册
+📚 CR-Switch 用户手册
 │
 ├── 1. 快速入门
 │   ├── 1.1 软件介绍
@@ -92,7 +92,7 @@
 
 | 文件 | 内容 |
 |------|------|
-| [5.1-config-files.md](./5-faq/5.1-config-files.md) | CC Switch 存储、CLI 配置文件格式 |
+| [5.1-config-files.md](./5-faq/5.1-config-files.md) | CR-Switch 存储、CLI 配置文件格式 |
 | [5.2-questions.md](./5-faq/5.2-questions.md) | 常见问题解答 |
 | [5.3-deeplink.md](./5-faq/5.3-deeplink.md) | 深度链接协议、生成和使用方法 |
 | [5.4-env-conflict.md](./5-faq/5.4-env-conflict.md) | 环境变量冲突检测与处理 |
@@ -108,11 +108,11 @@
 
 ## 版本信息
 
-- 文档版本：v4.0.4
+- 上游手册版本：CC-Switch v4.0.4
 - 最后更新：2026-10-07
-- 适用于 CC Switch v4.0.4+
+- 适用于 CR-Switch 4.0.46+
 
-### 近期主要变化（v4.0）
+### 近期主要变化（CC-Switch v4.0）
 
 - **界面改版**：顶部导航换成左侧栏，用量统计、授权中心、MCP、Skills、提示词、会话、应用各占一页；设置分为通用、应用配置、本地路由、网络、数据、关于六组 — 详见 [1.3 界面概览](./1-getting-started/1.3-interface.md)、[1.5 个性化配置](./1-getting-started/1.5-settings.md)
 - **直连 / 路由 / 聚合三种连接模式**：在每个应用页顶部选择，回到直连只需一步 — 详见 [2.2 切换供应商](./2-providers/2.2-switch.md)
@@ -120,11 +120,11 @@
 - **切换只改关键字段**：地址、密钥、模型等关键字段以外的设置原样保留，不再使用通用配置片段 — 详见 [2.3 编辑供应商](./2-providers/2.3-edit.md)
 - **授权中心**：ChatGPT、GitHub Copilot、xAI 等账号集中在侧栏「授权中心」管理 — 详见 [1.5 个性化配置](./1-getting-started/1.5-settings.md)
 - **「应用」页**：安装、升级各 CLI 工具，选择侧栏显示哪些应用 — 详见 [1.2 安装指南](./1-getting-started/1.2-installation.md)
-- 完整变化见 [v4.0 发布说明](../../release-notes/v4.0.4-zh.md)
+- 完整变化见 [CC-Switch v4.0 发布说明](../../release-notes/v4.0.4-zh.md)
 
 ## 贡献
 
 欢迎提交 Issue 或 PR 改进文档：
 
-- [GitHub Issues](https://github.com/farion1231/cc-switch/issues)
-- [GitHub Repository](https://github.com/farion1231/cc-switch)
+- [GitHub Issues](https://github.com/CloudRelay-Code/CR-Switch/issues)
+- [GitHub Repository](https://github.com/CloudRelay-Code/CR-Switch)

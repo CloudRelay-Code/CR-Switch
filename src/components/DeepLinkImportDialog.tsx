@@ -1,3 +1,4 @@
+import { neutralProviderLink } from "@/utils/providerLinks";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -158,6 +159,9 @@ export function DeepLinkImportDialog() {
         }
       }
       if (disposed) return false;
+      if (next.resource === "provider" && next.homepage) {
+        next = { ...next, homepage: neutralProviderLink(next.homepage) };
+      }
       // 与请求一起初始化，避免弹窗先显示旧开关状态，再由 effect 更新。
       setActivateAfterImport(initialActivation(next));
       shownRequestRef.current = next;
