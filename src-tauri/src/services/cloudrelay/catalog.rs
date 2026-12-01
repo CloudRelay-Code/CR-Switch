@@ -82,7 +82,7 @@ fn deserialize_id<'de, D: serde::Deserializer<'de>>(de: D) -> Result<String, D::
         .ok_or_else(|| serde::de::Error::custom("invalid id"))
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default)]
 struct WireGroup {
     name: Option<String>,
@@ -91,19 +91,6 @@ struct WireGroup {
     claude_code_only: bool,
     fallback_group_id: Option<WireId>,
     allow_messages_dispatch: bool,
-}
-
-impl Default for WireGroup {
-    fn default() -> Self {
-        Self {
-            name: None,
-            platform: None,
-            rate_multiplier: None,
-            claude_code_only: false,
-            fallback_group_id: None,
-            allow_messages_dispatch: false,
-        }
-    }
 }
 
 #[derive(Deserialize)]
