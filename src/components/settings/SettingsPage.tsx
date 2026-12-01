@@ -16,6 +16,7 @@ import {
   Loader2,
   Route,
   SlidersHorizontal,
+  Smartphone,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { useTranslation } from "react-i18next";
@@ -43,6 +44,7 @@ import { IpDiagnostics } from "@/components/settings/IpDiagnostics";
 import { LogConfigPanel } from "@/components/settings/LogConfigPanel";
 import { GeneralSection } from "@/components/settings/sections/GeneralSection";
 import { AppConfigSection } from "@/components/settings/sections/AppConfigSection";
+import { MobileControlSection } from "@/components/settings/sections/MobileControlSection";
 import {
   SettingsBlock,
   SettingsBody,
@@ -62,6 +64,7 @@ const SECTION_ICON: Record<
   appConfig: Folder,
   routing: Route,
   network: Globe,
+  mobileControl: Smartphone,
   data: Database,
   about: Info,
 };
@@ -552,7 +555,11 @@ export function SettingsPage({
         id="main-content"
         className="min-h-0 flex-1 overflow-y-auto scroll-stable"
       >
-        {isBusy ? (
+        {section === "mobileControl" ? (
+          <SettingsBody>
+            <MobileControlSection />
+          </SettingsBody>
+        ) : isBusy ? (
           <div className="flex h-full items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-fg-3" />
           </div>

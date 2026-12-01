@@ -21,6 +21,7 @@ import {
   Server,
   Settings,
   SlidersHorizontal,
+  Smartphone,
   UserRound,
 } from "lucide-react";
 import type { AppId } from "@/lib/api";
@@ -685,6 +686,7 @@ const SETTINGS_ITEMS: { section: SettingsSection; icon: IconComponent }[] = [
   { section: "appConfig", icon: Folder },
   { section: "routing", icon: Route },
   { section: "network", icon: Globe },
+  { section: "mobileControl", icon: Smartphone },
   { section: "data", icon: Database },
   { section: "about", icon: Info },
 ];
