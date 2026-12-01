@@ -53,6 +53,20 @@ const renderSidebar = (settings: Partial<Settings>) => {
   );
 };
 
+it("uses the same outline styling for CloudRelay and its neighboring icon", () => {
+  renderSidebar({});
+  const cloudRelay = screen
+    .getByRole("button", { name: "CloudRelay" })
+    .querySelector("svg");
+  const mcp = screen.getByRole("button", { name: "MCP" }).querySelector("svg");
+
+  expect(cloudRelay).toHaveAttribute("fill", "none");
+  expect(cloudRelay).toHaveAttribute("stroke", "currentColor");
+  expect(cloudRelay?.getAttribute("stroke-width")).toBe(
+    mcp?.getAttribute("stroke-width"),
+  );
+});
+
 describe("sidebar Today label", () => {
   it.each([
     [undefined, "nav.today:$47.20"],
