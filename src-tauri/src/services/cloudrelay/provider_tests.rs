@@ -322,6 +322,8 @@ async fn cloudrelay_activation_switches_native_clients_without_persisting_keys()
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 
+    check_protocol_default_changes(&state, &origin).await;
+
     let id = card_id(&origin, "1", "1");
     state.cloudrelay.logout().await.unwrap();
     reconcile(&state).await.unwrap();
@@ -364,4 +366,93 @@ async fn cloudrelay_activation_switches_native_clients_without_persisting_keys()
 
     server.abort();
     drop(env);
+}
+
+async fn check_protocol_default_changes(state: &AppState, origin: &str) {
+    use crate::mode::controller;
+
+    let open_code = AppType::OpenCode;
+    let claude = AppType::Claude;
+    let id = card_id(origin, "1", "1");
+    let with_responses = {
+        let mut entries = state.cloudrelay.model_cache.entries.lock_recover();
+        let entry = entries.get_mut(&id).unwrap();
+        let original = entry.clone();
+        entry.models.insert(
+            "/v1/models".to_string(),
+            compatibility::parse_models(&json!({"data": [
+                {"id": "gpt-fixture", "supported_endpoint_types": ["openai-chat"]}
+            ]})),
+        );
+        original
+    };
+
+    reconcile(state).await.unwrap();
+    ProviderService::switch(state, open_code.clone(), &id).unwrap();
+    let native_path = crate::opencode_config::get_opencode_config_path().unwrap();
+    let before_native = std::fs::read(&native_path).unwrap();
+    assert_eq!(
+        crate::opencode_config::get_providers().unwrap()[&id]["npm"],
+        "@ai-sdk/openai-compatible"
+    );
+
+    let mut proxy = state.db.get_global_proxy_config().await.unwrap();
+    proxy.listen_port = 0;
+    state.db.update_global_proxy_config(proxy).await.unwrap();
+    controller::enter_with_route(state, &claude, false, Some(&id))
+        .await
+        .unwrap();
+    let before_placements = std::fs::read(placements_path()).unwrap();
+    let before_route = state.db.get_provider_by_id(&id, &claude).unwrap().unwrap();
+    assert_eq!(
+        managed_meta(&before_route).unwrap().protocol,
+        Some(Protocol::Chat)
+    );
+
+    state
+        .cloudrelay
+        .model_cache
+        .entries
+        .lock_recover()
+        .insert(id.clone(), with_responses);
+    state.cloudrelay.sync_keys().await.unwrap();
+    reconcile(state).await.unwrap();
+
+    assert!(
+        std::fs::read(&native_path).unwrap() == before_native,
+        "sync changed the OpenCode config"
+    );
+    assert_eq!(std::fs::read(placements_path()).unwrap(), before_placements);
+    for app in [&open_code, &claude] {
+        let saved = state.db.get_provider_by_id(&id, app).unwrap().unwrap();
+        let meta = managed_meta(&saved).unwrap();
+        assert_eq!(meta.protocol, Some(Protocol::Chat), "{app}");
+        assert_eq!(
+            meta.activation_disabled_reason.as_deref(),
+            Some("protocolChanged"),
+            "{app}"
+        );
+    }
+    let saved_route = state.db.get_provider_by_id(&id, &claude).unwrap().unwrap();
+    assert!(same_transport(&saved_route, &before_route));
+    assert!(
+        proxy_credential(&state.cloudrelay, &claude, &saved_route, None)
+            .unwrap()
+            .is_some()
+    );
+
+    // A database import can omit a managed row while its local placement survives.
+    state.db.delete_provider(&claude, &id).unwrap();
+    reconcile(state).await.unwrap();
+    let restored = state.db.get_provider_by_id(&id, &claude).unwrap().unwrap();
+    assert!(same_transport(&restored, &before_route));
+    assert_eq!(
+        managed_meta(&restored)
+            .unwrap()
+            .activation_disabled_reason
+            .as_deref(),
+        Some("protocolChanged")
+    );
+
+    controller::exit(state, &claude).await.unwrap();
 }

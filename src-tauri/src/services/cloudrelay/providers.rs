@@ -550,6 +550,10 @@ fn same_transport(first: &Provider, second: &Provider) -> bool {
         })
 }
 
+fn applied_format(provider: &Provider) -> Option<&str> {
+    provider.meta.as_ref()?.api_format.as_deref()
+}
+
 pub(crate) fn proxy_credential(
     cloudrelay: &CloudRelayService,
     app: &AppType,
@@ -921,7 +925,8 @@ fn publish_catalog(
                     continue;
                 };
                 let mut provider = project(&app, id, key, base, *protocol, discovered);
-                if !compatibility::native_protocols(&app).contains(protocol) {
+                let requires_routing = !compatibility::native_protocols(&app).contains(protocol);
+                if requires_routing {
                     if let Some(meta) = provider
                         .meta
                         .as_mut()
@@ -931,31 +936,43 @@ fn publish_catalog(
                             Some(reason_code(Reason::RequiresRouting));
                     }
                 }
-                if let Some(previous) = saved.shift_remove(id) {
+                let previous = saved.shift_remove(id);
+                let placement = active_placement(&placements, &app, id);
+                if let Some(placement) = placement {
+                    let applied = &placement.projection;
+                    let reference_changed = state
+                        .cloudrelay
+                        .placement_reference(&placement.pin_id)
+                        .as_deref()
+                        != models.get(id).map(|entry| entry.reference.as_str());
+                    let needs_routing = placement.kind == PlacementKind::Direct && requires_routing;
+                    let protocol_changed = applied_format(applied)
+                        .zip(applied_format(&provider))
+                        .is_some_and(|(current, candidate)| current != candidate);
+                    let reason = if needs_routing {
+                        Some(reason_code(Reason::RequiresRouting))
+                    } else if reference_changed {
+                        Some("credentialChanged".to_string())
+                    } else if protocol_changed {
+                        Some("protocolChanged".to_string())
+                    } else if !same_transport(applied, &provider) {
+                        Some("credentialChanged".to_string())
+                    } else {
+                        None
+                    };
+                    if let Some(reason) = reason {
+                        provider = retain_projection(applied, Some(key), &reason);
+                    }
+                    if app.spec().additive {
+                        provider
+                            .meta
+                            .get_or_insert_with(Default::default)
+                            .live_config_managed = Some(true);
+                    }
+                }
+                if let Some(previous) = previous.as_ref().or(placement.map(|row| &row.projection)) {
                     provider.sort_index = previous.sort_index;
                     provider.created_at = previous.created_at;
-                    if let Some(placement) = active_placement(&placements, &app, id) {
-                        let reference_changed = state
-                            .cloudrelay
-                            .placement_reference(&placement.pin_id)
-                            .as_deref()
-                            != models.get(id).map(|entry| entry.reference.as_str());
-                        if reference_changed
-                            || placement.projection.settings_config != provider.settings_config
-                        {
-                            provider = retain_projection(
-                                &placement.projection,
-                                Some(key),
-                                "credentialChanged",
-                            );
-                        }
-                        if app.spec().additive {
-                            provider
-                                .meta
-                                .get_or_insert_with(Default::default)
-                                .live_config_managed = Some(true);
-                        }
-                    }
                 }
                 updates.push((app.clone(), provider));
             }
