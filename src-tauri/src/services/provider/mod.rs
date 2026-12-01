@@ -7858,6 +7858,8 @@ impl ProviderService {
         providers: &IndexMap<String, Provider>,
     ) -> Result<SwitchResult, AppError> {
         let _publication = cloudrelay::lock_publication(state);
+        // A dedicated route owns the shared DB row. The direct placement owns the client config.
+        let update_provider_row = !cloudrelay::has_route_placement(&app, &saved.id)?;
         let activation = cloudrelay::prepare_native(state, &app, saved)?
             .ok_or_else(|| AppError::Config("Missing CloudRelay provider placement".into()))?;
         let live = activation.live();
@@ -7867,7 +7869,9 @@ impl ProviderService {
             &app,
             crate::mode::current::Purpose::Direct,
         )?;
-        state.db.save_provider(&app, &activation.projection)?;
+        if update_provider_row {
+            state.db.save_provider(&app, &activation.projection)?;
+        }
         let written = match app {
             AppType::Claude => Self::switch_claude_direct(state, live, providers),
             AppType::Codex => Self::switch_codex_direct(state, live, providers),
@@ -7886,6 +7890,7 @@ impl ProviderService {
         };
         let result = match written {
             Ok(result) => result,
+            Err(error) if !update_provider_row => return Err(error),
             Err(error) => {
                 Self::keep_row_if_written(state, &app, &saved.id, Some(saved), Err(error))?;
                 unreachable!("a failed write always returns an error");

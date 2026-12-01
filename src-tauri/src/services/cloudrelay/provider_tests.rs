@@ -373,6 +373,7 @@ async fn check_protocol_default_changes(state: &AppState, origin: &str) {
 
     let open_code = AppType::OpenCode;
     let claude = AppType::Claude;
+    let codex = AppType::Codex;
     let id = card_id(origin, "1", "1");
     let with_responses = {
         let mut entries = state.cloudrelay.model_cache.entries.lock_recover();
@@ -402,6 +403,10 @@ async fn check_protocol_default_changes(state: &AppState, origin: &str) {
     controller::enter_with_route(state, &claude, false, Some(&id))
         .await
         .unwrap();
+    controller::enter_with_route(state, &codex, false, Some(&id))
+        .await
+        .unwrap();
+    controller::exit(state, &codex).await.unwrap();
     let before_placements = std::fs::read(placements_path()).unwrap();
     let before_route = state.db.get_provider_by_id(&id, &claude).unwrap().unwrap();
     assert_eq!(
@@ -454,5 +459,79 @@ async fn check_protocol_default_changes(state: &AppState, origin: &str) {
         Some("protocolChanged")
     );
 
+    controller::resync_route(state, &claude).await.unwrap();
+    assert!(
+        std::fs::read(placements_path()).unwrap() == before_placements,
+        "route resync changed the saved placement"
+    );
+    {
+        let _guard = controller::lock_settled(state, &claude).await.unwrap();
+        controller::switch_route_for_failover_locked(state, &claude, &id)
+            .await
+            .unwrap();
+    }
+    assert!(
+        std::fs::read(placements_path()).unwrap() == before_placements,
+        "enabling failover changed the saved placement"
+    );
+    controller::set_stack_member(state, &claude, &id, true)
+        .await
+        .unwrap();
+    assert!(
+        std::fs::read(placements_path()).unwrap() == before_placements,
+        "adding an existing route to the stack changed its placement"
+    );
+
+    controller::detach_all(state).await;
+    controller::startup(state).await;
+    assert!(crate::mode::current::mode_state(&claude).attached);
+    assert!(
+        std::fs::read(placements_path()).unwrap() == before_placements,
+        "reattaching saved routes changed their placements"
+    );
+
+    let new_member = card_id(origin, "1", "2");
+    assert!(!has_route_placement(&claude, &new_member).unwrap());
+    controller::set_stack_member(state, &claude, &new_member, true)
+        .await
+        .unwrap();
+    assert!(has_route_placement(&claude, &new_member).unwrap());
+    controller::set_stack_member(state, &claude, &new_member, false)
+        .await
+        .unwrap();
+
+    ProviderService::switch(state, codex.clone(), &id).unwrap();
+    let codex_route = state.db.get_provider_by_id(&id, &codex).unwrap().unwrap();
+    assert_eq!(
+        managed_meta(&codex_route).unwrap().protocol,
+        Some(Protocol::Chat)
+    );
+    let codex_direct = placed_native_provider(state, &codex, &id).unwrap().unwrap();
+    assert_eq!(
+        managed_meta(&codex_direct).unwrap().protocol,
+        Some(Protocol::Responses)
+    );
+    assert!(
+        proxy_credential(&state.cloudrelay, &codex, &codex_route, None)
+            .unwrap()
+            .is_some()
+    );
+
+    ProviderService::switch(state, open_code.clone(), &id).unwrap();
+    assert_eq!(
+        crate::opencode_config::get_providers().unwrap()[&id]["npm"],
+        "@ai-sdk/openai"
+    );
+    controller::set_route(state, &claude, &id).await.unwrap();
+    for app in [&open_code, &claude] {
+        let saved = state.db.get_provider_by_id(&id, app).unwrap().unwrap();
+        let meta = managed_meta(&saved).unwrap();
+        assert_eq!(meta.protocol, Some(Protocol::Responses), "{app}");
+        assert_eq!(meta.activation_disabled_reason, None, "{app}");
+    }
+
+    controller::set_stack_member(state, &claude, &id, false)
+        .await
+        .unwrap();
     controller::exit(state, &claude).await.unwrap();
 }

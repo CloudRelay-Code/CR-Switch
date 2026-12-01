@@ -141,9 +141,10 @@ pub async fn add_to_failover_queue(
         .await
         .map_err(|error| error.to_string())?;
     let provider = require_failover_provider(&state.db, &app_enum, &provider_id)?;
-    let activation =
-        crate::services::cloudrelay::providers::prepare_route(&state, &app_enum, &provider)
-            .map_err(|error| error.to_string())?;
+    let activation = crate::services::cloudrelay::providers::prepare_route_for_membership(
+        &state, &app_enum, &provider,
+    )
+    .map_err(|error| error.to_string())?;
     state.db.add_to_failover_queue(&app_enum, &provider_id)?;
     if let Some(activation) = activation {
         activation.commit();

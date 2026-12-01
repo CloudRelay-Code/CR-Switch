@@ -844,7 +844,8 @@ async fn enter_locked(
         match cloudrelay_providers::proxy_credential(&state.cloudrelay, app, &route, None) {
             Ok(Some(_)) => None,
             _ if op_name == op::ENTER => {
-                cloudrelay_providers::prepare_route(state, app, &route).map_err(err)?
+                cloudrelay_providers::prepare_route_for_membership(state, app, &route)
+                    .map_err(err)?
             }
             _ => {
                 return Err("CloudRelay credentials for the saved route are unavailable".to_string())
@@ -1152,11 +1153,36 @@ pub async fn switch_route_locked(
     app: &AppType,
     target: &Provider,
 ) -> Result<RouteSwitchResult, String> {
+    apply_route_locked(state, app, target, RouteUpdate::Select).await
+}
+
+enum RouteUpdate {
+    Select,
+    Failover,
+    Refresh,
+}
+
+async fn apply_route_locked(
+    state: &AppState,
+    app: &AppType,
+    target: &Provider,
+    update: RouteUpdate,
+) -> Result<RouteSwitchResult, String> {
     let mode = current::mode_state(app);
     if !mode.is_proxy() {
         return Err(format!("{} 不在代理模式", app.as_str()));
     }
-    let activation = cloudrelay_providers::prepare_route(state, app, target).map_err(err)?;
+    let activation = match update {
+        RouteUpdate::Select => cloudrelay_providers::prepare_route(state, app, target),
+        RouteUpdate::Failover => {
+            cloudrelay_providers::prepare_route_for_membership(state, app, target)
+        }
+        RouteUpdate::Refresh => {
+            cloudrelay_providers::proxy_credential(&state.cloudrelay, app, target, None)
+                .map(|_| None)
+        }
+    }
+    .map_err(err)?;
     let route = activation
         .as_ref()
         .map_or(target, |activation| &activation.projection);
@@ -1240,7 +1266,9 @@ pub(crate) async fn switch_route_for_failover_locked(
                 .to_string(),
         );
     }
-    switch_route_locked(state, app, &target).await.map(|_| ())
+    apply_route_locked(state, app, &target, RouteUpdate::Failover)
+        .await
+        .map(|_| ())
 }
 
 /// 指定代理路由（聚合模式下是默认那家），不管现在是什么模式。直连模式下只记下指针，下次进入
@@ -1415,7 +1443,8 @@ async fn set_stack_member_locked(
         check_stack_member(app, &target)?;
         stack::allocate_key(&mut next, &target);
         if !next.is_member(provider_id) {
-            activation = cloudrelay_providers::prepare_route(state, app, &target).map_err(err)?;
+            activation = cloudrelay_providers::prepare_route_for_membership(state, app, &target)
+                .map_err(err)?;
             next.members.push(provider_id.to_string());
         }
     } else {
@@ -1646,7 +1675,9 @@ pub async fn resync_route_locked(state: &AppState, app: &AppType) -> Result<(), 
     let Some((_, route)) = attached_route(state, app)? else {
         return Ok(());
     };
-    switch_route_locked(state, app, &route).await.map(|_| ())
+    apply_route_locked(state, app, &route, RouteUpdate::Refresh)
+        .await
+        .map(|_| ())
 }
 
 /// 代理模式下存好了 `provider` 的行：它是代理路由时按新行重写代理契约；在 Stack 名单里时，
@@ -1662,7 +1693,9 @@ pub async fn resync_saved_row_locked(
         return Ok(());
     }
     if mode.routes_to(&provider.id) {
-        return switch_route_locked(state, app, provider).await.map(|_| ());
+        return apply_route_locked(state, app, provider, RouteUpdate::Refresh)
+            .await
+            .map(|_| ());
     }
     let in_stack = stack::is_member(app, &provider.id).unwrap_or_else(|error| {
         log::warn!("读取 {} 的 Stack 模型失败: {error}", app.as_str());

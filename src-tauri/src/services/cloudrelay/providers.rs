@@ -818,6 +818,27 @@ pub(crate) fn prepare_route(
     app: &AppType,
     provider: &Provider,
 ) -> Result<Option<Activation>, AppError> {
+    prepare_route_inner(state, app, provider, false)
+}
+
+pub(crate) fn prepare_route_for_membership(
+    state: &AppState,
+    app: &AppType,
+    provider: &Provider,
+) -> Result<Option<Activation>, AppError> {
+    prepare_route_inner(state, app, provider, true)
+}
+
+pub(crate) fn has_route_placement(app: &AppType, id: &str) -> Result<bool, AppError> {
+    Ok(placements()?.contains_key(&placement_slot(app, id, PlacementKind::Route)))
+}
+
+fn prepare_route_inner(
+    state: &AppState,
+    app: &AppType,
+    provider: &Provider,
+    reuse_saved_route: bool,
+) -> Result<Option<Activation>, AppError> {
     if !reserved_id(&provider.id) && managed_meta(provider).is_none() {
         return Ok(None);
     }
@@ -826,12 +847,18 @@ pub(crate) fn prepare_route(
         .db
         .get_provider_by_id(&provider.id, app)?
         .ok_or(CloudRelayError::StaleSession)?;
+    if reuse_saved_route && has_route_placement(app, &provider.id)? {
+        proxy_credential(&state.cloudrelay, app, &provider, None)?;
+        return Ok(None);
+    }
     let generation = state.cloudrelay.catalog().generation;
     let mut activation = prepare(state, app, &provider, PlacementKind::Route)?;
     if let Some(activation) = activation.as_mut() {
         let needs_update = !same_transport(&provider, &activation.projection)
-            || managed_meta(&provider).and_then(|meta| meta.activation_disabled_reason.as_deref())
-                == Some("credentialChanged");
+            || matches!(
+                managed_meta(&provider).and_then(|meta| meta.activation_disabled_reason.as_deref()),
+                Some("credentialChanged" | "protocolChanged")
+            );
         if needs_update {
             state.db.save_provider(app, &activation.projection)?;
             activation.previous_route_row = Some((state.db.clone(), provider, generation));
