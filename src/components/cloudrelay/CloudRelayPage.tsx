@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import {
   Copy,
   ExternalLink,
@@ -20,6 +20,8 @@ import {
   CloudRelayKeyBadges,
   cloudRelayPlatformName,
 } from "./CloudRelayKeyBadges";
+
+const MAX_TIMEOUT_DELAY_MS = 2_147_483_647;
 
 const recommendedPlatforms = Object.freeze<Partial<Record<AppId, string>>>({
   claude: "anthropic",
@@ -63,6 +65,33 @@ export function CloudRelayPage({
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState("");
   const keys = status?.keys ?? [];
+  const [, refreshExpiry] = useReducer((version: number) => version + 1, 0);
+  const now = Date.now();
+  const nextExpiry = keys.reduce((earliest, key) => {
+    const expiresAt = key.expiresAt ? Date.parse(key.expiresAt) : Number.NaN;
+    return expiresAt > now ? Math.min(earliest, expiresAt) : earliest;
+  }, Number.POSITIVE_INFINITY);
+
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+
+    let timer: number | undefined;
+    const schedule = () => {
+      const remaining = nextExpiry - Date.now();
+      if (remaining <= 0) {
+        refreshExpiry();
+        return;
+      }
+      timer = window.setTimeout(
+        schedule,
+        Math.min(remaining, MAX_TIMEOUT_DELAY_MS),
+      );
+    };
+
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [nextExpiry]);
+
   const query = search.trim().toLocaleLowerCase();
   const filtered = keys.filter((item) =>
     [
@@ -224,6 +253,7 @@ export function CloudRelayPage({
                 <KeyRow
                   key={key.id}
                   item={key}
+                  now={now}
                   onCopy={onCopy}
                   onOpenClient={onOpenClient}
                 />
@@ -238,15 +268,17 @@ export function CloudRelayPage({
 
 function KeyRow({
   item,
+  now,
   onCopy,
   onOpenClient,
 }: {
   item: CloudRelayKey;
+  now: number;
   onCopy: (id: string) => void;
   onOpenClient: (app: AppId) => void;
 }) {
   const { t } = useTranslation();
-  const expired = item.expiresAt && Date.parse(item.expiresAt) <= Date.now();
+  const expired = item.expiresAt && Date.parse(item.expiresAt) <= now;
   const state = expired
     ? "expired"
     : item.status === "active"

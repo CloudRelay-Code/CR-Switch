@@ -246,6 +246,12 @@ function App() {
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
   const [currentView, setCurrentView] = useState<View>(readStoredView);
   const cloudRelay = useCloudRelay();
+  const refreshCloudRelayStatus = cloudRelay.refreshStatus;
+  useEffect(() => {
+    if (currentView === "cloudrelay") {
+      void refreshCloudRelayStatus({ cancelRefetch: false });
+    }
+  }, [currentView, refreshCloudRelayStatus]);
   const [cloudRelayLoginOpen, setCloudRelayLoginOpen] = useState(false);
   const [deepLinkBlocking, setDeepLinkBlocking] = useState(true);
   const [startupNoticeBlocking, setStartupNoticeBlocking] = useState(true);

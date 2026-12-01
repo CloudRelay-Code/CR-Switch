@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
@@ -278,5 +278,35 @@ describe("CloudRelay dashboard", () => {
         name: /^Claude(?: Code)? cloudrelay\.reasons\.requiresRouting$/,
       }),
     ).toBeInTheDocument();
+  });
+
+  it("removes the recommendation when a visible Key reaches its expiration", () => {
+    vi.useFakeTimers();
+    try {
+      const now = new Date("2026-12-01T08:00:00Z");
+      vi.setSystemTime(now);
+      const client = { appId: "codex", compatible: true } as const;
+      renderKeys([
+        fixtureKey("Expiring key", "openai", [client], {
+          expiresAt: new Date(now.getTime() + 3_000).toISOString(),
+        }),
+        fixtureKey("Long-lived key", "openai", [client]),
+      ]);
+      const expiring = keyRow("Expiring key");
+      expect(expiring).toHaveClass("border-action");
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+      expect(expiring).toHaveClass("border-border");
+      expect(
+        within(expiring).queryByText("cloudrelay.recommended"),
+      ).not.toBeInTheDocument();
+      expect(
+        within(expiring).getByText("cloudrelay.keyStatus.expired"),
+      ).toBeInTheDocument();
+      expect(keyRow("Long-lived key")).toHaveClass("border-action");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
