@@ -99,6 +99,49 @@ fn files_containing(root: &Path, needle: &str) -> HashSet<PathBuf> {
 }
 
 #[test]
+fn cloudrelay_compat_model_selection_falls_back_to_chat() {
+    let catalog = CloudRelayCatalog {
+        account: None,
+        keys: Vec::new(),
+        model_base_url: None,
+        generation: 0,
+        persistent: true,
+    };
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "••••", "status": "active"
+    }))
+    .unwrap();
+    let models = HashMap::from([(
+        "/v1/models".to_string(),
+        compatibility::parse_models(&json!({"data": [
+            {"id": "gpt-chat", "supported_endpoint_types": ["openai-chat"]},
+            {"id": "gpt-unknown", "supported_endpoint_types": ["future-api"]}
+        ]})),
+    )]);
+
+    let (protocol, selected) =
+        compatible_models(&AppType::OpenCode, &catalog, &key, Some(&models), false).unwrap();
+    assert_eq!(protocol, Protocol::Chat);
+    assert_eq!(
+        selected
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>(),
+        ["gpt-chat"]
+    );
+    let empty = HashMap::from([("/v1/models".to_string(), Vec::new())]);
+    assert_eq!(
+        compatible_models(&AppType::OpenCode, &catalog, &key, Some(&empty), false).unwrap_err(),
+        Reason::NoCompatibleModel
+    );
+    assert_eq!(
+        compatible_models(&AppType::OpenCode, &catalog, &key, None, false).unwrap_err(),
+        Reason::ModelCatalogUnavailable
+    );
+}
+
+#[test]
 #[serial]
 fn cloudrelay_activation_restores_the_route_projection_after_logout() {
     let _home = TestHome::new();

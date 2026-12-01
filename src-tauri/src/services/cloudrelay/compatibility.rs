@@ -159,7 +159,8 @@ pub(crate) fn endpoint_base(base_url: &str, platform: &str, protocol: Protocol) 
 pub(crate) struct Model {
     pub(crate) id: String,
     pub(crate) label: String,
-    advertised_protocols: Vec<Protocol>,
+    // Only missing or null metadata allows the platform fallback.
+    advertised_protocols: Option<Vec<Protocol>>,
 }
 
 fn advertised_protocol(delimiter: &str) -> Option<Protocol> {
@@ -226,9 +227,10 @@ pub(crate) fn parse_models(body: &Value) -> Vec<Model> {
             {
                 return None;
             }
-            let capabilities = entry
+            let endpoint_types = entry
                 .get("supported_endpoint_types")
-                .and_then(Value::as_array);
+                .filter(|value| !value.is_null());
+            let capabilities = endpoint_types.and_then(Value::as_array);
             if capabilities
                 .and_then(|types| types.first())
                 .and_then(Value::as_str)
@@ -253,12 +255,14 @@ pub(crate) fn parse_models(body: &Value) -> Vec<Model> {
             Some(Model {
                 id: id.to_string(),
                 label: label.to_string(),
-                advertised_protocols: capabilities
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .filter_map(advertised_protocol)
-                    .collect(),
+                advertised_protocols: endpoint_types.map(|_| {
+                    capabilities
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .filter_map(advertised_protocol)
+                        .collect()
+                }),
             })
         })
         .collect()
@@ -277,8 +281,8 @@ pub(crate) fn match_model(
     {
         return false;
     }
-    if !model.advertised_protocols.is_empty() {
-        return model.advertised_protocols.contains(&protocol);
+    if let Some(protocols) = &model.advertised_protocols {
+        return protocols.contains(&protocol);
     }
     if platform != "composite" {
         return true;

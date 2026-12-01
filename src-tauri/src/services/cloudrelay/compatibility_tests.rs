@@ -179,6 +179,7 @@ fn cloudrelay_compat_requires_visible_text_model() {
     let body = serde_json::json!({ "data": [
         {"id":"gpt-relay"}, {"id":"text-embedding-3-large"},
         {"id":"gpt-image-1"}, {"id":"private", "visibility":"hide"},
+        {"id":"media-alias", "supported_endpoint_types":["image-generation", "openai-chat"]},
         {"id":"text-alias", "supported_endpoint_types":["openai"]},
         {"id":"invalid\nmulti"}, {"id":"gpt-relay"},
     ] });
@@ -211,6 +212,55 @@ fn cloudrelay_compat_requires_visible_text_model() {
     ]}));
     assert_eq!(gemini[0].id, "gemini-pro");
     assert_eq!(gemini.len(), 1);
+}
+
+#[test]
+fn cloudrelay_compat_endpoint_metadata_constrains_models() {
+    let models = parse_models(&serde_json::json!({"data": [
+        {"id": "gpt-unlisted"},
+        {"id": "gpt-null", "supported_endpoint_types": null},
+        {"id": "gpt-empty", "supported_endpoint_types": []},
+        {"id": "gpt-unknown", "supported_endpoint_types": ["interactions"]},
+        {"id": "gpt-malformed", "supported_endpoint_types": "openai-responses"},
+        {"id": "gpt-chat", "supported_endpoint_types": ["openai-chat", "future-api"]},
+        {"id": "public-alias"},
+        {"id": "public-responses", "supported_endpoint_types": ["openai-responses"]},
+        {"id": "messages-alias", "supported_endpoint_types": ["anthropic-messages"]}
+    ]}));
+    let supports = |app: &AppType, platform: &str, protocol, id: &str| {
+        let model = models.iter().find(|model| model.id == id).unwrap();
+        match_model(app, platform, protocol, model)
+    };
+    let opencode = |platform, protocol, id| supports(&AppType::OpenCode, platform, protocol, id);
+    for id in ["gpt-unlisted", "gpt-null"] {
+        assert!(opencode("openai", Protocol::Responses, id));
+        assert!(opencode("composite", Protocol::Chat, id));
+    }
+    for id in ["gpt-empty", "gpt-unknown", "gpt-malformed"] {
+        assert!(!opencode("openai", Protocol::Responses, id), "{id}");
+        assert!(!opencode("openai", Protocol::Chat, id), "{id}");
+        assert!(!opencode("composite", Protocol::Chat, id), "{id}");
+    }
+    assert!(opencode("openai", Protocol::Chat, "gpt-chat"));
+    assert!(!opencode("openai", Protocol::Responses, "gpt-chat"));
+    assert!(!opencode("composite", Protocol::Chat, "public-alias"));
+    assert!(opencode(
+        "composite",
+        Protocol::Responses,
+        "public-responses"
+    ));
+    assert!(supports(
+        &AppType::Claude,
+        "anthropic",
+        Protocol::Messages,
+        "messages-alias"
+    ));
+    assert!(!supports(
+        &AppType::ClaudeDesktop,
+        "anthropic",
+        Protocol::Messages,
+        "messages-alias"
+    ));
 }
 
 #[test]
