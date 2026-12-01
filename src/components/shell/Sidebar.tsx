@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   BookOpen,
   ChartColumn,
-  Cloud,
   ChevronsLeft,
   ChevronsRight,
   Database,
@@ -28,7 +27,7 @@ import type { VisibleApps } from "@/types";
 import { orderAppIds } from "@/config/appConfig";
 import type { GlobalPage, SettingsSection, View } from "@/lib/navigation";
 import { isAppPage } from "@/lib/navigation";
-import { SkillsIcon } from "@/components/BrandIcons";
+import { CloudRelayAccountIcon, SkillsIcon } from "@/components/BrandIcons";
 import { useSidebarCollapsed } from "@/hooks/useSidebarCollapsed";
 import { useMoneyFormat } from "@/hooks/useMoneyFormat";
 import { useSettingsQuery } from "@/lib/query";
@@ -273,7 +272,7 @@ function MainDirectory({
     trailingLabel?: string;
     alert?: string;
   }[] = [
-    { page: "cloudrelay", label: "CloudRelay", icon: Cloud },
+    { page: "cloudrelay", label: "CloudRelay", icon: CloudRelayAccountIcon },
     { page: "mcp", label: "MCP", icon: Server },
     { page: "skills", label: t("nav.skills"), icon: SkillsIcon },
     { page: "plugins", label: t("nav.plugins"), icon: Puzzle },

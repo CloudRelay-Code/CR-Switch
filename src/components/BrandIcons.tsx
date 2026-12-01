@@ -4,6 +4,7 @@ interface IconProps {
 }
 
 // 导入本地 SVG 图标
+import CloudRelayAccountSvg from "@/assets/icons/cloudrelay-account.svg";
 import ClaudeSvg from "@/icons/extracted/claude.svg?url";
 import OpenAISvg from "@/icons/extracted/openai.svg?url";
 import GeminiSvg from "@/icons/extracted/gemini.svg?url";
@@ -57,6 +58,19 @@ export function OpenClawIcon({ size = 16, className = "" }: IconProps) {
       className={className}
       alt="OpenClaw"
       loading="lazy"
+    />
+  );
+}
+
+export function CloudRelayAccountIcon({ size = 16, className }: IconProps) {
+  return (
+    <img
+      src={CloudRelayAccountSvg}
+      width={size}
+      height={size}
+      className={className}
+      alt=""
+      draggable={false}
     />
   );
 }

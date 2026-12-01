@@ -1,17 +1,11 @@
 import { useState } from "react";
-import {
-  Cloud,
-  Copy,
-  ExternalLink,
-  LogIn,
-  RefreshCw,
-  Search,
-} from "lucide-react";
+import { Copy, ExternalLink, LogIn, RefreshCw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getAppLabel } from "@/config/appConfig";
 import type { AppId } from "@/lib/api/types";
 import type { CloudRelayKey, CloudRelayStatus } from "@/lib/api/cloudrelay";
 import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
+import { CloudRelayAccountIcon } from "@/components/BrandIcons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -73,10 +67,7 @@ export function CloudRelayPage({
               id="cloudrelay-title"
               className="flex items-center gap-2 text-xl font-semibold text-fg-1"
             >
-              <Cloud
-                aria-hidden="true"
-                className="size-5 text-blue-600 dark:text-blue-400"
-              />
+              <CloudRelayAccountIcon size={20} className="shrink-0" />
               CloudRelay
             </h1>
             {status?.account && (
