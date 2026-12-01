@@ -611,20 +611,33 @@ it("removes the recommendation when a visible Key reaches its expiration", () =>
 });
 ```
 
-在 `tests/integration/App.test.tsx` 的 `App integration with MSW` 中加入用例，使用现成的 `renderApp` 和 `sidebarApp`，模拟本地 IPC 在同一目录版本返回新的路由兼容状态。
+在 `tests/integration/App.test.tsx` 中导入包版本，将下列用例放在现有的基础供应商流程用例后。通过 MSW 挂住路由切换前的状态请求，验证重新进页会读取同一目录版本下的最新兼容性。
 
 ```tsx
+import { version as appVersion } from "../../package.json";
+
 it("reads CloudRelay client compatibility again after reopening the page", async () => {
   const { default: App } = await import("@/App");
   setSettings({
     firstRunNoticeConfirmed: true,
     newLayoutNoticeConfirmed: true,
-    whatsNewSeenVersion: "4.0.46",
+    whatsNewSeenVersion: appVersion,
   });
+  const statusQueryKey = ["cloudrelay", "status"] as const;
   let compatible = false;
+  let staleResponseBarrier: Promise<void> | undefined;
+  let capturedStaleStatus = false;
   server.use(
-    http.post("http://tauri.local/cloudrelay_get_status", () =>
-      HttpResponse.json({
+    http.post("http://tauri.local/cloudrelay_get_status", async () => {
+      const compatibleAtDispatch = compatible;
+      if (staleResponseBarrier) {
+        const barrier = staleResponseBarrier;
+        staleResponseBarrier = undefined;
+        capturedStaleStatus = true;
+        await barrier;
+      }
+
+      return HttpResponse.json({
         phase: "signedIn",
         account: { id: "42", email: "fixture@example.invalid" },
         keys: [
@@ -637,8 +650,8 @@ it("reads CloudRelay client compatibility again after reopening the page", async
             clients: [
               {
                 appId: "claude",
-                compatible,
-                reason: compatible ? undefined : "requiresRouting",
+                compatible: compatibleAtDispatch,
+                reason: compatibleAtDispatch ? undefined : "requiresRouting",
               },
             ],
           },
@@ -649,8 +662,8 @@ it("reads CloudRelay client compatibility again after reopening the page", async
         generation: 7,
         persistent: true,
         syncing: false,
-      }),
-    ),
+      });
+    }),
   );
   const { client } = renderApp(App);
   fireEvent.click(sidebarApp("CloudRelay"));
@@ -660,21 +673,33 @@ it("reads CloudRelay client compatibility again after reopening the page", async
     }),
   ).toBeInTheDocument();
   await waitFor(() =>
-    expect(client.isFetching({ queryKey: ["cloudrelay", "status"] })).toBe(0),
+    expect(client.isFetching({ queryKey: statusQueryKey })).toBe(0),
   );
 
   fireEvent.click(sidebarApp("Codex"));
   await screen.findByTestId("provider-list");
-  compatible = true;
-  fireEvent.click(sidebarApp("CloudRelay"));
-  expect(
-    await screen.findByRole("button", {
-      name: "Claude Code cloudrelay.recommended",
-    }),
-  ).toBeInTheDocument();
-  expect(
-    screen.queryByText("cloudrelay.reasons.requiresRouting"),
-  ).not.toBeInTheDocument();
+
+  let releaseStaleStatus!: () => void;
+  staleResponseBarrier = new Promise<void>((resolve) => {
+    releaseStaleStatus = resolve;
+  });
+  const pendingStatus = client.refetchQueries({ queryKey: statusQueryKey });
+  try {
+    await waitFor(() => expect(capturedStaleStatus).toBe(true));
+    compatible = true;
+    fireEvent.click(sidebarApp("CloudRelay"));
+    expect(
+      await screen.findByRole("button", {
+        name: "Claude Code cloudrelay.recommended",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("cloudrelay.reasons.requiresRouting"),
+    ).not.toBeInTheDocument();
+  } finally {
+    releaseStaleStatus();
+    await pendingStatus;
+  }
 });
 ```
 
@@ -720,13 +745,14 @@ useEffect(() => {
 
 ### 3.4　在进入全局页时刷新本地兼容性
 
-在 `src/App.tsx` 的 `const cloudRelay = useCloudRelay();` 后添加下列代码。`refreshStatus` 是 hook 暴露的稳定 React Query `refetch`，`cancelRefetch: false` 复用进行中的读取。回归用例直接覆盖导航入口。
+在 `src/App.tsx` 的 `const cloudRelay = useCloudRelay();` 后添加下列代码。沿用 React Query 的默认 refetch 行为。已有状态缓存时，重进页面从新的读取获取兼容性，路由切换前尚未完成的查询结果会被取消。
 
 ```ts
 const refreshCloudRelayStatus = cloudRelay.refreshStatus;
 useEffect(() => {
   if (currentView === "cloudrelay") {
-    void refreshCloudRelayStatus({ cancelRefetch: false });
+    // 取消返回页面前已发出的刷新，避免沿用旧路由模式的兼容状态。
+    void refreshCloudRelayStatus();
   }
 }, [currentView, refreshCloudRelayStatus]);
 ```
