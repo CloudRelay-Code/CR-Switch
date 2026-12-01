@@ -174,6 +174,39 @@ describe("ProviderList Component", () => {
     onOpenWebsite: vi.fn(),
   };
 
+  it.each(["credentialChanged", "protocolChanged"])(
+    "offers explicit re-enable for a CloudRelay %s notice",
+    (reason) => {
+      const saved = createProvider({
+        id: "cloudrelay-fixture",
+        meta: { cloudrelay: { activationDisabledReason: reason } },
+      });
+      useDragSortMock.mockReturnValue({
+        sortedProviders: [saved],
+        sensors: [],
+        handleDragEnd: vi.fn(),
+      });
+      const onSwitch = vi.fn();
+      renderWithQueryClient(
+        <ProviderList
+          {...baseProps}
+          currentProviderId={saved.id}
+          providers={{ [saved.id]: saved }}
+          appId="claude"
+          onSwitch={onSwitch}
+        />,
+      );
+
+      const item = lastProps(saved.id)?.presentation.menuItems?.find(
+        (entry: { key: string }) => entry.key === "reenableCloudRelay",
+      );
+      expect(item?.label).toBe("cloudrelay.reenable");
+      item.onSelect();
+      expect(onSwitch).toHaveBeenCalledTimes(1);
+      expect(onSwitch).toHaveBeenCalledWith(saved);
+    },
+  );
+
   it.each([false, true])(
     "keeps account login inside the add-provider flow with existing providers: %s",
     (hasProvider) => {

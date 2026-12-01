@@ -10,6 +10,7 @@ import type {
 } from "@dnd-kit/core";
 import type { Provider } from "@/types";
 import type { AppId } from "@/lib/api";
+import { isCloudRelayReenableReason } from "@/lib/api/cloudrelay";
 import { cn } from "@/lib/utils";
 import { ProviderIconBox } from "@/components/ProviderIconBox";
 import { CloudRelayKeyBadges } from "@/components/cloudrelay/CloudRelayKeyBadges";
@@ -269,7 +270,7 @@ export function ProviderCard({
       ["remove", "disable", "queueRemove", "stackRemove"].includes(key);
     const disabledReason = cloudRelay.detached
       ? t("cloudrelay.detached")
-      : cloudRelay.activationDisabledReason === "credentialChanged" ||
+      : isCloudRelayReenableReason(cloudRelay.activationDisabledReason) ||
           cloudRelay.activationDisabledReason === "requiresRouting"
         ? undefined
         : cloudRelay.activationDisabledReason

@@ -60,7 +60,8 @@
       "noCompatibleModel": "Kein kompatibles Modell",
       "credentialStoreUnavailable": "Anmeldedatenspeicher nicht verfügbar",
       "requiresRouting": "Routingmodus erforderlich",
-      "credentialChanged": "Anmeldedaten geändert. Aktiviere diesen Schlüssel erneut."
+      "credentialChanged": "Anmeldedaten geändert. Aktiviere diesen Schlüssel erneut.",
+      "protocolChanged": "Das Standardprotokoll hat sich geändert. Aktiviere diesen Schlüssel erneut, um es zu verwenden."
     },
     "errors": {
       "generic": "CloudRelay konnte die Aktion nicht abschließen.",

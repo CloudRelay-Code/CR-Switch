@@ -10,6 +10,12 @@ export interface CloudRelayKeyMetadata {
   activationDisabledReason?: string | null;
 }
 
+export function isCloudRelayReenableReason(
+  reason: CloudRelayKeyMetadata["activationDisabledReason"],
+) {
+  return reason === "credentialChanged" || reason === "protocolChanged";
+}
+
 export interface CloudRelayKey extends CloudRelayKeyMetadata {
   id: string;
   name: string;

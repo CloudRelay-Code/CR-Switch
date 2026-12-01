@@ -60,7 +60,8 @@
       "noCompatibleModel": "沒有相容的模型",
       "credentialStoreUnavailable": "系統憑證儲存無法使用",
       "requiresRouting": "需要路由模式",
-      "credentialChanged": "憑證已變更，請重新啟用此 Key。"
+      "credentialChanged": "憑證已變更，請重新啟用此 Key。",
+      "protocolChanged": "預設協定已變更。重新啟用此 Key 即可套用。"
     },
     "errors": {
       "generic": "CloudRelay 暫時無法完成此操作。",

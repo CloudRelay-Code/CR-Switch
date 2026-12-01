@@ -60,7 +60,8 @@
       "noCompatibleModel": "No compatible model",
       "credentialStoreUnavailable": "System credential store unavailable",
       "requiresRouting": "Requires routing mode",
-      "credentialChanged": "Credentials changed. Re-enable this key."
+      "credentialChanged": "Credentials changed. Re-enable this key.",
+      "protocolChanged": "The default protocol has changed. Re-enable this key to apply it."
     },
     "errors": {
       "generic": "CloudRelay could not complete this action.",

@@ -60,7 +60,8 @@
       "noCompatibleModel": "没有兼容的模型",
       "credentialStoreUnavailable": "系统凭证存储不可用",
       "requiresRouting": "需要路由模式",
-      "credentialChanged": "凭证已变更，请重新启用此 Key。"
+      "credentialChanged": "凭证已变更，请重新启用此 Key。",
+      "protocolChanged": "默认协议已变更。重新启用此 Key 即可应用。"
     },
     "errors": {
       "generic": "CloudRelay 暂无法完成此操作。",

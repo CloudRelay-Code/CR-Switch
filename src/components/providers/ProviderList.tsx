@@ -22,6 +22,7 @@ import { toast } from "@/lib/toast";
 import type { OpenClawProviderConfig, Provider } from "@/types";
 import { getOpencodeDeclaredModels } from "@/components/providers/forms/helpers/opencodeFormUtils";
 import type { AppId } from "@/lib/api";
+import { isCloudRelayReenableReason } from "@/lib/api/cloudrelay";
 import { providersApi } from "@/lib/api/providers";
 import {
   extractErrorMessage,
@@ -643,8 +644,9 @@ export function ProviderList({
       provider={provider}
       appId={appId}
       presentation={
-        provider.meta?.cloudrelay?.activationDisabledReason ===
-        "credentialChanged"
+        isCloudRelayReenableReason(
+          provider.meta?.cloudrelay?.activationDisabledReason,
+        )
           ? {
               ...presentation,
               menuItems: [

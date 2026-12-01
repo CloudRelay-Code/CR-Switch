@@ -60,7 +60,8 @@
       "noCompatibleModel": "호환 모델 없음",
       "credentialStoreUnavailable": "시스템 자격 증명 저장소를 사용할 수 없습니다",
       "requiresRouting": "라우팅 모드가 필요합니다",
-      "credentialChanged": "자격 증명이 변경되었습니다. 키를 다시 활성화하세요."
+      "credentialChanged": "자격 증명이 변경되었습니다. 키를 다시 활성화하세요.",
+      "protocolChanged": "기본 프로토콜이 변경되었습니다. 적용하려면 이 키를 다시 활성화하세요."
     },
     "errors": {
       "generic": "CloudRelay 작업을 완료하지 못했습니다.",

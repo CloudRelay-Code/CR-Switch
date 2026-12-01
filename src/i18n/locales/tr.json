@@ -60,7 +60,8 @@
       "noCompatibleModel": "Uyumlu model yok",
       "credentialStoreUnavailable": "Kimlik bilgisi deposu kullanılamıyor",
       "requiresRouting": "Yönlendirme modu gerekli",
-      "credentialChanged": "Kimlik bilgileri değişti. Anahtarı yeniden etkinleştir."
+      "credentialChanged": "Kimlik bilgileri değişti. Anahtarı yeniden etkinleştir.",
+      "protocolChanged": "Varsayılan protokol değişti. Uygulamak için bu anahtarı yeniden etkinleştir."
     },
     "errors": {
       "generic": "CloudRelay işlemi tamamlayamadı.",

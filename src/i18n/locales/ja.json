@@ -60,7 +60,8 @@
       "noCompatibleModel": "対応モデルがありません",
       "credentialStoreUnavailable": "資格情報ストアを利用できません",
       "requiresRouting": "ルーティングモードが必要です",
-      "credentialChanged": "資格情報が変わりました。キーを再度有効にしてください。"
+      "credentialChanged": "資格情報が変わりました。キーを再度有効にしてください。",
+      "protocolChanged": "既定のプロトコルが変わりました。適用するには、このキーを再度有効にしてください。"
     },
     "errors": {
       "generic": "CloudRelay で操作を完了できませんでした。",
