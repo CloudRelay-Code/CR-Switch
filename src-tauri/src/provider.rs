@@ -611,6 +611,9 @@ mod auth_kind_fields {
 /// 供应商元数据
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProviderMeta {
+    /// Non-secret metadata for locally managed CloudRelay API keys.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloudrelay: Option<CloudRelayProviderMeta>,
     /// 自定义端点列表（按 URL 去重存储）
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub custom_endpoints: HashMap<String, crate::settings::CustomEndpoint>,
@@ -759,6 +762,29 @@ pub struct ProviderMeta {
         skip_serializing_if = "Option::is_none"
     )]
     pub stack_models: Option<Vec<ClaudeStackModel>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudRelayProviderMeta {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_rate_multiplier: Option<String>,
+    #[serde(default)]
+    pub detached: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activation_disabled_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) key_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) native_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) protocol: Option<crate::services::cloudrelay::compatibility::Protocol>,
 }
 
 /// Stack 模式下 Claude Code 供应商发布的一个模型。

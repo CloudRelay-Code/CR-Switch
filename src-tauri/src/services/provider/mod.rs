@@ -37,6 +37,7 @@ use crate::app_config::AppType;
 use crate::database::UnreadableEntry;
 use crate::error::AppError;
 use crate::provider::{Provider, ProviderMeta, UsageResult};
+use crate::services::cloudrelay::providers as cloudrelay;
 use crate::services::mcp::McpService;
 use crate::settings::CustomEndpoint;
 use crate::store::AppState;
@@ -347,6 +348,26 @@ mod tests {
                  wire_api = \"chat\"\n"
             )
         })
+    }
+
+    #[test]
+    #[serial]
+    fn cloudrelay_native_pi_readback_does_not_persist_key() {
+        with_test_home(|state, _| {
+            let id = cloudrelay::card_id("https://vpsairobot.com", "11", "23");
+            let secret = "synthetic-cloudrelay-pi-readback-key";
+            let config = json!({
+                "baseUrl": "https://vpsairobot.com/v1",
+                "apiKey": secret,
+                "api": "openai-completions",
+                "models": [{"id": "example"}]
+            });
+            crate::pi_config::insert_pi_provider(&id, &config).unwrap();
+            assert!(!ProviderService::list(state, AppType::Pi)
+                .unwrap()
+                .contains_key(&id));
+            assert!(!state.db.export_sql_string().unwrap().contains(secret));
+        });
     }
 
     fn break_stored_settings(state: &AppState, app: &str, id: &str) -> String {
@@ -5799,6 +5820,29 @@ wire_api = "responses"
 }
 
 impl ProviderService {
+    fn ensure_manual_provider_id(app: &AppType, id: &str) -> Result<(), AppError> {
+        if cloudrelay::reserved_id(id)
+            || (*app == AppType::Codebuddy
+                && cloudrelay::codebuddy_native_slots()?.contains_key(id))
+        {
+            return Err(AppError::localized(
+                "cloudrelay.provider.managed",
+                "请通过 CloudRelay 页面管理此供应商",
+                "Manage this provider from the CloudRelay page",
+            ));
+        }
+        Ok(())
+    }
+
+    fn ensure_manual_provider(app: &AppType, provider: &Provider) -> Result<(), AppError> {
+        Self::ensure_manual_provider_id(app, &provider.id)?;
+        if cloudrelay::managed_meta(provider).is_some() {
+            return Err(AppError::InvalidInput(
+                "CloudRelay metadata is managed by the account catalog".into(),
+            ));
+        }
+        Ok(())
+    }
     pub(crate) fn managed_codex_oauth_account_id(provider: &Provider) -> Option<String> {
         provider
             .meta
@@ -5951,13 +5995,29 @@ impl ProviderService {
                     return Ok(state.db.get_provider_rows(&app_type)?.readable);
                 }
             };
+            let slots = if app_type == AppType::Codebuddy {
+                // A real model ID may have been written by a CloudRelay card.
+                // If the local ledger is unavailable, skip native backfill.
+                match cloudrelay::codebuddy_native_slots() {
+                    Ok(slots) => slots,
+                    Err(error) => {
+                        log::warn!("Could not read CloudRelay CodeBuddy placements: {error}");
+                        return Ok(saved);
+                    }
+                }
+            } else {
+                Default::default()
+            };
             let nicknames = if app_type == AppType::Kimi {
                 crate::services::kimi_oauth::account_nicknames()
             } else {
                 Default::default()
             };
             for (id, config) in &native {
-                if !saved.contains_key(id) {
+                if !cloudrelay::reserved_id(id)
+                    && !slots.contains_key(id)
+                    && !saved.contains_key(id)
+                {
                     let name = config.get("name").and_then(Value::as_str).unwrap_or(id);
                     saved.insert(
                         id.clone(),
@@ -5966,6 +6026,9 @@ impl ProviderService {
                 }
             }
             for (id, provider) in &mut saved {
+                if cloudrelay::reserved_id(id) || slots.contains_key(id) {
+                    continue;
+                }
                 if let Some(config) = native.get(id) {
                     if let Some(name) = config.get("name").and_then(Value::as_str) {
                         provider.name = name.into();
@@ -6016,7 +6079,7 @@ impl ProviderService {
             }
         };
         for (id, config) in &native {
-            if !saved.contains_key(id) {
+            if !cloudrelay::reserved_id(id) && !saved.contains_key(id) {
                 saved.insert(
                     id.clone(),
                     Provider::with_id(id.clone(), id.clone(), config.clone(), None),
@@ -6024,6 +6087,9 @@ impl ProviderService {
             }
         }
         for (id, provider) in &mut saved {
+            if cloudrelay::reserved_id(id) {
+                continue;
+            }
             let before = (
                 provider.settings_config.clone(),
                 Self::provider_live_config_managed(provider),
@@ -6172,6 +6238,7 @@ impl ProviderService {
 
     /// 新增供应商之前的规范化和校验，`add` 和 `add_without_switching` 共用。
     fn prepare_new_provider(app_type: &AppType, provider: &mut Provider) -> Result<(), AppError> {
+        Self::ensure_manual_provider(app_type, provider)?;
         // Normalize Claude model keys
         Self::normalize_provider_if_claude(app_type, provider);
         Self::validate_provider_settings(app_type, provider)?;
@@ -6210,6 +6277,7 @@ impl ProviderService {
         add_to_live: bool,
     ) -> Result<bool, AppError> {
         let _native_guard = lock_native_provider_operations(state, &app_type);
+        Self::ensure_manual_provider(&app_type, &provider)?;
         if app_type == AppType::Kimi
             && crate::kimi_config::is_official_provider(&provider.settings_config)
         {
@@ -6448,7 +6516,8 @@ impl ProviderService {
         provider_id: Option<&str>,
         meta: Option<&ProviderMeta>,
     ) -> Result<EditorView, AppError> {
-        match app_type {
+        let _publication = cloudrelay::lock_publication(state);
+        let mut view = match &app_type {
             AppType::Claude => claude_editor::view(state, settings_config),
             AppType::Codex => {
                 let stored_meta = match (meta, provider_id) {
@@ -6472,7 +6541,9 @@ impl ProviderService {
                 "{} 的编辑器还不支持按关键字段显示",
                 other.as_str()
             ))),
-        }
+        }?;
+        cloudrelay::redact_editor_view(state, &app_type, &mut view.settings)?;
+        Ok(view)
     }
 
     /// 编辑已有供应商时给 [`Self::editor_view`] 的 `category`：按库里那一行，用切换时同一个
@@ -6519,6 +6590,7 @@ impl ProviderService {
         add_to_live: bool,
         editor: Option<EditorSave>,
     ) -> Result<bool, AppError> {
+        Self::ensure_manual_provider(&app_type, &provider)?;
         match (app_type, editor) {
             (AppType::Claude, Some(editor)) => {
                 Self::add_claude_from_editor(state, provider, editor)
@@ -6548,6 +6620,10 @@ impl ProviderService {
         provider: Provider,
         editor: Option<EditorSave>,
     ) -> Result<bool, AppError> {
+        Self::ensure_manual_provider(&app_type, &provider)?;
+        if let Some(id) = original_id {
+            Self::ensure_manual_provider_id(&app_type, id)?;
+        }
         match (app_type, editor) {
             (AppType::Claude, Some(editor))
                 if original_id.is_none_or(|original| original == provider.id) =>
@@ -6828,6 +6904,10 @@ impl ProviderService {
         provider: Provider,
     ) -> Result<bool, AppError> {
         let _native_guard = lock_native_provider_operations(state, &app_type);
+        Self::ensure_manual_provider(&app_type, &provider)?;
+        if let Some(id) = original_id {
+            Self::ensure_manual_provider_id(&app_type, id)?;
+        }
         let mut provider = provider;
         if app_type == AppType::Kimi {
             // Official cards come from signing in. Their models, name and notes are
@@ -7155,6 +7235,7 @@ impl ProviderService {
         id: &str,
         script: crate::provider::UsageScript,
     ) -> Result<bool, AppError> {
+        Self::ensure_manual_provider_id(&app_type, id)?;
         pi::update_usage_script(state, app_type, id, script)
     }
 
@@ -7163,7 +7244,18 @@ impl ProviderService {
     /// 直连指针或代理路由指着的供应商不能删（见 `mode::current::is_referenced`）。
     /// 对于累加模式应用（OpenCode, OpenClaw），可以随时删除任意供应商，同时从 live 配置中移除。
     pub fn delete(state: &AppState, app_type: AppType, id: &str) -> Result<(), AppError> {
-        let _native_guard = lock_native_provider_operations(state, &app_type);
+        let native_guard = lock_native_provider_operations(state, &app_type);
+        if cloudrelay::reserved_id(id) && app_type.spec().additive {
+            let _guard = native_guard.is_none().then(|| {
+                futures::executor::block_on(
+                    state.proxy_service.lock_switch_for_app(app_type.as_str()),
+                )
+            });
+            return Self::remove_cloudrelay_additive(state, &app_type, id, true);
+        }
+        if app_type == AppType::Codebuddy {
+            Self::ensure_manual_provider_id(&app_type, id)?;
+        }
         if state.db.get_unreadable_provider(&app_type, id)?.is_some() {
             return Self::delete_unreadable(state, &app_type, id);
         }
@@ -7279,6 +7371,7 @@ impl ProviderService {
         }
 
         state.db.delete_provider(&app_type, id)?;
+        cloudrelay::release_if_unused(state, &app_type, id)?;
         Ok(())
     }
 
@@ -7304,6 +7397,13 @@ impl ProviderService {
         id: &str,
     ) -> Result<(), AppError> {
         let _native_guard = lock_native_provider_operations(state, &app_type);
+        if cloudrelay::reserved_id(id) && matches!(app_type, AppType::Kimi | AppType::Copilot) {
+            let saved = state
+                .db
+                .get_provider_by_id(id, &app_type)?
+                .ok_or_else(|| AppError::Message(format!("供应商 {id} 不存在")))?;
+            return Self::activate_cloudrelay_additive(state, &app_type, &saved, false).map(|_| ());
+        }
         if app_type == AppType::Copilot {
             return Self::add_copilot_to_live(state, id);
         }
@@ -7351,7 +7451,18 @@ impl ProviderService {
         app_type: AppType,
         id: &str,
     ) -> Result<(), AppError> {
-        let _native_guard = lock_native_provider_operations(state, &app_type);
+        let native_guard = lock_native_provider_operations(state, &app_type);
+        if cloudrelay::reserved_id(id) && app_type.spec().additive {
+            let _guard = native_guard.is_none().then(|| {
+                futures::executor::block_on(
+                    state.proxy_service.lock_switch_for_app(app_type.as_str()),
+                )
+            });
+            return Self::remove_cloudrelay_additive(state, &app_type, id, false);
+        }
+        if app_type == AppType::Codebuddy {
+            Self::ensure_manual_provider_id(&app_type, id)?;
+        }
         if app_type == AppType::Pi {
             return pi::remove(state, id);
         }
@@ -7452,6 +7563,58 @@ impl ProviderService {
         Ok(())
     }
 
+    fn remove_cloudrelay_additive(
+        state: &AppState,
+        app: &AppType,
+        id: &str,
+        delete: bool,
+    ) -> Result<(), AppError> {
+        let _publication = cloudrelay::lock_publication(state);
+        let Some(mut saved) = state.db.get_provider_by_id(id, app)? else {
+            return Ok(());
+        };
+        let live = cloudrelay::placed_native_provider(state, app, id)?;
+        Self::set_provider_live_config_managed(&mut saved, false);
+        let commit = || {
+            if delete {
+                state.db.delete_provider(app, id)
+            } else {
+                state.db.save_provider(app, &saved)
+            }
+        };
+        if let Some(live) = &live {
+            match app {
+                AppType::WorkBuddy => {
+                    crate::workbuddy_config::remove_cloudrelay_model(live, commit)?
+                }
+                AppType::Codebuddy => {
+                    crate::codebuddy_config::remove_cloudrelay_model(live, commit)?
+                }
+                AppType::Dsh => crate::dsh_config::remove_cloudrelay_and_commit(
+                    id,
+                    &live.settings_config,
+                    commit,
+                )?,
+                AppType::Kimi => crate::kimi_config::save_and_commit(id, None, false, commit)?,
+                AppType::Copilot => {
+                    crate::copilot_config::save_and_commit(id, None, false, commit)?
+                }
+                AppType::Pi => pi::remove_cloudrelay(live, commit)?,
+                AppType::Omp => omp::remove_cloudrelay(live, commit)?,
+                _ => {
+                    remove_provider_from_live(app, id)?;
+                    if let Err(error) = commit() {
+                        live::write_live_snapshot(app, live)?;
+                        return Err(error);
+                    }
+                }
+            }
+        } else {
+            commit()?;
+        }
+        cloudrelay::release_if_unused(state, app, id)
+    }
+
     /// The signed-in connection node of a Kimi official card: Kimi's live node
     /// first, else the saved card (an official card removed from Kimi's config).
     fn kimi_official_connection(state: &AppState, id: &str) -> Result<Option<Value>, AppError> {
@@ -7521,7 +7684,23 @@ impl ProviderService {
         app_type: AppType,
         id: &str,
     ) -> Result<SwitchResult, AppError> {
-        let _native_guard = lock_native_provider_operations(state, &app_type);
+        let native_guard = lock_native_provider_operations(state, &app_type);
+        if cloudrelay::reserved_id(id) && !app_type.spec().route_mode {
+            let _guard = native_guard.is_none().then(|| {
+                futures::executor::block_on(
+                    state.proxy_service.lock_switch_for_app(app_type.as_str()),
+                )
+            });
+            let rows = state.db.get_provider_rows(&app_type)?;
+            let saved = rows
+                .get(id)?
+                .ok_or_else(|| AppError::Message(format!("供应商 {id} 不存在")))?;
+            return if app_type.spec().additive {
+                Self::activate_cloudrelay_additive(state, &app_type, saved, true)
+            } else {
+                Self::activate_cloudrelay_direct(state, app_type, saved, &rows.readable)
+            };
+        }
         if app_type == AppType::Pi {
             return pi::enable(state, id);
         }
@@ -7561,6 +7740,9 @@ impl ProviderService {
 
         if Self::is_codebuddy_official(&app_type, _provider) {
             return Err(Self::codebuddy_official_not_a_model());
+        }
+        if app_type == AppType::Codebuddy {
+            Self::ensure_manual_provider_id(&app_type, id)?;
         }
 
         if app_type == AppType::Dsh {
@@ -7636,8 +7818,197 @@ impl ProviderService {
             });
         }
 
-        // Normal mode: full switch with Live config write
-        Self::switch_normal(state, app_type, id, providers)
+        if cloudrelay::reserved_id(id) {
+            return Self::activate_cloudrelay_direct(state, app_type, _provider, providers);
+        }
+
+        let previous = crate::mode::current::provider_for(
+            &state.db,
+            &app_type,
+            crate::mode::current::Purpose::Direct,
+        )?;
+        let _publication = previous
+            .as_deref()
+            .is_some_and(cloudrelay::reserved_id)
+            .then(|| cloudrelay::lock_publication(state));
+        let result = Self::switch_normal(state, app_type.clone(), id, providers)?;
+        Self::release_cloudrelay_after_switch(state, &app_type, previous.as_deref(), id);
+        Ok(result)
+    }
+
+    fn release_cloudrelay_after_switch(
+        state: &AppState,
+        app: &AppType,
+        previous: Option<&str>,
+        id: &str,
+    ) {
+        if let Some(previous) =
+            previous.filter(|previous| *previous != id && cloudrelay::reserved_id(previous))
+        {
+            if let Err(error) = cloudrelay::release_if_unused(state, app, previous) {
+                log::warn!("Could not release the replaced CloudRelay placement: {error}");
+            }
+        }
+    }
+
+    fn activate_cloudrelay_direct(
+        state: &AppState,
+        app: AppType,
+        saved: &Provider,
+        providers: &IndexMap<String, Provider>,
+    ) -> Result<SwitchResult, AppError> {
+        let _publication = cloudrelay::lock_publication(state);
+        // A dedicated route owns the shared DB row. The direct placement owns the client config.
+        let update_provider_row = !cloudrelay::has_route_placement(&app, &saved.id)?;
+        let activation = cloudrelay::prepare_native(state, &app, saved)?
+            .ok_or_else(|| AppError::Config("Missing CloudRelay provider placement".into()))?;
+        let live = activation.live();
+        Self::validate_provider_settings(&app, live)?;
+        let previous = crate::mode::current::provider_for(
+            &state.db,
+            &app,
+            crate::mode::current::Purpose::Direct,
+        )?;
+        if update_provider_row {
+            state.db.save_provider(&app, &activation.projection)?;
+        }
+        let written = match app {
+            AppType::Claude => Self::switch_claude_direct(state, live, providers),
+            AppType::Codex => Self::switch_codex_direct(state, live, providers),
+            AppType::Gemini => {
+                gemini_direct::switch_to(&state.db, live).map(|_| SwitchResult::default())
+            }
+            AppType::GrokBuild => Self::switch_grok_direct(state, live, providers),
+            AppType::ClaudeDesktop => Self::switch_desktop_direct(state, live),
+            AppType::Agy => agy_direct::switch_to(
+                &state.db,
+                previous.as_ref().and_then(|id| providers.get(id)),
+                live,
+            )
+            .map(|_| SwitchResult::default()),
+            _ => Err(AppError::Config("Invalid CloudRelay direct client".into())),
+        };
+        let result = match written {
+            Ok(result) => result,
+            Err(error) if !update_provider_row => return Err(error),
+            Err(error) => {
+                Self::keep_row_if_written(state, &app, &saved.id, Some(saved), Err(error))?;
+                unreachable!("a failed write always returns an error");
+            }
+        };
+        activation.commit();
+        Self::release_cloudrelay_after_switch(state, &app, previous.as_deref(), &saved.id);
+        Ok(result)
+    }
+
+    fn activate_cloudrelay_additive(
+        state: &AppState,
+        app: &AppType,
+        saved: &Provider,
+        select: bool,
+    ) -> Result<SwitchResult, AppError> {
+        let _publication = cloudrelay::lock_publication(state);
+        let activation = cloudrelay::prepare_native(state, app, saved)?
+            .ok_or_else(|| AppError::Config("Missing CloudRelay provider placement".into()))?;
+        let live = activation.live();
+        let expected = activation.previous_live()?;
+        let replaced = expected
+            .as_ref()
+            .filter(|row| row.id != saved.id)
+            .map(|row| state.db.get_provider_by_id(&row.id, app))
+            .transpose()?
+            .flatten()
+            .map(|mut row| {
+                Self::set_provider_live_config_managed(&mut row, false);
+                row
+            });
+        let mut updates = vec![(app.clone(), activation.projection.clone())];
+        if let Some(row) = &replaced {
+            updates.push((app.clone(), row.clone()));
+        }
+        let commit = || state.db.reconcile_cloudrelay_providers(&updates, &[]);
+        let id = &saved.id;
+        let config = &live.settings_config;
+        Self::validate_provider_settings(app, live)?;
+        if expected.is_none()
+            && !matches!(app, AppType::WorkBuddy | AppType::Codebuddy)
+            && provider_exists_in_live_config(app, id)?
+        {
+            return Err(AppError::Conflict(
+                "The client already has this CloudRelay provider ID".into(),
+            ));
+        }
+        match app {
+            AppType::WorkBuddy => {
+                crate::workbuddy_config::switch_cloudrelay_model(live, expected.as_ref(), commit)?
+            }
+            AppType::Codebuddy => {
+                crate::codebuddy_config::switch_cloudrelay_model(live, expected.as_ref(), commit)?
+            }
+            AppType::Dsh => {
+                crate::dsh_config::save_and_commit(id, Some(config.clone()), false, commit)?
+            }
+            AppType::Kimi => crate::kimi_config::activate_cloudrelay_and_commit(
+                id,
+                config.clone(),
+                select,
+                commit,
+            )?,
+            AppType::Copilot => crate::copilot_config::save_and_commit(
+                id,
+                Some(config),
+                expected.is_none(),
+                commit,
+            )?,
+            AppType::Pi => pi::apply_cloudrelay(live, expected.as_ref(), commit)?,
+            AppType::Omp => omp::apply_cloudrelay(live, expected.as_ref(), commit)?,
+            _ => {
+                live::write_live_snapshot(app, live)?;
+                if let Err(error) = commit() {
+                    let rollback = match expected.as_ref() {
+                        Some(previous) => live::write_live_snapshot(app, previous),
+                        None => remove_provider_from_live(app, id),
+                    };
+                    rollback?;
+                    return Err(error);
+                }
+            }
+        }
+        activation.commit();
+        Self::release_cloudrelay_after_switch(
+            state,
+            app,
+            expected.as_ref().map(|row| row.id.as_str()),
+            id,
+        );
+        let mut result = SwitchResult::default();
+        if select && *app == AppType::Hermes {
+            if let Err(error) =
+                crate::hermes_config::apply_switch_defaults(id, &saved.settings_config)
+            {
+                log::warn!("Failed to set the Hermes default CloudRelay model: {error}");
+                result
+                    .warnings
+                    .push(format!("hermes_model_defaults_failed:{id}"));
+            }
+        }
+        if select
+            && matches!(
+                app,
+                AppType::OpenCode
+                    | AppType::OpenClaw
+                    | AppType::Hermes
+                    | AppType::Mcode
+                    | AppType::WorkBuddy
+                    | AppType::Codebuddy
+                    | AppType::ZCode
+            )
+        {
+            if let Err(error) = McpService::sync_enabled_for_app(state, app) {
+                log::warn!("Failed to sync {app:?} MCP after enabling CloudRelay: {error}");
+            }
+        }
+        Ok(result)
     }
 
     /// Normal switch flow (non-proxy mode)
@@ -8591,6 +8962,7 @@ impl ProviderService {
         provider_id: &str,
         url: String,
     ) -> Result<(), AppError> {
+        Self::ensure_manual_provider_id(&app_type, provider_id)?;
         endpoints::add_custom_endpoint(state, app_type, provider_id, url)
     }
 
@@ -8601,6 +8973,7 @@ impl ProviderService {
         provider_id: &str,
         url: String,
     ) -> Result<(), AppError> {
+        Self::ensure_manual_provider_id(&app_type, provider_id)?;
         endpoints::remove_custom_endpoint(state, app_type, provider_id, url)
     }
 
@@ -8624,6 +8997,7 @@ impl ProviderService {
         app_type: AppType,
         provider_id: &str,
     ) -> Result<UsageResult, AppError> {
+        Self::ensure_manual_provider_id(&app_type, provider_id)?;
         usage::query_usage(state, app_type, provider_id).await
     }
 
@@ -8641,6 +9015,7 @@ impl ProviderService {
         user_id: Option<&str>,
         template_type: Option<&str>,
     ) -> Result<UsageResult, AppError> {
+        Self::ensure_manual_provider_id(&app_type, provider_id)?;
         usage::test_usage_script(
             state,
             app_type,

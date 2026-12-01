@@ -1,13 +1,14 @@
 use crate::database::Database;
 use crate::proxy::providers::codex_oauth_auth::CodexOAuthManager;
 use crate::proxy::providers::xai_oauth_auth::XaiOAuthManager;
-use crate::services::{ProxyService, UsageCache};
+use crate::services::{cloudrelay::CloudRelayService, ProxyService, UsageCache};
 use std::sync::Arc;
 
 /// 全局应用状态
 #[derive(Clone)]
 pub struct AppState {
     pub db: Arc<Database>,
+    pub cloudrelay: Arc<CloudRelayService>,
     pub proxy_service: ProxyService,
     pub usage_cache: Arc<UsageCache>,
     // 内部已使用细粒度锁（accounts/access_tokens/refresh_locks），所有方法均为
@@ -29,6 +30,7 @@ impl AppState {
 
         Self {
             db,
+            cloudrelay: Arc::new(CloudRelayService::new()),
             proxy_service,
             usage_cache: Arc::new(UsageCache::new()),
             codex_oauth_manager,

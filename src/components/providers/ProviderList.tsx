@@ -22,6 +22,7 @@ import { toast } from "@/lib/toast";
 import type { OpenClawProviderConfig, Provider } from "@/types";
 import { getOpencodeDeclaredModels } from "@/components/providers/forms/helpers/opencodeFormUtils";
 import type { AppId } from "@/lib/api";
+import { isCloudRelayReenableReason } from "@/lib/api/cloudrelay";
 import { providersApi } from "@/lib/api/providers";
 import {
   extractErrorMessage,
@@ -352,6 +353,9 @@ export function ProviderList({
         provider,
         text: [
           provider.name,
+          provider.meta?.cloudrelay?.name,
+          provider.meta?.cloudrelay?.groupName,
+          provider.meta?.cloudrelay?.platform,
           provider.notes,
           provider.websiteUrl,
           extractProviderBaseUrl(provider.settingsConfig),
@@ -634,12 +638,33 @@ export function ProviderList({
     return provider.id === currentProviderId;
   };
 
+  // onSwitch applies the provider in the active mode.
+  const canReenableCloudRelay =
+    !switchMode || switchMode.view === switchMode.active;
+
   const renderCard = (provider: Provider, presentation: CardPresentation) => (
     <SortableProviderCard
       key={provider.id}
       provider={provider}
       appId={appId}
-      presentation={presentation}
+      presentation={
+        canReenableCloudRelay &&
+        isCloudRelayReenableReason(
+          provider.meta?.cloudrelay?.activationDisabledReason,
+        )
+          ? {
+              ...presentation,
+              menuItems: [
+                {
+                  key: "reenableCloudRelay",
+                  label: t("cloudrelay.reenable"),
+                  onSelect: () => onSwitch(provider),
+                },
+                ...(presentation.menuItems ?? []),
+              ],
+            }
+          : presentation
+      }
       isCurrent={isCurrentFor(provider)}
       onEdit={onEdit}
       onDelete={onDelete}

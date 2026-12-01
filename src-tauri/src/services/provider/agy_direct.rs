@@ -151,7 +151,14 @@ pub(crate) fn switch(
         "[SWITCH] agy 直连：{} → {id}，写 config.json",
         previous.as_ref().map_or("（无）", |row| row.id.as_str())
     );
+    let _publication = super::cloudrelay::lock_publication(state);
     switch_to(&state.db, previous.as_ref().or(Some(&target)), &target)?;
+    ProviderService::release_cloudrelay_after_switch(
+        state,
+        &app,
+        previous.as_ref().map(|row| row.id.as_str()),
+        id,
+    );
     Ok(SwitchResult::default())
 }
 

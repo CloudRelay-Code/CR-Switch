@@ -23,6 +23,17 @@ pub async fn stream_check_provider(
     let provider = providers
         .get(&provider_id)?
         .ok_or_else(|| AppError::Message(format!("供应商 {provider_id} 不存在")))?;
+    if provider
+        .meta
+        .as_ref()
+        .is_some_and(|meta| meta.cloudrelay.is_some())
+    {
+        return Err(AppError::localized(
+            "cloudrelay.managed",
+            "请在 CloudRelay 页面同步并查看 Key 兼容性",
+            "Sync and check key compatibility on the CloudRelay page",
+        ));
+    }
 
     // Copilot 端点是动态的（随 OAuth token 解析），需预先取出 host 再探测；
     // 其余供应商传 None，由服务层从 settings_config 提取 base_url。无需鉴权。

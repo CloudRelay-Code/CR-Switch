@@ -1,4 +1,4 @@
-use super::{ProviderService, SwitchResult};
+use super::{cloudrelay, ProviderService, SwitchResult};
 use crate::app_config::AppType;
 use crate::error::AppError;
 use crate::provider::{Provider, ProviderMeta, UsageScript};
@@ -223,6 +223,51 @@ pub(super) fn enable(state: &AppState, id: &str) -> Result<SwitchResult, AppErro
     Ok(SwitchResult::default())
 }
 
+pub(super) fn apply_cloudrelay(
+    live: &Provider,
+    expected: Option<&Provider>,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let id = &live.id;
+    let config = &live.settings_config;
+    let native = crate::pi_config::read_pi_native_provider(id)?;
+    if let Some(native) = &native {
+        let expected = expected.ok_or_else(|| {
+            AppError::Conflict("Pi already has this CloudRelay provider ID".into())
+        })?;
+        crate::pi_config::replace_pi_provider(id, &expected.settings_config, config)?;
+        if let Err(error) = commit() {
+            crate::pi_config::replace_pi_provider(id, config, native)?;
+            return Err(error);
+        }
+    } else {
+        if !crate::pi_config::insert_pi_provider(id, config)? {
+            return Err(AppError::Conflict(
+                "Pi already has this CloudRelay provider ID".into(),
+            ));
+        }
+        if let Err(error) = commit() {
+            crate::pi_config::remove_pi_provider_if_matches(id, config)?;
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn remove_cloudrelay(
+    live: &Provider,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let removed = crate::pi_config::remove_pi_provider_if_matches(&live.id, &live.settings_config)?;
+    if let Err(error) = commit() {
+        if removed {
+            crate::pi_config::restore_pi_provider_if_missing(&live.id, &live.settings_config)?;
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn sync_native_locked(
     state: &AppState,
     native: &IndexMap<String, Value>,
@@ -231,6 +276,9 @@ fn sync_native_locked(
     let mut changed = 0;
 
     for (id, config) in native {
+        if cloudrelay::reserved_id(id) {
+            continue;
+        }
         let mut provider = saved.get(id).cloned().unwrap_or_else(|| {
             let name = native_provider_name(config).unwrap_or(id).to_string();
             let mut imported = Provider::with_id(id.clone(), name, config.clone(), None);

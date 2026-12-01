@@ -374,7 +374,53 @@ impl Database {
         let tx = conn
             .transaction()
             .map_err(|e| AppError::Database(e.to_string()))?;
+        Self::save_provider_in(&tx, app_type, provider)?;
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))
+    }
 
+    /// Publish the complete CloudRelay list in one transaction without changing live config.
+    pub(crate) fn reconcile_cloudrelay_providers(
+        &self,
+        updates: &[(AppType, Provider)],
+        removals: &[(AppType, String)],
+    ) -> Result<(), AppError> {
+        let mut conn = lock_conn!(self.conn);
+        let tx = conn
+            .transaction()
+            .map_err(|error| AppError::Database(error.to_string()))?;
+        for (app, provider) in updates {
+            let previous = tx
+                .query_row(
+                    &format!("{PROVIDER_SELECT} WHERE id = ?1 AND app_type = ?2"),
+                    params![provider.id, app],
+                    row_to_provider,
+                )
+                .optional()
+                .map_err(|error| AppError::Database(error.to_string()))?;
+            if previous.is_some_and(|row| row.meta.and_then(|meta| meta.cloudrelay).is_none()) {
+                return Err(AppError::Config(
+                    "CloudRelay provider ID is already in use".into(),
+                ));
+            }
+            Self::save_provider_in(&tx, app, provider)?;
+        }
+        for (app, id) in removals {
+            tx.execute(
+                "DELETE FROM providers WHERE app_type = ?1 AND id = ?2 AND is_current = 0
+                 AND json_valid(meta) AND json_type(meta, '$.cloudrelay') = 'object'",
+                params![app, id],
+            )
+            .map_err(|error| AppError::Database(error.to_string()))?;
+        }
+        tx.commit()
+            .map_err(|error| AppError::Database(error.to_string()))
+    }
+
+    fn save_provider_in(
+        tx: &rusqlite::Transaction<'_>,
+        app_type: &AppType,
+        provider: &Provider,
+    ) -> Result<(), AppError> {
         let mut meta_clone = provider.meta.clone().unwrap_or_default();
         // Covers both seed creation paths and edits to pre-fork, renamed official cards.
         if app_type == &AppType::Gemini
@@ -498,7 +544,6 @@ impl Database {
             }
         }
 
-        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
         Ok(())
     }
 

@@ -44,6 +44,18 @@ const withJson = async <T>(request: Request): Promise<T> => {
 const success = <T>(payload: T) => HttpResponse.json(payload as any);
 
 export const handlers = [
+  http.post(`${TAURI_ENDPOINT}/cloudrelay_get_status`, () =>
+    success({
+      phase: "signedOut",
+      keys: [],
+      browserAvailable: false,
+      passwordAvailable: true,
+      noticePending: false,
+      generation: 0,
+      persistent: false,
+      syncing: false,
+    }),
+  ),
   http.post(`${TAURI_ENDPOINT}/fetch_models_dev`, () =>
     success(JSON.stringify({})),
   ),

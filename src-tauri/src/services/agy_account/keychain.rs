@@ -292,6 +292,39 @@ pub fn supported() -> bool {
     cfg!(any(target_os = "macos", windows, target_os = "linux"))
 }
 
+pub(crate) fn read_scoped(service: &str, account: &str) -> Result<Option<String>, AppError> {
+    #[cfg(target_os = "macos")]
+    return macos::read(service, account);
+    #[cfg(windows)]
+    return wincred::read(service, account);
+    #[cfg(target_os = "linux")]
+    return linux::read(service, account, false);
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    Err(unsupported_error())
+}
+
+pub(crate) fn write_scoped(service: &str, account: &str, value: &str) -> Result<(), AppError> {
+    #[cfg(target_os = "macos")]
+    return macos::write_scoped(service, account, value);
+    #[cfg(windows)]
+    return wincred::write(service, account, value);
+    #[cfg(target_os = "linux")]
+    return linux::write(service, account, value);
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    Err(unsupported_error())
+}
+
+pub(crate) fn remove_scoped(service: &str, account: &str) -> Result<(), AppError> {
+    #[cfg(target_os = "macos")]
+    return macos::delete(service, account);
+    #[cfg(windows)]
+    return wincred::delete(service, account);
+    #[cfg(target_os = "linux")]
+    return linux::delete(service, account);
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    Err(unsupported_error())
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use std::io::Write;
@@ -332,6 +365,19 @@ mod macos {
     /// `-U` 原地更新，保留条目原有的访问控制（不删再建、不加 `-A`）。值经 `security -i` 的标准
     /// 输入传，不出现在进程参数里；只有超出交互缓冲时才退回命令行参数。
     pub fn write(service: &str, account: &str, value: &str) -> Result<(), AppError> {
+        write_inner(service, account, value, true)
+    }
+
+    pub fn write_scoped(service: &str, account: &str, value: &str) -> Result<(), AppError> {
+        write_inner(service, account, value, false)
+    }
+
+    fn write_inner(
+        service: &str,
+        account: &str,
+        value: &str,
+        allow_argument_fallback: bool,
+    ) -> Result<(), AppError> {
         // go-keyring 格式只含 base64 字符，引号里放得下；别的值不写，免得拼坏命令。
         if value.is_empty()
             || !value
@@ -363,7 +409,7 @@ mod macos {
                     })?;
             }
             child.wait_with_output()
-        } else {
+        } else if allow_argument_fallback {
             log::warn!("[AgyAccount] 登录数据超出 security -i 缓冲，改经命令行参数写入");
             Command::new(SECURITY)
                 .args([
@@ -378,6 +424,10 @@ mod macos {
                 ])
                 .stdin(Stdio::null())
                 .output()
+        } else {
+            return Err(AppError::InvalidInput(
+                "Credential exceeds Keychain input size".into(),
+            ));
         }
         .map_err(|source| AppError::IoContext {
             context: "写入 Antigravity 登录失败".into(),

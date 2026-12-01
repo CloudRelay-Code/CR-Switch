@@ -137,8 +137,18 @@ pub async fn add_to_failover_queue(
     provider_id: String,
 ) -> Result<(), String> {
     let app_enum = require_failover_app(&app_type)?;
-    require_failover_provider(&state.db, &app_enum, &provider_id)?;
+    let _guard = crate::mode::controller::lock_settled(&state, &app_enum)
+        .await
+        .map_err(|error| error.to_string())?;
+    let provider = require_failover_provider(&state.db, &app_enum, &provider_id)?;
+    let activation = crate::services::cloudrelay::providers::prepare_route_for_membership(
+        &state, &app_enum, &provider,
+    )
+    .map_err(|error| error.to_string())?;
     state.db.add_to_failover_queue(&app_enum, &provider_id)?;
+    if let Some(activation) = activation {
+        activation.commit();
+    }
     crate::tray::refresh_tray_menu(&app);
     Ok(())
 }
@@ -152,10 +162,18 @@ pub async fn remove_from_failover_queue(
     provider_id: String,
 ) -> Result<(), String> {
     let app_enum = require_failover_app(&app_type)?;
+    let _guard = crate::mode::controller::lock_settled(&state, &app_enum)
+        .await
+        .map_err(|error| error.to_string())?;
     state
         .proxy_service
         .remove_from_failover_queue(&app_enum, &provider_id)
         .await?;
+    if let Err(error) =
+        crate::services::cloudrelay::providers::release_if_unused(&state, &app_enum, &provider_id)
+    {
+        log::warn!("CloudRelay could not release a removed failover provider: {error}");
+    }
     crate::tray::refresh_tray_menu(&app);
     Ok(())
 }

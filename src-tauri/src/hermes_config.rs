@@ -370,6 +370,27 @@ fn replace_yaml_section(
 // ============================================================================
 
 fn create_hermes_backup(source: &str) -> Result<PathBuf, AppError> {
+    let mut document: serde_yaml::Value = serde_yaml::from_str(source)
+        .map_err(|_| AppError::Config("Cannot validate the Hermes backup source".into()))?;
+    let mut redact = false;
+    if let Some(providers) = document
+        .get_mut("custom_providers")
+        .and_then(serde_yaml::Value::as_sequence_mut)
+    {
+        providers.retain(|provider| {
+            let managed = is_cloudrelay_provider(provider);
+            redact |= managed;
+            !managed
+        });
+    }
+    let sanitized;
+    let source = if redact {
+        sanitized = serde_yaml::to_string(&document)
+            .map_err(|_| AppError::Config("Cannot serialize the Hermes backup".into()))?;
+        sanitized.as_str()
+    } else {
+        source
+    };
     let backup_dir = get_app_config_dir().join("backups").join("hermes");
     fs::create_dir_all(&backup_dir).map_err(|e| AppError::io(&backup_dir, e))?;
 
@@ -384,9 +405,16 @@ fn create_hermes_backup(source: &str) -> Result<PathBuf, AppError> {
         counter += 1;
     }
 
-    atomic_write(&backup_path, source.as_bytes())?;
+    crate::config::atomic_write_private(&backup_path, source.as_bytes())?;
     cleanup_hermes_backups(&backup_dir)?;
     Ok(backup_path)
+}
+
+fn is_cloudrelay_provider(provider: &serde_yaml::Value) -> bool {
+    provider
+        .get("name")
+        .and_then(serde_yaml::Value::as_str)
+        .is_some_and(crate::services::cloudrelay::providers::reserved_id)
 }
 
 fn cleanup_hermes_backups(dir: &Path) -> Result<(), AppError> {
@@ -465,7 +493,17 @@ fn write_yaml_section_to_config_locked(
         fs::create_dir_all(parent).map_err(|e| AppError::io(parent, e))?;
     }
 
-    atomic_write(&config_path, new_raw.as_bytes())?;
+    let next: serde_yaml::Value = serde_yaml::from_str(&new_raw)
+        .map_err(|_| AppError::Config("Cannot validate the new Hermes config".into()))?;
+    if next
+        .get("custom_providers")
+        .and_then(serde_yaml::Value::as_sequence)
+        .is_some_and(|providers| providers.iter().any(is_cloudrelay_provider))
+    {
+        crate::config::atomic_write_private(&config_path, new_raw.as_bytes())?;
+    } else {
+        atomic_write(&config_path, new_raw.as_bytes())?;
+    }
 
     log::debug!(
         "Hermes config section '{}' written to {:?}",

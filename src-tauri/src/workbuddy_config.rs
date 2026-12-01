@@ -17,14 +17,17 @@
 //! 模型名（去掉 `custom-local:` 前缀后原样发），以及模型菜单标签的后半段（自定义模型显示成
 //! `name:id`，`name` 为空或与 id 相同时只显示 id）。所以同一个 id 只能属于一张卡，也没法
 //! 改个 id 让两家共存；菜单上要分清是哪家，靠 `name` 写供应商名。
-use crate::config::{atomic_write_private, get_home_dir};
+use crate::config::{
+    atomic_write_private, commit_private_config, get_home_dir, read_optional_text,
+};
 use crate::error::AppError;
+use crate::provider::Provider;
 use indexmap::IndexMap;
 use serde_json::{Map, Value};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+static MODELS_LOCK: Mutex<()> = Mutex::new(());
 
 /// 条目归属标记：值是 CC Switch 的供应商 id。WorkBuddy 不校验未知字段，会原样保留。
 pub(crate) const OWNER_FIELD: &str = "ccSwitchProviderId";
@@ -58,11 +61,11 @@ pub(crate) fn config_path() -> PathBuf {
 /// 读出整个文件；不存在或为空（WorkBuddy 首启会建一个 0 字节文件）都当作空对象。
 /// 顶层是数组的旧写法也接受（WorkBuddy 同样接受），写回时统一成对象。
 fn read(path: &Path) -> Result<Map<String, Value>, AppError> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(AppError::io(path, e)),
-    };
+    let text = read_optional_text(path)?;
+    parse_models(path, text.as_deref().unwrap_or_default())
+}
+
+fn parse_models(path: &Path, text: &str) -> Result<Map<String, Value>, AppError> {
     let text = text.trim_start_matches('\u{feff}').trim();
     if text.is_empty() {
         return Ok(Map::new());
@@ -258,6 +261,7 @@ fn is_blank(value: &Value) -> bool {
 
 /// 替换（`Some`）或移除（`None`）一个供应商的全部条目，其余条目和顶层字段原样保留。
 fn update(path: &Path, id: &str, config: Option<&Value>) -> Result<(), AppError> {
+    let _guard = MODELS_LOCK.lock()?;
     let mut document = read(path)?;
     let existing = models_of(&document)?.to_vec();
     let removed_ids: Vec<String> = existing
@@ -301,9 +305,16 @@ fn update(path: &Path, id: &str, config: Option<&Value>) -> Result<(), AppError>
         kept.extend(entries);
     }
     document.insert("models".into(), Value::Array(kept));
+    update_available_models(&mut document, &removed_ids, &new_ids);
+    atomic_write_private(path, serialize_models(document)?.as_bytes())
+}
 
-    // availableModels 为空或不存在时 WorkBuddy 显示全部模型，这时不去创建它（创建了反而会
-    // 把内置模型藏起来）；已经有白名单时，把新模型加进去、把撤下的模型移出去。
+// An empty or absent allowlist shows every model. Preserve that behavior.
+fn update_available_models(
+    document: &mut Map<String, Value>,
+    removed_ids: &[String],
+    new_ids: &[String],
+) {
     if let Some(Value::Array(available)) = document.get_mut("availableModels") {
         if !available.is_empty() {
             available.retain(|value| {
@@ -312,20 +323,106 @@ fn update(path: &Path, id: &str, config: Option<&Value>) -> Result<(), AppError>
                         || new_ids.iter().any(|id| id == model)
                 })
             });
-            for model in &new_ids {
+            for model in new_ids {
                 if !available.iter().any(|value| value.as_str() == Some(model)) {
                     available.push(Value::String(model.clone()));
                 }
             }
         }
     }
+}
 
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| AppError::io(parent, e))?;
-    }
+fn serialize_models(document: Map<String, Value>) -> Result<String, AppError> {
     let json = serde_json::to_string_pretty(&Value::Object(document))
         .map_err(|e| AppError::JsonSerialize { source: e })?;
-    atomic_write_private(path, format!("{json}\n").as_bytes())
+    Ok(format!("{json}\n"))
+}
+
+fn cloudrelay_entry(provider: &Provider) -> Result<Value, AppError> {
+    validate_provider(&provider.settings_config)?;
+    let entries = expand_entries(&provider.id, &provider.settings_config);
+    let model = crate::services::cloudrelay::providers::managed_meta(provider)
+        .and_then(|meta| meta.native_model.as_deref());
+    match entries.as_slice() {
+        [entry] if model.is_some() && model_id(entry) == model => Ok(entry.clone()),
+        _ => Err(AppError::Config(
+            "Invalid CloudRelay WorkBuddy model".into(),
+        )),
+    }
+}
+
+fn update_cloudrelay_model(
+    path: &Path,
+    replacement: Option<&Provider>,
+    expected: Option<&Provider>,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let replacement = replacement.map(cloudrelay_entry).transpose()?;
+    let expected = expected.map(cloudrelay_entry).transpose()?;
+    let id = replacement
+        .as_ref()
+        .or(expected.as_ref())
+        .and_then(model_id)
+        .ok_or_else(|| AppError::Config("Missing CloudRelay WorkBuddy model".into()))?
+        .to_owned();
+    let conflict = || {
+        AppError::Conflict(
+            "This WorkBuddy model is occupied or was edited outside CR-Switch".into(),
+        )
+    };
+    if expected
+        .as_ref()
+        .and_then(model_id)
+        .is_some_and(|old_id| old_id != id)
+    {
+        return Err(conflict());
+    }
+
+    let _guard = MODELS_LOCK.lock()?;
+    let snapshot = read_optional_text(path)?;
+    let mut document = parse_models(path, snapshot.as_deref().unwrap_or_default())?;
+    let mut models = models_of(&document)?.to_vec();
+    let mut matching = models
+        .iter()
+        .enumerate()
+        .filter(|(_, value)| model_id(value) == Some(id.as_str()));
+    let current = matching.next();
+    if matching.next().is_some()
+        || current.is_some_and(|(_, entry)| Some(entry) != expected.as_ref())
+    {
+        return Err(conflict());
+    }
+    let position = current.map(|(position, _)| position);
+    match (position, replacement) {
+        (Some(position), Some(entry)) => models[position] = entry,
+        (None, Some(entry)) => {
+            models.push(entry);
+            update_available_models(&mut document, &[], &[id]);
+        }
+        (Some(position), None) => {
+            models.remove(position);
+            update_available_models(&mut document, &[id], &[]);
+        }
+        (None, None) => return commit(),
+    }
+    document.insert("models".into(), Value::Array(models));
+    let content = serialize_models(document)?;
+    commit_private_config(path, snapshot.as_deref(), &content, commit)
+}
+
+pub(crate) fn switch_cloudrelay_model(
+    provider: &Provider,
+    expected: Option<&Provider>,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    update_cloudrelay_model(&config_path(), Some(provider), expected, commit)
+}
+
+pub(crate) fn remove_cloudrelay_model(
+    provider: &Provider,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    update_cloudrelay_model(&config_path(), None, Some(provider), commit)
 }
 
 /// models.json 里的一个模型 id 和它的归属（CC Switch 供应商 id；`None` 是用户自己加的）。
@@ -370,6 +467,74 @@ pub(crate) fn remove_provider(id: &str) -> Result<(), AppError> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::fs;
+
+    fn cloudrelay_card(id: &str, key: &str) -> crate::provider::Provider {
+        let mut card = crate::provider::Provider::with_id(
+            id.into(),
+            "CloudRelay".into(),
+            json!({
+                "vendor": "CloudRelay",
+                "url": "https://relay.example/v1/chat/completions",
+                "apiKey": key,
+                "models": [{"id": "gpt-5", "name": "GPT-5"}]
+            }),
+            None,
+        );
+        card.meta =
+            Some(serde_json::from_value(json!({"cloudrelay":{"nativeModel":"gpt-5"}})).unwrap());
+        card
+    }
+
+    #[test]
+    fn cloudrelay_activation_workbuddy_compares_owner_and_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("models.json");
+        let first = cloudrelay_card("first-card", "synthetic-a");
+        let second = cloudrelay_card("second-card", "synthetic-b");
+        let user = r#"{"models":[{"id":"gpt-5"}],"availableModels":["other"]}"#;
+        fs::write(&path, user).unwrap();
+        assert!(matches!(
+            update_cloudrelay_model(&path, Some(&first), None, || panic!("slot is occupied")),
+            Err(AppError::Conflict(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), user);
+
+        fs::write(
+            &path,
+            r#"{"models":[{"id":"other"}],"availableModels":["other"]}"#,
+        )
+        .unwrap();
+        update_cloudrelay_model(&path, Some(&first), None, || Ok(())).unwrap();
+        let before = fs::read_to_string(&path).unwrap();
+        assert!(matches!(
+            update_cloudrelay_model(&path, Some(&second), Some(&first), || Err(
+                AppError::Database("synthetic commit failure".into())
+            )),
+            Err(AppError::Database(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        update_cloudrelay_model(&path, Some(&second), Some(&first), || Ok(())).unwrap();
+        assert_eq!(
+            providers_at(&path).unwrap()["second-card"]["apiKey"],
+            "synthetic-b"
+        );
+        assert_eq!(
+            read(&path).unwrap()["availableModels"],
+            json!(["other", "gpt-5"])
+        );
+
+        let changed = fs::read_to_string(&path)
+            .unwrap()
+            .replace("synthetic-b", "user-edited");
+        fs::write(&path, &changed).unwrap();
+        assert!(matches!(
+            update_cloudrelay_model(&path, None, Some(&second), || panic!("slot was edited")),
+            Err(AppError::Conflict(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+    }
 
     fn provider() -> Value {
         json!({

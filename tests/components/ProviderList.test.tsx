@@ -174,6 +174,39 @@ describe("ProviderList Component", () => {
     onOpenWebsite: vi.fn(),
   };
 
+  it.each(["credentialChanged", "protocolChanged"])(
+    "offers explicit re-enable for a CloudRelay %s notice",
+    (reason) => {
+      const saved = createProvider({
+        id: "cloudrelay-fixture",
+        meta: { cloudrelay: { activationDisabledReason: reason } },
+      });
+      useDragSortMock.mockReturnValue({
+        sortedProviders: [saved],
+        sensors: [],
+        handleDragEnd: vi.fn(),
+      });
+      const onSwitch = vi.fn();
+      renderWithQueryClient(
+        <ProviderList
+          {...baseProps}
+          currentProviderId={saved.id}
+          providers={{ [saved.id]: saved }}
+          appId="claude"
+          onSwitch={onSwitch}
+        />,
+      );
+
+      const item = lastProps(saved.id)?.presentation.menuItems?.find(
+        (entry: { key: string }) => entry.key === "reenableCloudRelay",
+      );
+      expect(item?.label).toBe("cloudrelay.reenable");
+      item.onSelect();
+      expect(onSwitch).toHaveBeenCalledTimes(1);
+      expect(onSwitch).toHaveBeenCalledWith(saved);
+    },
+  );
+
   it.each([false, true])(
     "keeps account login inside the add-provider flow with existing providers: %s",
     (hasProvider) => {
@@ -222,6 +255,47 @@ describe("ProviderList Component", () => {
       ...overrides,
     };
   }
+
+  it.each([
+    ["protocolChanged", "direct", "route", false],
+    ["protocolChanged", "route", "direct", false],
+    ["credentialChanged", "direct", "route", false],
+    ["protocolChanged", "route", "route", true],
+  ] as const)(
+    "offers CloudRelay %s re-enable only in the active tab (%s active, %s viewed)",
+    (reason, active, view, canReenable) => {
+      const saved = createProvider({
+        id: "cloudrelay-fixture",
+        meta: { cloudrelay: { activationDisabledReason: reason } },
+      });
+      useDragSortMock.mockReturnValue({
+        sortedProviders: [saved],
+        sensors: [],
+        handleDragEnd: vi.fn(),
+      });
+      const onSwitch = vi.fn();
+      renderWithQueryClient(
+        <ProviderList
+          {...baseProps}
+          providers={{ [saved.id]: saved }}
+          appId="claude"
+          switchMode={switchMode({ active, view, routeId: saved.id })}
+          onSwitch={onSwitch}
+        />,
+      );
+
+      const card = lastProps(saved.id);
+      expect(card?.provider.meta?.cloudrelay?.activationDisabledReason).toBe(
+        reason,
+      );
+      const item = card?.presentation.menuItems?.find(
+        (entry: { key: string }) => entry.key === "reenableCloudRelay",
+      );
+      expect(item?.label).toBe(canReenable ? "cloudrelay.reenable" : undefined);
+      item?.onSelect();
+      expect(onSwitch.mock.calls).toEqual(canReenable ? [[saved]] : []);
+    },
+  );
 
   it("should render skeleton placeholders when loading", () => {
     const { container } = renderWithQueryClient(

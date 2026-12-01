@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@/lib/toast";
@@ -31,9 +32,15 @@ import { proxyKeys } from "@/lib/query/proxy";
 import { piApi } from "@/lib/api/pi";
 import { providersApi } from "@/lib/api/providers";
 import { settingsApi } from "@/lib/api/settings";
+import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
 import type { AppId, ProviderSwitchEvent } from "@/lib/api";
 import { checkAllEnvConflicts, checkEnvConflicts } from "@/lib/api/env";
 import { useProviderActions } from "@/hooks/useProviderActions";
+import { useCloudRelay } from "@/hooks/useCloudRelay";
+import {
+  getWindowVisibility,
+  subscribeWindowVisibility,
+} from "@/lib/windowActivity";
 import { useCopilotVscodeSyncNotifications } from "@/hooks/useCopilotVscodeSyncStatus";
 import { openclawKeys, useOpenClawHealth } from "@/hooks/useOpenClaw";
 import { hermesKeys, useOpenHermesWebUI } from "@/hooks/useHermes";
@@ -88,6 +95,7 @@ import { WindowControls } from "@/components/shell/WindowControls";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
+import { CloudRelayLoginDialog } from "@/components/cloudrelay/CloudRelayLoginDialog";
 import {
   hasOpencodeDefinition,
   isNativeOpencodeConfig,
@@ -141,6 +149,11 @@ import {
 // and secondary pages are loaded when the user first opens them.
 const loadAddProviderDialog = () =>
   import("@/components/providers/AddProviderDialog");
+const CloudRelayPage = lazy(() =>
+  import("@/components/cloudrelay/CloudRelayPage").then((module) => ({
+    default: module.CloudRelayPage,
+  })),
+);
 const AddProviderDialog = lazy(() =>
   loadAddProviderDialog().then((m) => ({
     default: m.AddProviderDialog,
@@ -232,6 +245,47 @@ function App() {
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
   const [currentView, setCurrentView] = useState<View>(readStoredView);
+  const cloudRelay = useCloudRelay();
+  const refreshCloudRelayStatus = cloudRelay.refreshStatus;
+  useEffect(() => {
+    if (currentView === "cloudrelay") {
+      // 取消返回页面前已发出的刷新，避免沿用旧路由模式的兼容状态。
+      void refreshCloudRelayStatus();
+    }
+  }, [currentView, refreshCloudRelayStatus]);
+  const [cloudRelayLoginOpen, setCloudRelayLoginOpen] = useState(false);
+  const [deepLinkBlocking, setDeepLinkBlocking] = useState(true);
+  const [startupNoticeBlocking, setStartupNoticeBlocking] = useState(true);
+  const cloudRelayPromptShown = useRef(false);
+  const mainWindowVisible = useSyncExternalStore(
+    subscribeWindowVisibility,
+    getWindowVisibility,
+  );
+  const acknowledgeCloudRelayPrompt = cloudRelay.acknowledge;
+  useEffect(() => {
+    if (
+      mainWindowVisible !== true ||
+      deepLinkBlocking ||
+      startupNoticeBlocking ||
+      cloudRelay.status?.phase !== "signedOut" ||
+      !cloudRelay.status.noticePending ||
+      cloudRelayPromptShown.current
+    )
+      return;
+    cloudRelayPromptShown.current = true;
+    setCloudRelayLoginOpen(true);
+    void acknowledgeCloudRelayPrompt().catch(() => {});
+  }, [
+    acknowledgeCloudRelayPrompt,
+    cloudRelay.status,
+    deepLinkBlocking,
+    mainWindowVisible,
+    startupNoticeBlocking,
+  ]);
+
+  useEffect(() => {
+    if (cloudRelay.status?.account) setCloudRelayLoginOpen(false);
+  }, [cloudRelay.status?.account]);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("general");
   const [appConfigScrollTarget, setAppConfigScrollTarget] = useState<AppId>();
@@ -1616,8 +1670,10 @@ function App() {
   };
 
   const listCallbacks = {
-    onEdit: (provider: Provider) =>
-      editProviderStore.open(provider, currentModeView),
+    onEdit: (provider: Provider) => {
+      if (!provider.meta?.cloudrelay)
+        editProviderStore.open(provider, currentModeView);
+    },
     onDelete: (provider: Provider) =>
       setConfirmAction({ provider, action: "delete" }),
     onDuplicate: handleDuplicateProvider,
@@ -1783,6 +1839,37 @@ function App() {
 
   const renderGlobalPage = () => {
     switch (currentView) {
+      case "cloudrelay": {
+        const showError = (error: unknown) => {
+          toast.error(t(cloudRelayErrorKey(error)));
+        };
+        return (
+          <CloudRelayPage
+            key={cloudRelay.status?.account?.id}
+            status={cloudRelay.status}
+            statusUnavailable={!!cloudRelay.statusError}
+            onRetryStatus={() => void cloudRelay.refreshStatus()}
+            onLogin={() => setCloudRelayLoginOpen(true)}
+            onSync={() => void cloudRelay.synchronize().catch(showError)}
+            onLogout={() => void cloudRelay.logout().catch(showError)}
+            onCopy={(id) => {
+              if (!cloudRelay.status) return;
+              void cloudRelay
+                .copy(cloudRelay.status.generation, id)
+                .then(() => toast.success(t("cloudrelay.copied")))
+                .catch(showError);
+            }}
+            onOpenClient={(app) =>
+              visibleApps[app] ? selectApp(app) : openPage("apps")
+            }
+            onManageKeys={() =>
+              void settingsApi
+                .openExternal("https://vpsairobot.com/keys")
+                .catch(showError)
+            }
+          />
+        );
+      }
       case "usage":
         return (
           <UsagePage
@@ -2049,10 +2136,24 @@ function App() {
         onCancel={() => setLaunchDashboardOpen(false)}
       />
 
-      <DeepLinkImportDialog />
+      <DeepLinkImportDialog onBlockingChange={setDeepLinkBlocking} />
       <FirstRunNoticeDialog />
       <NewLayoutDialog />
-      <WhatsNewNotice />
+      <WhatsNewNotice onBlockingChange={setStartupNoticeBlocking} />
+      <CloudRelayLoginDialog
+        open={cloudRelayLoginOpen && !deepLinkBlocking}
+        status={cloudRelay.status}
+        onClose={() => {
+          setCloudRelayLoginOpen(false);
+          if (!cloudRelay.status?.account) {
+            void cloudRelay.cancelLogin().catch(() => {});
+          }
+        }}
+        onPassword={cloudRelay.loginPassword}
+        onTotp={cloudRelay.verifyTotp}
+        onBrowser={cloudRelay.loginBrowser}
+        onCancel={cloudRelay.cancelLogin}
+      />
     </WindowControlsContext.Provider>
   );
 }

@@ -157,11 +157,13 @@ export function WhatsNewDialog({
  * 就把这之间有内容的版本弹给用户看，关掉后记下当前版本。
  * 排在欢迎弹窗和「界面改版了」后面，那两个确认时会顺手记下当前版本，不会接着弹。
  */
-export function WhatsNewNotice() {
+export function WhatsNewNotice({
+  onBlockingChange,
+}: { onBlockingChange?: (pending: boolean) => void } = {}) {
   const queryClient = useQueryClient();
   const { data: settings } = useSettingsQuery();
   const newLayoutPending = useNewLayoutNoticePending(settings);
-  const { data: currentVersion } = useQuery({
+  const { data: currentVersion, isPending: loadingVersion } = useQuery({
     queryKey: ["app-version"],
     queryFn: () => getVersion(),
     staleTime: Infinity,
@@ -218,6 +220,23 @@ export function WhatsNewNotice() {
     stampedRef.current = true;
     void acknowledge();
   }, [due, entries.length, acknowledge]);
+
+  useEffect(() => {
+    onBlockingChange?.(
+      !settings ||
+        settings.firstRunNoticeConfirmed !== true ||
+        newLayoutPending !== false ||
+        loadingVersion ||
+        (!closed && !!shown),
+    );
+  }, [
+    closed,
+    loadingVersion,
+    newLayoutPending,
+    onBlockingChange,
+    settings,
+    shown,
+  ]);
 
   if (!shown) return null;
 

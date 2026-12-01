@@ -253,7 +253,7 @@ pub async fn switch_provider(
         let state = handle
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态不可用".to_string())?;
-        if app_type == AppType::Agy {
+        if app_type == AppType::Agy && !crate::services::cloudrelay::providers::reserved_id(&id) {
             return agy_direct::switch_with_login(
                 state.inner(),
                 &handle.state::<AgyAccountState>().0,
@@ -951,9 +951,16 @@ pub async fn testUsageScript(
 }
 
 #[tauri::command]
-pub fn read_live_provider_settings(app: String) -> Result<serde_json::Value, AppError> {
+pub async fn read_live_provider_settings(
+    state: State<'_, AppState>,
+    app: String,
+) -> Result<serde_json::Value, String> {
     let app_type = AppType::from_str(&app)?;
-    ProviderService::read_live_settings(app_type)
+    run_db_task(&state, move |state| {
+        let _publication = crate::services::cloudrelay::providers::lock_publication(state);
+        ProviderService::read_live_settings(app_type)
+    })
+    .await
 }
 
 #[tauri::command]

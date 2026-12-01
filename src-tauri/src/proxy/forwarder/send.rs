@@ -18,6 +18,7 @@ impl RequestForwarder {
         body_bytes: Vec<u8>,
         request_is_streaming: bool,
         preserve_exact_header_case: bool,
+        prohibit_redirect: bool,
         deadline: Option<tokio::time::Instant>,
     ) -> Result<ProxyResponse, ProxyError> {
         // 确定超时
@@ -69,6 +70,13 @@ impl RequestForwarder {
             log::debug!(
                 "[Forwarder] Using pooled reqwest client (preserve_exact_header_case={preserve_exact_header_case}, socks_proxy={is_socks_proxy})"
             );
+            let client = if prohibit_redirect {
+                crate::proxy::http_client::no_redirect_for_url(url).map_err(|_| {
+                    ProxyError::ForwardFailed("CloudRelay HTTP client unavailable".into())
+                })?
+            } else {
+                client
+            };
             let mut request = client.request(method.clone(), url);
             if request_is_streaming {
                 // reqwest 的 timeout 是整请求超时；流式请求交给 response_processor

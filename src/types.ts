@@ -179,6 +179,7 @@ export interface LocalProxyRequestOverrides {
 export type ProviderAuthKind = "google_official" | "packycode";
 
 export interface ProviderMeta {
+  cloudrelay?: import("@/lib/api/cloudrelay").CloudRelayKeyMetadata;
   authKind?: ProviderAuthKind;
   /** Explicit multiplier for future local-proxy reference costs; absent means 1. */
   billingMultiplier?: string;

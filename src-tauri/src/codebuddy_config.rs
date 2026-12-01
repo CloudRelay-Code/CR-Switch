@@ -7,13 +7,15 @@
 //! CodeBuddy watches this file and reloads it on its own, so no restart is needed.
 //!
 //! Docs: <https://www.codebuddy.ai/docs/cli/models>, <https://www.codebuddy.ai/docs/cli/env-vars>
-use crate::config::{atomic_write_private, get_home_dir};
+use crate::config::{
+    atomic_write_private, commit_private_config, get_home_dir, read_optional_text,
+};
 use crate::error::AppError;
 use crate::jsonc_document::JsoncDocument;
+use crate::provider::Provider;
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -45,17 +47,13 @@ pub(crate) fn settings_path() -> PathBuf {
     data_dir().join("settings.json")
 }
 
-fn read_text(path: &Path) -> Result<String, AppError> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(AppError::io(path, error)),
-    }
-}
-
 /// An empty or whitespace-only file is treated as `{}` (CodeBuddy may create it empty).
 fn read_document(path: &Path) -> Result<JsoncDocument, AppError> {
-    let text = read_text(path)?;
+    let text = read_optional_text(path)?;
+    parse_document(text.as_deref().unwrap_or_default())
+}
+
+fn parse_document(text: &str) -> Result<JsoncDocument, AppError> {
     let source = text.trim_start_matches('\u{feff}');
     if source.trim().is_empty() {
         return JsoncDocument::parse("{}");
@@ -190,7 +188,7 @@ pub(crate) fn validate_provider(id: &str, config: &Value) -> Result<(), AppError
 
 /// The default model in user settings (`settings.json` → `model`), if readable.
 fn selected_model(settings: &Path) -> Option<String> {
-    let text = read_text(settings).ok()?;
+    let text = read_optional_text(settings).ok()??;
     let document = JsoncDocument::parse(text.trim_start_matches('\u{feff}')).ok()?;
     document
         .value()
@@ -206,12 +204,9 @@ fn write_entry(
     entry: Option<Value>,
     create_only: bool,
 ) -> Result<(), AppError> {
-    let _guard = MODELS_LOCK
-        .lock()
-        .map_err(|_| AppError::Message("CodeBuddy models.json lock poisoned".into()))?;
+    let _guard = MODELS_LOCK.lock()?;
     let mut document = read_document(path)?;
-    let mut desired = document.value().clone();
-    let mut models = models_of(&desired)?;
+    let models = models_of(document.value())?;
     let position = models
         .iter()
         .position(|model| model.is_object() && entry_id(model) == Some(id));
@@ -221,13 +216,32 @@ fn write_entry(
             "CodeBuddy model '{id}' already exists"
         )));
     }
+    let entry = entry.map(|entry| with_model_id(id, entry));
+    if let Some(source) = edit_entry(&mut document, settings, id, models, position, entry)? {
+        atomic_write_private(path, source.as_bytes())?;
+    }
+    Ok(())
+}
 
+fn with_model_id(id: &str, mut entry: Value) -> Value {
+    entry
+        .as_object_mut()
+        .expect("validated object")
+        .insert("id".into(), json!(id));
+    entry
+}
+
+fn edit_entry(
+    document: &mut JsoncDocument,
+    settings: &Path,
+    id: &str,
+    mut models: Vec<Value>,
+    position: Option<usize>,
+    entry: Option<Value>,
+) -> Result<Option<String>, AppError> {
+    let mut desired = document.value().clone();
     match entry {
-        Some(mut entry) => {
-            entry
-                .as_object_mut()
-                .expect("validated object")
-                .insert("id".into(), json!(id));
+        Some(entry) => {
             match position {
                 Some(index) => models[index] = entry,
                 None => models.push(entry),
@@ -244,7 +258,7 @@ fn write_entry(
         }
         None => {
             let Some(index) = position else {
-                return Ok(());
+                return Ok(None);
             };
             // CodeBuddy lists custom models as `custom-local:<id>` and accepts either form.
             let selected = selected_model(settings);
@@ -264,14 +278,95 @@ fn write_entry(
         .as_object_mut()
         .expect("JsoncDocument root is an object")
         .insert("models".into(), Value::Array(models));
-    if !document.apply(&desired)? && path.exists() {
-        return Ok(());
+    if document.apply(&desired)? {
+        return Ok(Some(document.validated_source()?));
     }
-    let source = document.validated_source()?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| AppError::io(parent, error))?;
+    Ok(None)
+}
+
+fn cloudrelay_entry(provider: &Provider) -> Result<Value, AppError> {
+    let id = crate::services::cloudrelay::providers::managed_meta(provider)
+        .and_then(|meta| meta.native_model.as_deref())
+        .ok_or_else(|| AppError::Config("Missing CloudRelay CodeBuddy model".into()))?;
+    validate_provider(id, &provider.settings_config)?;
+    Ok(with_model_id(id, provider.settings_config.clone()))
+}
+
+fn update_cloudrelay_model(
+    path: &Path,
+    settings: &Path,
+    replacement: Option<&Provider>,
+    expected: Option<&Provider>,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let replacement = replacement.map(cloudrelay_entry).transpose()?;
+    let expected = expected.map(cloudrelay_entry).transpose()?;
+    let id = replacement
+        .as_ref()
+        .or(expected.as_ref())
+        .and_then(entry_id)
+        .ok_or_else(|| AppError::Config("Missing CloudRelay CodeBuddy model".into()))?
+        .to_owned();
+    let conflict = || {
+        AppError::Conflict(
+            "This CodeBuddy model is occupied or was edited outside CR-Switch".into(),
+        )
+    };
+    if expected
+        .as_ref()
+        .and_then(entry_id)
+        .is_some_and(|old_id| old_id != id)
+    {
+        return Err(conflict());
     }
-    atomic_write_private(path, source.as_bytes())
+
+    let _guard = MODELS_LOCK.lock()?;
+    let snapshot = read_optional_text(path)?;
+    let mut document = parse_document(snapshot.as_deref().unwrap_or_default())?;
+    let models = models_of(document.value())?;
+    let mut matching = models
+        .iter()
+        .enumerate()
+        .filter(|(_, value)| entry_id(value) == Some(id.as_str()));
+    let current = matching.next();
+    if matching.next().is_some()
+        || current.is_some_and(|(_, entry)| Some(entry) != expected.as_ref())
+    {
+        return Err(conflict());
+    }
+    let position = current.map(|(position, _)| position);
+    if let Some(content) = edit_entry(&mut document, settings, &id, models, position, replacement)?
+    {
+        return commit_private_config(path, snapshot.as_deref(), &content, commit);
+    }
+    commit()
+}
+
+pub(crate) fn switch_cloudrelay_model(
+    provider: &Provider,
+    expected: Option<&Provider>,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    update_cloudrelay_model(
+        &config_path(),
+        &settings_path(),
+        Some(provider),
+        expected,
+        commit,
+    )
+}
+
+pub(crate) fn remove_cloudrelay_model(
+    provider: &Provider,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    update_cloudrelay_model(
+        &config_path(),
+        &settings_path(),
+        None,
+        Some(provider),
+        commit,
+    )
 }
 
 pub(crate) fn set_provider(id: &str, config: Value) -> Result<(), AppError> {
@@ -295,6 +390,80 @@ pub(crate) fn remove_provider(id: &str) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    fn cloudrelay_card(id: &str, key: &str) -> crate::provider::Provider {
+        let mut card = crate::provider::Provider::with_id(
+            id.into(),
+            "CloudRelay".into(),
+            json!({
+                "vendor": "CloudRelay",
+                "url": "https://relay.example/v1/chat/completions",
+                "apiKey": key,
+                "name": "GPT-5"
+            }),
+            None,
+        );
+        card.meta =
+            Some(serde_json::from_value(json!({"cloudrelay":{"nativeModel":"gpt-5"}})).unwrap());
+        card
+    }
+
+    #[test]
+    fn cloudrelay_activation_codebuddy_compares_native_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("models.json");
+        let settings = dir.path().join("settings.json");
+        let first = cloudrelay_card("first-card", "synthetic-a");
+        let second = cloudrelay_card("second-card", "synthetic-b");
+        let user = r#"{"models":[{"id":"gpt-5"}],"extra":"kept"}"#;
+        fs::write(&path, user).unwrap();
+        assert!(matches!(
+            update_cloudrelay_model(&path, &settings, Some(&first), None, || panic!(
+                "slot is occupied"
+            )),
+            Err(AppError::Conflict(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), user);
+
+        let other = r#"{"models":[{"id":"other"}],"availableModels":["other"],"extra":"kept"}"#;
+        fs::write(&path, other).unwrap();
+        assert!(matches!(
+            update_cloudrelay_model(&path, &settings, Some(&first), None, || Err(
+                AppError::Database("synthetic commit failure".into())
+            )),
+            Err(AppError::Database(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), other);
+
+        update_cloudrelay_model(&path, &settings, Some(&first), None, || Ok(())).unwrap();
+        fs::write(&settings, r#"{"model":"custom-local:gpt-5"}"#).unwrap();
+        update_cloudrelay_model(&path, &settings, Some(&second), Some(&first), || Ok(())).unwrap();
+        let document = read_document(&path).unwrap();
+        let providers = providers_in(document.value()).unwrap();
+        assert_eq!(providers.keys().collect::<Vec<_>>(), ["other", "gpt-5"]);
+        assert_eq!(providers["gpt-5"]["apiKey"], "synthetic-b");
+        assert_eq!(document.value()["extra"], "kept");
+        assert!(
+            update_cloudrelay_model(&path, &settings, None, Some(&second), || panic!(
+                "default model is selected"
+            ))
+            .is_err()
+        );
+
+        fs::write(&settings, "{}").unwrap();
+        let changed = fs::read_to_string(&path)
+            .unwrap()
+            .replace("synthetic-b", "user-edited");
+        fs::write(&path, &changed).unwrap();
+        assert!(matches!(
+            update_cloudrelay_model(&path, &settings, None, Some(&second), || panic!(
+                "slot was edited"
+            )),
+            Err(AppError::Conflict(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+    }
 
     fn model(url: &str) -> Value {
         json!({

@@ -483,6 +483,46 @@ pub fn atomic_write_private(path: &Path, data: &[u8]) -> Result<(), AppError> {
     atomic_write_with_unix_mode(path, data, Some(0o600))
 }
 
+pub(crate) fn read_optional_text(path: &Path) -> Result<Option<String>, AppError> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(AppError::io(path, error)),
+    }
+}
+
+/// Publish a native configuration while its caller holds the configuration write lock.
+pub(crate) fn commit_private_config(
+    path: &Path,
+    previous: Option<&str>,
+    content: &str,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let target = resolve_symlink_target(path);
+    if read_optional_text(&target)?.as_deref() != previous {
+        return Err(AppError::Conflict(
+            "The client configuration changed during the update".into(),
+        ));
+    }
+    if previous == Some(content) {
+        return commit();
+    }
+    atomic_write_private(&target, content.as_bytes())?;
+    if let Err(error) = commit() {
+        if read_optional_text(&target)?.as_deref() != Some(content) {
+            return Err(AppError::Conflict(
+                "The client configuration changed during rollback".into(),
+            ));
+        }
+        match previous {
+            Some(text) => atomic_write_private(&target, text.as_bytes())?,
+            None => fs::remove_file(&target).map_err(|source| AppError::io(&target, source))?,
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn atomic_write_with_unix_mode(
     path: &Path,
     data: &[u8],
