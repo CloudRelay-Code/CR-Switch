@@ -1,6 +1,138 @@
 use super::*;
 
 #[test]
+fn cloudrelay_compat_default_uses_platform_order() {
+    use Protocol::*;
+
+    let table: &[(&str, &[Protocol])] = &[
+        ("openai", &[Responses, Chat, Messages]),
+        ("anthropic", &[Messages, Responses, Chat]),
+        ("gemini", &[Gemini, Chat]),
+        ("antigravity", &[Gemini, Messages, Responses, Chat]),
+        ("grok", &[Responses, Chat, Messages]),
+        ("kimi", &[Chat, Responses, Messages]),
+        ("zhipu", &[Chat, Messages, Responses]),
+        ("deepseek", &[Chat, Responses, Messages]),
+        ("minimax", &[Messages, Chat, Responses]),
+        ("opencode_go", &[Chat, Responses, Messages]),
+        ("command_code", &[Chat, Messages, Responses]),
+        ("cline", &[Chat, Responses, Messages]),
+        ("composite", &[Chat, Responses, Messages, Gemini]),
+    ];
+    for &(platform, expected) in table {
+        assert_eq!(
+            candidates(
+                &AppType::OpenCode,
+                true,
+                Some(platform),
+                false,
+                false,
+                true,
+                false
+            )
+            .unwrap(),
+            expected,
+            "{platform}"
+        );
+    }
+    assert_eq!(
+        candidates(
+            &AppType::OpenCode,
+            true,
+            Some("typesafe"),
+            false,
+            false,
+            false,
+            true
+        ),
+        Err(Reason::UnsupportedProtocol)
+    );
+    assert_eq!(
+        candidates(
+            &AppType::OpenCode,
+            true,
+            Some("openai"),
+            false,
+            false,
+            false,
+            false
+        )
+        .unwrap(),
+        [Responses, Chat]
+    );
+}
+
+#[test]
+fn cloudrelay_compat_default_keeps_native_before_conversion() {
+    use Protocol::*;
+
+    assert_eq!(
+        candidates(
+            &AppType::Codex,
+            true,
+            Some("anthropic"),
+            false,
+            false,
+            false,
+            true
+        )
+        .unwrap(),
+        [Responses, Messages, Chat]
+    );
+    assert_eq!(
+        candidates(
+            &AppType::Claude,
+            true,
+            Some("antigravity"),
+            false,
+            false,
+            false,
+            true
+        )
+        .unwrap(),
+        [Messages, Gemini, Responses, Chat]
+    );
+    assert_eq!(
+        candidates(
+            &AppType::WorkBuddy,
+            true,
+            Some("openai"),
+            false,
+            false,
+            false,
+            false
+        )
+        .unwrap(),
+        [Chat]
+    );
+    assert_eq!(
+        candidates(
+            &AppType::Codex,
+            true,
+            Some("gemini"),
+            false,
+            false,
+            false,
+            false
+        ),
+        Err(Reason::RequiresRouting)
+    );
+    assert_eq!(
+        candidates(
+            &AppType::Codex,
+            true,
+            Some("gemini"),
+            false,
+            false,
+            false,
+            true
+        )
+        .unwrap(),
+        [Chat]
+    );
+}
+
+#[test]
 fn cloudrelay_compat_matrix_covers_all_apps() {
     for app in AppType::ALL {
         assert!(!native_protocols(&app).is_empty(), "{app}");

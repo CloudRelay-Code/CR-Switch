@@ -95,13 +95,13 @@ fn group_protocols(platform: &str, allow_messages: bool) -> Option<&'static [Pro
         "openai" if allow_messages => Some(&[Responses, Chat, Messages]),
         "openai" => Some(&[Responses, Chat]),
         "anthropic" => Some(&[Messages, Responses, Chat]),
-        "gemini" => Some(&[Gemini, Responses, Chat]),
+        "gemini" => Some(&[Gemini, Chat]),
         "antigravity" => Some(&[Gemini, Messages, Responses, Chat]),
         "grok" => Some(&[Responses, Chat, Messages]),
-        "deepseek" | "minimax" | "kimi" | "zhipu" | "opencode_go" | "command_code" | "cline" => {
-            Some(&[Chat, Messages, Responses])
-        }
-        "composite" => Some(&[Responses, Chat, Messages, Gemini]),
+        "kimi" | "deepseek" | "opencode_go" | "cline" => Some(&[Chat, Responses, Messages]),
+        "zhipu" | "command_code" => Some(&[Chat, Messages, Responses]),
+        "minimax" => Some(&[Messages, Chat, Responses]),
+        "composite" => Some(&[Chat, Responses, Messages, Gemini]),
         // System One uses its own protocol, which none of the desktop adapters implement.
         "typesafe" => Some(&[]),
         _ => None,
@@ -126,10 +126,10 @@ pub(crate) fn candidates(
     }
     let offered = group_protocols(platform, allow_messages).ok_or(Reason::UnknownPlatform)?;
     let pick = |protocols: &[Protocol]| -> Vec<Protocol> {
-        protocols
+        offered
             .iter()
             .copied()
-            .filter(|p| offered.contains(p))
+            .filter(|protocol| protocols.contains(protocol))
             .collect()
     };
     let mut compatible = pick(native_protocols(app));
