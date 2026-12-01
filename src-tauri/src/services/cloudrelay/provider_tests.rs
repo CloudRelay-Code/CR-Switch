@@ -459,6 +459,27 @@ async fn check_protocol_default_changes(state: &AppState, origin: &str) {
         Some("protocolChanged")
     );
 
+    // The mode picker submits its preselected route ID even when it has not changed.
+    for stack_mode in [true, false] {
+        controller::enter_with_route(state, &claude, stack_mode, Some(&id))
+            .await
+            .unwrap();
+        assert!(
+            std::fs::read(placements_path()).unwrap() == before_placements,
+            "changing modes replaced the saved route"
+        );
+        let saved = state.db.get_provider_by_id(&id, &claude).unwrap().unwrap();
+        assert!(same_transport(&saved, &before_route));
+    }
+    controller::enter_with_route(state, &codex, false, Some(&id))
+        .await
+        .unwrap();
+    controller::exit(state, &codex).await.unwrap();
+    assert!(
+        std::fs::read(placements_path()).unwrap() == before_placements,
+        "entering with the remembered route replaced the saved placement"
+    );
+
     controller::resync_route(state, &claude).await.unwrap();
     assert!(
         std::fs::read(placements_path()).unwrap() == before_placements,
@@ -496,6 +517,17 @@ async fn check_protocol_default_changes(state: &AppState, origin: &str) {
         .await
         .unwrap();
     assert!(has_route_placement(&claude, &new_member).unwrap());
+    let before_member_selection = std::fs::read(placements_path()).unwrap();
+    controller::enter_with_route(state, &claude, true, Some(&new_member))
+        .await
+        .unwrap();
+    controller::enter_with_route(state, &claude, false, Some(&id))
+        .await
+        .unwrap();
+    assert!(
+        std::fs::read(placements_path()).unwrap() == before_member_selection,
+        "selecting an existing stack member replaced a saved placement"
+    );
     controller::set_stack_member(state, &claude, &new_member, false)
         .await
         .unwrap();

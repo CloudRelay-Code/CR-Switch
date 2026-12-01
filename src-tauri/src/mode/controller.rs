@@ -788,16 +788,19 @@ async fn try_enter_with_route(
             app.as_str()
         ));
     }
-    let explicit = match route {
-        Some(id) => {
-            let target = provider(state, app, id)?.ok_or_else(|| format!("供应商不存在: {id}"))?;
-            reject_unsupported_official(app, &target)?;
-            Some(target)
-        }
-        None => None,
-    };
     let result = match lock_settled(state, app).await {
-        Ok(_guard) => enter_locked(state, app, op::ENTER, Some(stack_mode), explicit).await,
+        Ok(_guard) => {
+            let explicit = match route {
+                Some(id) => {
+                    let target =
+                        provider(state, app, id)?.ok_or_else(|| format!("供应商不存在: {id}"))?;
+                    reject_unsupported_official(app, &target)?;
+                    Some(target)
+                }
+                None => None,
+            };
+            enter_locked(state, app, op::ENTER, Some(stack_mode), explicit).await
+        }
         Err(error) => Err(error.to_string()),
     };
     if result.is_err() {
@@ -819,7 +822,10 @@ async fn enter_locked(
         state.proxy_service.start().await?;
     }
     let mode = current::mode_state(app);
-    let selected_new_route = explicit_route.is_some();
+    // The mode picker also submits the saved route when the selection is unchanged.
+    let selected_new_route = explicit_route
+        .as_ref()
+        .is_some_and(|route| mode.proxy_route.as_deref() != Some(route.id.as_str()));
     let saved_route = match explicit_route {
         Some(route) => Some(route),
         None => route_provider(state, app, &mode)?,
@@ -835,7 +841,7 @@ async fn enter_locked(
         })?,
     };
     let activation = if selected_new_route {
-        cloudrelay_providers::prepare_route(state, app, &route).map_err(err)?
+        cloudrelay_providers::prepare_route_for_membership(state, app, &route).map_err(err)?
     } else if route
         .meta
         .as_ref()
