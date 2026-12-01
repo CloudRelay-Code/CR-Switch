@@ -18,6 +18,11 @@ if not any('ccswitch' in entry['CFBundleURLSchemes'] for entry in types):
 PY
 exe=$(get_plist :CFBundleExecutable "$plist")
 lipo "$app/Contents/MacOS/$exe" -verify_arch x86_64 arm64
+gateway="$app/Contents/Resources/gateway/cr-code"
+test -x "$gateway"
+lipo "$gateway" -verify_arch x86_64 arm64
+codesign --force --sign - "$gateway"
+"$gateway" --version
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
@@ -59,6 +64,7 @@ test "$(get_plist :CFBundleDisplayName "$installed/Contents/Info.plist")" = CR-S
 test ! -e /Applications/CR-Switch.app
 codesign --verify --strict "$installed"
 lipo "$installed/Contents/MacOS/$exe" -verify_arch x86_64 arm64
+lipo "$installed/Contents/Resources/gateway/cr-code" -verify_arch x86_64 arm64
 test "$(login_path)" = "$installed"
 osascript -e 'tell application "System Events" to delete login item "CC Switch"'
 zip_stage=$(mktemp -d)

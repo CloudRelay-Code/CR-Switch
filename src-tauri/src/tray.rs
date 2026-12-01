@@ -3511,7 +3511,7 @@ fn handle_provider_click(
     })
 }
 
-fn emit_switched(app: &tauri::AppHandle, app_type: &AppType, provider_id: &str) {
+pub(crate) fn emit_switched(app: &tauri::AppHandle, app_type: &AppType, provider_id: &str) {
     let proxy_enabled = crate::mode::current::is_proxy(app_type);
     let auto_failover = app
         .try_state::<AppState>()

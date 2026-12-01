@@ -49,6 +49,7 @@ verify_desktop() {
     test "$(cat "$capture")" = "$test_uri"
 }
 verify_desktop "$desktop"
+/usr/lib/cc-switch/gateway/cr-code --version
 gio mime x-scheme-handler/ccswitch | grep -F 'cc-switch.desktop'
 python3 scripts/packages/verify.py verify
 xvfb-run -a dbus-run-session -- bash scripts/packages/check-linux-deeplink.sh /usr/bin/cc-switch
@@ -64,6 +65,7 @@ sudo rpm --root "$rpm_root" -i --nodeps --noscripts --notriggers "$old_rpm"
 sudo rpm --root "$rpm_root" -U --nodeps --noscripts --notriggers "$PWD/$prefix.rpm"
 test "$(sudo rpm --root "$rpm_root" -q --qf '%{VERSION}' cc-switch)" = "$version"
 verify_desktop "$rpm_root$desktop"
+"$rpm_root/usr/lib/cc-switch/gateway/cr-code" --version
 
 # Portable users replace the AppImage at its existing path.
 old_image=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.AppImage")
@@ -75,6 +77,7 @@ mkdir "$RUNNER_TEMP/appimage-check"
 (cd "$RUNNER_TEMP/appimage-check" && "$portable" --appimage-extract > /dev/null)
 app_root="$RUNNER_TEMP/appimage-check/squashfs-root"
 test -x "$app_root/usr/bin/cc-switch"
+"$app_root/usr/lib/cc-switch/gateway/cr-code" --version
 verify_desktop "$app_root/cc-switch.desktop"
 python3 scripts/packages/verify.py verify
 printf 'Linux %s · %s · deb upgrade, RPM payload upgrade, AppImage replacement, and data digest passed.\n' "$PACKAGE_ARCH" "$version" >> "$GITHUB_STEP_SUMMARY"

@@ -80,6 +80,9 @@ $zip = "$prefix-Portable.zip"
 Copy-Item $msiFiles[0].FullName $msi
 $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'portable-stage')
 Copy-Item $exe $stage.FullName
+$gateway = Join-Path $target 'gateway'
+Copy-Item -LiteralPath $gateway -Destination $stage.FullName -Recurse
+$gatewayHash = (Get-FileHash -LiteralPath "$gateway/cr-code.exe").Hash
 $marker = @('portable=true')
 if ($suffix) { $marker += 'arch=arm64' }
 $marker | Set-Content "$stage/portable.ini" -Encoding utf8
@@ -92,6 +95,7 @@ Expand-Archive $oldZip -DestinationPath $portable
 if (-not (Test-Path "$portable/cc-switch.exe")) { throw 'Missing previous portable executable' }
 Expand-Archive $zip -DestinationPath $portable -Force
 if ((Get-FileHash "$portable/cc-switch.exe").Hash -ne $exeHash) { throw 'Portable executable mismatch' }
+if ((Get-FileHash "$portable/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Portable gateway mismatch' }
 if (Compare-Object $marker @(Get-Content "$portable/portable.ini")) { throw 'Invalid portable marker' }
 python scripts/packages/verify.py verify
 
@@ -126,6 +130,7 @@ $defaultDir = Join-Path $env:LOCALAPPDATA 'Programs\CC Switch'
 if (Test-Path -LiteralPath $defaultDir) { throw "Existing files at $defaultDir" }
 
 Invoke-Msi 'fresh-install' '/i' $msi
+if ((Get-FileHash "$defaultDir/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Installed gateway mismatch' }
 Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
 Invoke-Msi 'remove-fresh' '/x' $msi
 
@@ -151,6 +156,7 @@ foreach ($scenario in 'default', 'custom') {
     New-ItemProperty $runKey -Name 'CC Switch' -Value $startup -PropertyType String -Force | Out-Null
 
     Invoke-Msi "$scenario-upgrade" '/i' $msi
+    if ((Get-FileHash "$expectedDir/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Upgraded gateway mismatch' }
     $entries = @(Get-InstalledEntries)
     if ($entries.Count -ne 1 -or $entries[0].DisplayName -ne 'CR-Switch') {
         throw 'Expected one CR-Switch entry in installed applications'

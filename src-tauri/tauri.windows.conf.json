@@ -1,5 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "python scripts/packages/prepare_gateway.py && pnpm run build:renderer",
+    "beforeBundleCommand": "python scripts/packages/prepare_gateway.py --verify"
+  },
   "app": {
     "windows": [
       {

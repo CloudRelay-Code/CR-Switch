@@ -40,6 +40,7 @@ pub mod live;
 mod macos_tray_window;
 mod mcode_config;
 mod mcp;
+mod mobile_control;
 pub mod mode;
 mod model_capabilities;
 mod omp_config;
@@ -1283,6 +1284,7 @@ pub fn run() {
             );
             // 将同一个实例注入到全局状态，避免重复创建导致的不一致
             app.manage(app_state);
+            app.manage(mobile_control::MobileControl::default());
             app.manage(services::kimi_oauth::KimiOAuthManager::default());
 
             // 初始化 SkillService
@@ -1564,6 +1566,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            mobile_control::mobile_control_status,
+            mobile_control::mobile_control_start,
+            mobile_control::mobile_control_stop,
+            mobile_control::mobile_control_pair,
             commands::cloudrelay_get_status,
             commands::cloudrelay_acknowledge_startup_prompt,
             commands::cloudrelay_login_password,
@@ -2046,6 +2052,7 @@ pub fn run() {
             if !RESTART_REQUESTED.load(Ordering::SeqCst) {
                 cleanup_before_system_exit(app_handle);
             } else {
+                tauri::async_runtime::block_on(mobile_control::shutdown(app_handle));
                 checkpoint_before_restart(app_handle);
             }
             return;
@@ -2077,6 +2084,7 @@ pub fn run() {
 /// 把接上代理的客户端都指回直连（模式和代理路由保留，下次启动再接上），再停止代理。
 /// 客户端不能一直指着代理：开机自启默认关闭，CC Switch 一关客户端就连不上了。
 pub async fn cleanup_before_exit(app_handle: &tauri::AppHandle) {
+    mobile_control::shutdown(app_handle).await;
     // 「添加账号」登到一半就退出：写回被临时清空的 agy 登录
     if let Some(agy) = app_handle.try_state::<commands::AgyAccountState>() {
         agy.0.abandon_pending_logins().await;

@@ -1,4 +1,8 @@
 fn main() {
+    // Plain cargo check/test and tauri dev can run without compiling a bundled gateway.
+    // The package hook populates this private resource directory before tauri build.
+    std::fs::create_dir_all("target/cr-code-bundle").expect("create gateway resource directory");
+    println!("cargo:rerun-if-changed=target/cr-code-bundle");
     tauri_build::build();
 
     // Windows: Embed Common Controls v6 manifest for test binaries
