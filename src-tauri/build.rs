@@ -3,6 +3,24 @@ fn main() {
     // The package hook populates this private resource directory before tauri build.
     std::fs::create_dir_all("target/cr-code-bundle").expect("create gateway resource directory");
     println!("cargo:rerun-if-changed=target/cr-code-bundle");
+    // WiX and NSIS install these resources explicitly for per-user installs. Keep
+    // the same layout beside the raw executable for local and portable builds.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let staged = std::path::Path::new("target/cr-code-bundle");
+        if staged.join("cr-code.exe").is_file() {
+            let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+            let gateway = out
+                .ancestors()
+                .nth(3)
+                .expect("Cargo profile directory")
+                .join("gateway");
+            std::fs::create_dir_all(&gateway).expect("create gateway directory by executable");
+            for name in ["cr-code.exe", "LICENSE", "NOTICE.md", "source.json"] {
+                std::fs::copy(staged.join(name), gateway.join(name))
+                    .expect("copy gateway resource");
+            }
+        }
+    }
     tauri_build::build();
 
     // Windows: Embed Common Controls v6 manifest for test binaries

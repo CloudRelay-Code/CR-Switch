@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Directory Id="CrCodeGatewayDir" Name="gateway">
+        <Component Id="CrCodeGatewayFiles" Guid="BC03BECB-90D8-4EC3-811A-696B9B03A74C" Win64="yes">
+          <RegistryValue Root="HKCU" Key="Software\ccswitch\CC Switch" Name="CrCodeGateway"
+                         Type="integer" Value="1" KeyPath="yes" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cr-code-bundle\cr-code.exe" Checksum="yes" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cr-code-bundle\LICENSE" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cr-code-bundle\NOTICE.md" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cr-code-bundle\source.json" />
+          <RemoveFolder Id="RemoveCrCodeGatewayDir" On="uninstall" />
+        </Component>
+      </Directory>
+    </DirectoryRef>
+  </Fragment>
+</Wix>
