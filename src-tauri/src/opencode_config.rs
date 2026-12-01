@@ -142,7 +142,22 @@ impl OpenCodeDocument {
             )));
         }
         if self.previous_contents.as_deref() != Some(source.as_bytes()) {
-            atomic_write(&self.path, source.as_bytes())?;
+            let managed = ["provider", "providers"].into_iter().any(|section| {
+                self.document
+                    .value()
+                    .get(section)
+                    .and_then(Value::as_object)
+                    .is_some_and(|providers| {
+                        providers
+                            .keys()
+                            .any(|id| crate::services::cloudrelay::providers::reserved_id(id))
+                    })
+            });
+            if managed {
+                crate::config::atomic_write_private(&self.path, source.as_bytes())?;
+            } else {
+                atomic_write(&self.path, source.as_bytes())?;
+            }
         }
         Ok(())
     }

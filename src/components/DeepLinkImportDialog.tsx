@@ -84,16 +84,23 @@ function initialActivation(request: DeepLinkImportRequest): boolean {
   return request.enabled === true;
 }
 
-export function DeepLinkImportDialog() {
+export function DeepLinkImportDialog({
+  onBlockingChange,
+}: { onBlockingChange?: (pending: boolean) => void } = {}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [request, setRequest] = useState<DeepLinkImportRequest | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
+  const [initialReadComplete, setInitialReadComplete] = useState(false);
   const [activateAfterImport, setActivateAfterImport] = useState(false);
   // 当前显示的请求：导入是异步的，期间可能来了新链接把确认框换掉，
   // 导入结束时只在确认框仍显示这条请求时才关闭，否则新链接的确认框会被一起关掉
   const shownRequestRef = useRef<DeepLinkImportRequest | null>(null);
+
+  useEffect(() => {
+    onBlockingChange?.(!initialReadComplete || (isOpen && request !== null));
+  }, [initialReadComplete, isOpen, onBlockingChange, request]);
 
   // 链接带 iconUrl 时，确认框一打开就下载图标并直接预览，不再单独询问；
   // 导入时等这次下载结束（最多几秒），拿到的图标随请求交给后端，后端保存时再完整校验
@@ -203,6 +210,7 @@ export function DeepLinkImportDialog() {
         } while (rerun && !disposed);
       } finally {
         running = false;
+        if (!disposed) setInitialReadComplete(true);
       }
     };
 
@@ -210,11 +218,17 @@ export function DeepLinkImportDialog() {
       void processPending();
     });
     // 冷启动或窗口重建时，链接早于本组件挂载到达，挂载后主动读一次
-    void unlisten.then(() => processPending());
+    void unlisten.then(
+      () => processPending(),
+      () => processPending(),
+    );
 
     return () => {
       disposed = true;
-      unlisten.then((fn) => fn());
+      void unlisten.then(
+        (fn) => fn(),
+        () => {},
+      );
     };
   }, []);
 

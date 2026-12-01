@@ -1,0 +1,82 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { AppId } from "./types";
+
+export interface CloudRelayKeyMetadata {
+  name?: string | null;
+  groupName?: string | null;
+  platform?: string | null;
+  groupRateMultiplier?: string | null;
+  detached?: boolean;
+  activationDisabledReason?: string | null;
+}
+
+export interface CloudRelayKey extends CloudRelayKeyMetadata {
+  id: string;
+  name: string;
+  maskedKey: string;
+  status: string;
+  expiresAt?: string | null;
+  clients?: {
+    appId: AppId;
+    compatible: boolean;
+    reason?: string | null;
+  }[];
+}
+
+export interface CloudRelayStatus {
+  phase:
+    | "checking"
+    | "signedOut"
+    | "signedIn"
+    | "totpRequired"
+    | "browserPending"
+    | "offline";
+  account?: { id: string; email: string } | null;
+  keys: CloudRelayKey[];
+  browserAvailable: boolean;
+  passwordAvailable: boolean;
+  capabilitiesKnown?: boolean;
+  noticePending: boolean;
+  generation: number;
+  persistent: boolean;
+  sessionRestorable?: boolean;
+  syncing: boolean;
+  synchronizedAt?: string | null;
+  error?: string | null;
+}
+
+const errorKeys = new Set([
+  "invalidCredentials",
+  "invalidTotp",
+  "browserDenied",
+  "browserTimedOut",
+  "sessionExpired",
+  "network",
+  "rateLimited",
+  "credentialStoreUnavailable",
+  "clipboardUnavailable",
+  "revocationFailed",
+]);
+
+export function cloudRelayErrorKey(error: unknown): string {
+  if (error === "passwordUnavailable" || error === "browserUnavailable") {
+    return `cloudrelay.${error}`;
+  }
+  return `cloudrelay.errors.${typeof error === "string" && errorKeys.has(error) ? error : "generic"}`;
+}
+
+export const cloudRelayApi = {
+  status: () => invoke<CloudRelayStatus>("cloudrelay_get_status"),
+  acknowledgeStartupPrompt: () =>
+    invoke<void>("cloudrelay_acknowledge_startup_prompt"),
+  password: (email: string, password: string) =>
+    invoke<CloudRelayStatus>("cloudrelay_login_password", { email, password }),
+  verifyTotp: (totpCode: string) =>
+    invoke<CloudRelayStatus>("cloudrelay_verify_totp", { totpCode }),
+  browser: () => invoke<CloudRelayStatus>("cloudrelay_start_browser_login"),
+  cancel: () => invoke<CloudRelayStatus>("cloudrelay_cancel_login"),
+  sync: () => invoke<CloudRelayStatus>("cloudrelay_sync_keys"),
+  logout: () => invoke<CloudRelayStatus>("cloudrelay_logout"),
+  copy: (generation: number, keyId: string) =>
+    invoke<void>("cloudrelay_copy_key", { generation, keyId }),
+};

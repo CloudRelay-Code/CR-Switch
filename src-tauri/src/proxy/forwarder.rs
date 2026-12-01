@@ -72,6 +72,48 @@ use tokio::sync::RwLock;
 
 const PROXY_AUTH_PLACEHOLDER: &str = "PROXY_MANAGED";
 
+#[derive(Clone, Copy)]
+pub(super) struct CloudRelayAuthenticatedDesktop;
+
+fn check_cloudrelay_forward(
+    app: &AppType,
+    extensions: &Extensions,
+    base_url: &str,
+    url: &str,
+) -> Result<(), ProxyError> {
+    let local = extensions
+        .get::<super::browser_guard::ConnectionAddrs>()
+        .is_some_and(|addresses| match addresses.remote.ip() {
+            std::net::IpAddr::V4(ip) => ip.is_loopback(),
+            std::net::IpAddr::V6(ip) => {
+                ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|ip| ip.is_loopback())
+            }
+        });
+    if !(local
+        || *app == AppType::ClaudeDesktop
+            && extensions.get::<CloudRelayAuthenticatedDesktop>().is_some())
+    {
+        return Err(ProxyError::AuthError(
+            "CloudRelay requires a local or authenticated client connection".into(),
+        ));
+    }
+    let invalid = || ProxyError::AuthError("Untrusted CloudRelay model endpoint".into());
+    let base = url::Url::parse(base_url).map_err(|_| invalid())?;
+    let target = url::Url::parse(url).map_err(|_| invalid())?;
+    if base.scheme() != "https"
+        || target.origin() != base.origin()
+        || !target.username().is_empty()
+        || target.password().is_some()
+        || target.fragment().is_some()
+        || target
+            .query_pairs()
+            .any(|(name, _)| matches!(name.as_ref(), "key" | "api_key" | "access_token"))
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodexUpstreamFormat {
     NativeResponses,
@@ -2387,7 +2429,40 @@ impl RequestForwarder {
         // 获取认证头（提前准备，用于内联替换），同时保留仅用于日志脱敏的
         // 精确认证材料。实际日志永远不输出这些值。
         let mut log_secrets: Vec<String> = Vec::new();
-        let mut auth_headers = if let Some(mut auth) = adapter.extract_auth(provider) {
+        let is_cloudrelay = provider
+            .meta
+            .as_ref()
+            .is_some_and(|meta| meta.cloudrelay.is_some())
+            || crate::services::cloudrelay::providers::reserved_id(&provider.id);
+        let auth = if is_cloudrelay {
+            check_cloudrelay_forward(app_type, extensions, &base_url, &url)?;
+            let state = self
+                .app_handle
+                .as_ref()
+                .and_then(|handle| handle.try_state::<crate::store::AppState>())
+                .ok_or_else(|| {
+                    ProxyError::AuthError("CloudRelay credentials are unavailable".into())
+                })?;
+            let key = crate::services::cloudrelay::providers::proxy_credential(
+                &state.cloudrelay,
+                app_type,
+                provider,
+                Some(&url),
+            )
+            .map_err(|_| ProxyError::AuthError("CloudRelay credentials are unavailable".into()))?
+            .ok_or_else(|| {
+                ProxyError::AuthError("CloudRelay credentials are unavailable".into())
+            })?;
+            let strategy = match resolved_claude_api_format.as_deref() {
+                Some("gemini_native") => AuthStrategy::Google,
+                _ if *app_type == AppType::Gemini => AuthStrategy::Google,
+                _ => AuthStrategy::Bearer,
+            };
+            Some(AuthInfo::new(key, strategy))
+        } else {
+            adapter.extract_auth(provider)
+        };
+        let mut auth_headers = if let Some(mut auth) = auth {
             // GitHub Copilot 特殊处理：从 CopilotAuthManager 获取真实 token
             if auth.strategy == AuthStrategy::GitHubCopilot {
                 let token = match &auto_route {
@@ -2629,6 +2704,7 @@ impl RequestForwarder {
                 body_bytes,
                 request_is_streaming,
                 preserve_exact_header_case,
+                is_cloudrelay,
                 auto_deadline,
             )
             .await?;
@@ -2683,6 +2759,13 @@ impl RequestForwarder {
                 }
             }
             Ok((response, resolved_claude_api_format, outbound_model))
+        } else if is_cloudrelay {
+            // Upstream error pages can include part of a submitted credential.
+            // Consumers get the upstream status and a fixed provider message.
+            Err(ProxyError::UpstreamError {
+                status: status.as_u16(),
+                body: Some("CloudRelay rejected the request".into()),
+            })
         } else {
             Err(upstream_error(response).await?)
         }

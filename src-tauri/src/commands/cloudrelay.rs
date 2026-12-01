@@ -1,0 +1,144 @@
+use tauri::{AppHandle, Emitter, State};
+
+use crate::services::cloudrelay::{providers, CloudRelayError, CloudRelayStatus};
+use crate::store::AppState;
+
+fn public_status(state: &AppState) -> CloudRelayStatus {
+    let mut status = state.cloudrelay.status();
+    let catalog = state.cloudrelay.catalog();
+    if status.generation == catalog.generation {
+        for key in &mut status.keys {
+            key.clients = providers::key_compatibility(state, &catalog, key);
+        }
+    }
+    status
+}
+
+async fn reconcile(state: &AppState) -> CloudRelayStatus {
+    let mut status = if providers::reconcile(state).await.is_err() {
+        let mut status = public_status(state);
+        if status.error.is_none() {
+            status.error = Some(CloudRelayError::SyncFailed);
+        }
+        return status;
+    } else {
+        public_status(state)
+    };
+    if status.phase == crate::services::cloudrelay::CloudRelayPhase::Checking {
+        status.syncing = true;
+    }
+    status
+}
+
+fn notify(app: &AppHandle) {
+    let _ = app.emit("cloudrelay-status-changed", ());
+}
+
+#[tauri::command]
+pub async fn cloudrelay_get_status(state: State<'_, AppState>) -> Result<CloudRelayStatus, String> {
+    if state.cloudrelay.restore().await {
+        return Ok(reconcile(state.inner()).await);
+    }
+    Ok(public_status(state.inner()))
+}
+
+#[tauri::command]
+pub async fn cloudrelay_acknowledge_startup_prompt(
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.cloudrelay.acknowledge_startup_prompt();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cloudrelay_login_password(
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+) -> Result<CloudRelayStatus, String> {
+    state
+        .cloudrelay
+        .login_password(&email, &password)
+        .await
+        .map_err(|error| error.to_string())?;
+    if state.cloudrelay.catalog().account.is_some() {
+        Ok(reconcile(state.inner()).await)
+    } else {
+        Ok(public_status(state.inner()))
+    }
+}
+
+#[tauri::command]
+pub async fn cloudrelay_verify_totp(
+    state: State<'_, AppState>,
+    totp_code: String,
+) -> Result<CloudRelayStatus, String> {
+    state
+        .cloudrelay
+        .verify_totp(&totp_code)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(reconcile(state.inner()).await)
+}
+
+#[tauri::command]
+pub async fn cloudrelay_start_browser_login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<CloudRelayStatus, String> {
+    let flow = state
+        .cloudrelay
+        .prepare_browser()
+        .await
+        .map_err(|error| error.to_string())?;
+    if crate::host_open::open_url(&app, flow.url.as_str()).is_err() {
+        state.cloudrelay.browser_open_failed(flow.revision);
+        return Err(CloudRelayError::BrowserUnavailable.to_string());
+    }
+    let pending = public_status(state.inner());
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        if state.cloudrelay.complete_browser(flow).await.is_ok() {
+            let _ = reconcile(&state).await;
+        }
+        notify(&app);
+    });
+    Ok(pending)
+}
+
+#[tauri::command]
+pub async fn cloudrelay_cancel_login(
+    state: State<'_, AppState>,
+) -> Result<CloudRelayStatus, String> {
+    state.cloudrelay.cancel_login();
+    Ok(public_status(state.inner()))
+}
+
+#[tauri::command]
+pub async fn cloudrelay_sync_keys(state: State<'_, AppState>) -> Result<CloudRelayStatus, String> {
+    let result = state.cloudrelay.sync_keys().await;
+    if result.is_ok() || state.cloudrelay.catalog().account.is_none() {
+        Ok(reconcile(state.inner()).await)
+    } else {
+        Ok(public_status(state.inner()))
+    }
+}
+
+#[tauri::command]
+pub async fn cloudrelay_logout(state: State<'_, AppState>) -> Result<CloudRelayStatus, String> {
+    let _ = state.cloudrelay.logout().await;
+    Ok(reconcile(state.inner()).await)
+}
+
+#[tauri::command]
+pub async fn cloudrelay_copy_key(
+    state: State<'_, AppState>,
+    generation: u64,
+    key_id: String,
+) -> Result<(), String> {
+    let cloudrelay = state.cloudrelay.clone();
+    tauri::async_runtime::spawn_blocking(move || cloudrelay.copy_key(generation, &key_id))
+        .await
+        .map_err(|_| CloudRelayError::ClipboardUnavailable.to_string())?
+        .map_err(|error| error.to_string())
+}

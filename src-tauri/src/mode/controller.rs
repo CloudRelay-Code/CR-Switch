@@ -34,6 +34,7 @@ use crate::live::project::gemini::GeminiProjection;
 use crate::live::project::grok::GrokProjection;
 use crate::provider::Provider;
 use crate::proxy::loopback_probe;
+use crate::services::cloudrelay::providers as cloudrelay_providers;
 use crate::services::provider::codex_client_catalog;
 use crate::services::provider::codex_direct::{self, Owner};
 use crate::services::provider::codex_official_models;
@@ -529,9 +530,20 @@ fn write_direct(
     live_now: &LiveNow,
     target: ModeState,
 ) -> Result<(), String> {
-    let direct = direct_provider(state, app)?;
     let pending_target = PendingTarget::mode(target);
     let attached = matches!(live_now, LiveNow::Proxy { .. });
+    let direct = direct_provider(state, app)?;
+    let resolved = if attached {
+        direct
+            .as_ref()
+            .map(|provider| cloudrelay_providers::live_provider(state, app, provider))
+            .transpose()
+            .map_err(err)?
+            .flatten()
+    } else {
+        None
+    };
+    let direct = resolved.or(direct);
     match app {
         AppType::Claude => {
             let empty = ClaudeProjection::default();
@@ -807,6 +819,7 @@ async fn enter_locked(
         state.proxy_service.start().await?;
     }
     let mode = current::mode_state(app);
+    let selected_new_route = explicit_route.is_some();
     let saved_route = match explicit_route {
         Some(route) => Some(route),
         None => route_provider(state, app, &mode)?,
@@ -821,13 +834,35 @@ async fn enter_locked(
             )
         })?,
     };
+    let activation = if selected_new_route {
+        cloudrelay_providers::prepare_route(state, app, &route).map_err(err)?
+    } else if route
+        .meta
+        .as_ref()
+        .is_some_and(|meta| meta.cloudrelay.is_some())
+    {
+        match cloudrelay_providers::proxy_credential(&state.cloudrelay, app, &route, None) {
+            Ok(Some(_)) => None,
+            _ if op_name == op::ENTER => {
+                cloudrelay_providers::prepare_route(state, app, &route).map_err(err)?
+            }
+            _ => {
+                return Err("CloudRelay credentials for the saved route are unavailable".to_string())
+            }
+        }
+    } else {
+        None
+    };
+    let route = activation
+        .as_ref()
+        .map_or(&route, |activation| &activation.projection);
     let next_stack = match stack_mode {
         Some(on) => {
             let current = settled_stack(app)?;
             let mut next = current.clone();
             next.enabled = on;
             if on {
-                add_default(app, &mut next, &route);
+                add_default(app, &mut next, route);
             }
             (next != current).then_some(next)
         }
@@ -841,7 +876,7 @@ async fn enter_locked(
         state,
         app,
         op_name,
-        &route,
+        route,
         &live_now,
         ModeState {
             mode: Some(Mode::Proxy),
@@ -852,18 +887,31 @@ async fn enter_locked(
         next_stack,
     )
     .await?;
+    state.proxy_service.set_active_target(app, route).await;
+    warn_if_official_route(state, app, route).await;
+    let route_id = route.id.clone();
+    if let Some(activation) = activation {
+        activation.commit();
+    }
+    release_cloudrelay_route(state, app, mode.proxy_route.as_deref(), &route_id);
     log::info!(
         "[MODE] {} {op_name}：{} → {}，路由 {}，客户端配置{}",
         app.as_str(),
         mode_label(mode.is_proxy(), was_stack),
         mode_label(true, stack_on),
-        route.id,
+        route_id,
         rewrite_label(rewritten)
     );
-    state.proxy_service.set_active_target(app, &route).await;
-    warn_if_official_route(state, app, &route).await;
     spawn_loopback_check(state, app, op_name == op::ENTER);
     Ok(())
+}
+
+fn release_cloudrelay_route(state: &AppState, app: &AppType, old: Option<&str>, current: &str) {
+    if let Some(old) = old.filter(|old| *old != current) {
+        if let Err(error) = cloudrelay_providers::release_if_unused(state, app, old) {
+            log::warn!("CloudRelay could not release a replaced route: {error}");
+        }
+    }
 }
 
 /// Codex、Grok Build 跟随系统代理发请求，发往本地路由的请求可能被系统代理接走、客户端只看到
@@ -1108,6 +1156,10 @@ pub async fn switch_route_locked(
     if !mode.is_proxy() {
         return Err(format!("{} 不在代理模式", app.as_str()));
     }
+    let activation = cloudrelay_providers::prepare_route(state, app, target).map_err(err)?;
+    let route = activation
+        .as_ref()
+        .map_or(target, |activation| &activation.projection);
     let new_state = ModeState {
         proxy_route: Some(target.id.clone()),
         ..mode.clone()
@@ -1116,7 +1168,7 @@ pub async fn switch_route_locked(
     let current = settled_stack(app)?;
     let mut next = current.clone();
     if next.enabled {
-        add_default(app, &mut next, target);
+        add_default(app, &mut next, route);
     }
     let next_stack = (next != current).then_some(next);
     let rewritten = if !mode.attached {
@@ -1136,13 +1188,18 @@ pub async fn switch_route_locked(
             state,
             app,
             op::ROUTE,
-            target,
+            route,
             &live_now,
             new_state,
             next_stack,
         )
         .await?
     };
+    state.proxy_service.set_active_target(app, route).await;
+    if let Some(activation) = activation {
+        activation.commit();
+    }
+    release_cloudrelay_route(state, app, mode.proxy_route.as_deref(), &target.id);
     // 编辑路由那家之后也走这里重算契约：路由没换、文件也没动的不记。
     if rewritten || !mode.routes_to(&target.id) {
         log::info!(
@@ -1155,7 +1212,6 @@ pub async fn switch_route_locked(
             rewrite_label(rewritten)
         );
     }
-    state.proxy_service.set_active_target(app, target).await;
     Ok(RouteSwitchResult {
         kind: if !mode.attached {
             RouteSwitchKind::Remembered
@@ -1210,6 +1266,7 @@ pub async fn set_route(
         });
     }
     let previous = mode.proxy_route.clone();
+    let activation = cloudrelay_providers::prepare_route(state, app, &target).map_err(err)?;
     commit_state(
         state,
         app,
@@ -1221,6 +1278,10 @@ pub async fn set_route(
             ..PendingTarget::default()
         },
     )?;
+    if let Some(activation) = activation {
+        activation.commit();
+    }
+    release_cloudrelay_route(state, app, previous.as_deref(), provider_id);
     log::info!(
         "[MODE] {} 直连模式下记下路由 {} → {}，下次进入路由 / 聚合模式时用",
         app.as_str(),
@@ -1347,12 +1408,14 @@ async fn set_stack_member_locked(
 ) -> Result<(), String> {
     let current = settled_stack(app)?;
     let mut next = current.clone();
+    let mut activation = None;
     if enabled {
         let target = provider(state, app, provider_id)?
             .ok_or_else(|| format!("供应商不存在: {provider_id}"))?;
         check_stack_member(app, &target)?;
         stack::allocate_key(&mut next, &target);
         if !next.is_member(provider_id) {
+            activation = cloudrelay_providers::prepare_route(state, app, &target).map_err(err)?;
             next.members.push(provider_id.to_string());
         }
     } else {
@@ -1368,7 +1431,14 @@ async fn set_stack_member_locked(
     if next == current {
         return Ok(());
     }
-    publish_stack(state, app, next).await
+    publish_stack(state, app, next).await?;
+    if let Some(activation) = activation {
+        activation.commit();
+    }
+    if !enabled {
+        release_cloudrelay_route(state, app, Some(provider_id), "");
+    }
+    Ok(())
 }
 
 /// 落定新的 Stack 名单：代理模式且已接上时和契约一起提交，否则只落定名单。

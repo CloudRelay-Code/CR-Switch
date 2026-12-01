@@ -208,6 +208,26 @@ describe("window activity", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("reports no startup visibility until the native window state is known", async () => {
+    const { getWindowVisibility, subscribeWindowVisibility } = await import(
+      "@/lib/windowActivity"
+    );
+    native.isVisible.mockResolvedValue(false);
+    const observed: (boolean | undefined)[] = [];
+    const unsubscribe = subscribeWindowVisibility(() =>
+      observed.push(getWindowVisibility()),
+    );
+    initialize();
+    expect(getWindowVisibility()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(observed).toEqual([false]);
+    native.isVisible.mockResolvedValue(true);
+    native.visibilityListener?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(observed).toEqual([false, true]);
+    unsubscribe();
+  });
+
   it("ignores a stale visibility response after a newer window transition", async () => {
     let resolve!: (visible: boolean) => void;
     native.isVisible.mockReturnValueOnce(

@@ -515,6 +515,22 @@ pub(crate) fn switch_and_commit<T>(
     switch_at(&path, id, archived_config, commit)
 }
 
+pub(crate) fn activate_cloudrelay_and_commit(
+    id: &str,
+    config: Value,
+    select: bool,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let _guard = crate::sync_utils::lock_file_operation(&WRITE_LOCK);
+    let path = config_path();
+    let before = read(&path)?;
+    let mut after = apply_provider(&before, id, Some(config), false)?;
+    if select {
+        select_provider_model(&mut after, id)?;
+    }
+    crate::mcode_config::write_and_commit(&path, || write(&path, &before, &after), commit)
+}
+
 fn switch_at<T>(
     path: &Path,
     id: &str,

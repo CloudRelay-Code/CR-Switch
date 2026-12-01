@@ -187,6 +187,16 @@ pub async fn open_provider_terminal(
     let provider = providers
         .get(&providerId)
         .ok_or_else(|| format!("提供商 {providerId} 不存在"))?;
+    if crate::services::cloudrelay::providers::reserved_id(&provider.id)
+        || crate::services::cloudrelay::providers::managed_meta(provider).is_some()
+    {
+        return Err(crate::error::AppError::localized(
+            "cloudrelay.terminal.use_client",
+            "请先在 CR-Switch 启用该 CloudRelay Key，然后正常启动客户端",
+            "Enable this CloudRelay key in CR-Switch, then start the client normally",
+        )
+        .into());
+    }
 
     let mut launch = match app_type {
         AppType::Agy => {

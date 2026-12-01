@@ -101,6 +101,10 @@ fn project(document: &Value) -> Result<Vec<Value>, AppError> {
     let mut groups = Vec::new();
     for provider in document["providers"].as_array().unwrap_or(&empty) {
         let name = provider["name"].as_str().unwrap_or_default();
+        // The explicit CloudRelay activation is scoped to Copilot CLI.
+        if crate::services::cloudrelay::providers::reserved_id(name) {
+            continue;
+        }
         let selected: Vec<_> = models.iter().filter(|m| m["provider"] == name).collect();
         if selected.is_empty() {
             continue;

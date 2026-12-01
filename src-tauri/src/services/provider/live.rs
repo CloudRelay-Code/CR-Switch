@@ -16,7 +16,7 @@ use crate::proxy::providers::codex_oauth_auth::{CodexLiveAuthSwitchGuard, CodexO
 use crate::services::mcp::McpService;
 use crate::store::AppState;
 
-use super::normalize_claude_models_in_value;
+use super::{cloudrelay, normalize_claude_models_in_value};
 
 pub(crate) fn provider_exists_in_live_config(
     app_type: &AppType,
@@ -456,6 +456,27 @@ pub(crate) fn write_live_for_state(
     app_type: &AppType,
     provider: &Provider,
 ) -> Result<(), AppError> {
+    let managed = cloudrelay::live_provider(state, app_type, provider)?;
+    if let Some(managed) = &managed {
+        match app_type {
+            AppType::WorkBuddy => {
+                return crate::workbuddy_config::switch_cloudrelay_model(
+                    managed,
+                    Some(managed),
+                    || Ok(()),
+                )
+            }
+            AppType::Codebuddy => {
+                return crate::codebuddy_config::switch_cloudrelay_model(
+                    managed,
+                    Some(managed),
+                    || Ok(()),
+                )
+            }
+            _ => {}
+        }
+    }
+    let provider = managed.as_ref().unwrap_or(provider);
     let db = state.db.as_ref();
     if matches!(app_type, AppType::Claude) {
         // Claude 不再整份写，也不合并片段：只替换关键字段和独有字段。live 当前对应的
@@ -934,6 +955,10 @@ pub(crate) fn sync_live_for_provider_respecting_mode(
         .map_err(AppError::Message)?;
         return Ok(LiveSyncOutcome::ProxyMode);
     }
+    if cloudrelay::reserved_id(&provider.id) {
+        write_live_for_state(state, app_type, provider)?;
+        return Ok(LiveSyncOutcome::WroteLive);
+    }
     if matches!(app_type, AppType::Claude) {
         super::claude_direct::reapply(state.db.as_ref(), prev.or(Some(provider)), provider)?;
     } else if matches!(app_type, AppType::GrokBuild) {
@@ -1004,8 +1029,11 @@ pub(crate) fn initialize_dsh_profiles(state: &AppState) -> Result<(), AppError> 
                 .and_then(|meta| meta.live_config_managed)
                 == Some(true)
         })
-        .map(|(id, provider)| (id, provider.settings_config))
-        .collect();
+        .map(|(id, provider)| {
+            let live = cloudrelay::live_provider(state, &AppType::Dsh, &provider)?;
+            Ok((id, live.unwrap_or(provider).settings_config))
+        })
+        .collect::<Result<_, AppError>>()?;
     let servers = server_rows
         .readable
         .into_iter()
@@ -1084,6 +1112,12 @@ pub fn sync_current_to_live(state: &AppState) -> Result<(), AppError> {
 
 /// Read current live settings for an app type
 pub fn read_live_settings(app_type: AppType) -> Result<Value, AppError> {
+    let mut settings = read_live_settings_raw(&app_type)?;
+    cloudrelay::redact_native_settings(&app_type, &mut settings)?;
+    Ok(settings)
+}
+
+fn read_live_settings_raw(app_type: &AppType) -> Result<Value, AppError> {
     match app_type {
         AppType::Codex => {
             let mut result = crate::codex_config::read_codex_live_settings()?;
@@ -1220,6 +1254,11 @@ pub fn import_default_config(state: &AppState, app_type: AppType) -> Result<bool
     // import_xxx_providers_from_live functions, not this generic default config import.
     // Copilot 例外：自带模型卡是累加式，官方登录卡仍从 settings.json 导入。
     if !imports_default_config(&app_type) {
+        return Ok(false);
+    }
+
+    let _publication = cloudrelay::lock_publication(state);
+    if !app_type.spec().additive && cloudrelay::has_direct_placement(&app_type)? {
         return Ok(false);
     }
 
@@ -1493,6 +1532,9 @@ pub fn import_opencode_providers_from_live(state: &AppState) -> Result<usize, Ap
     let existing_ids = state.db.get_provider_ids(&AppType::OpenCode)?;
 
     for (id, (settings_config, format)) in providers {
+        if cloudrelay::reserved_id(&id) {
+            continue;
+        }
         // Keep validation and display-name extraction separate from persistence.
         // Serializing this partial type would discard fields such as api, env,
         // and models.<id>.limit.input before they ever reach the database.
@@ -1586,6 +1628,9 @@ pub fn import_zcode_providers_from_live(state: &AppState) -> Result<usize, AppEr
     let zcode_owned = crate::zcode_config::zcode_user_owned_provider_ids()?;
 
     for (id, settings_config) in providers {
+        if cloudrelay::reserved_id(&id) {
+            continue;
+        }
         if zcode_owned.contains(&id) {
             continue;
         }
@@ -1712,6 +1757,9 @@ pub fn import_openclaw_providers_from_live(state: &AppState) -> Result<usize, Ap
     let existing_ids = state.db.get_provider_ids(&AppType::OpenClaw)?;
 
     for (id, config) in providers {
+        if cloudrelay::reserved_id(&id) {
+            continue;
+        }
         // Validate: skip entries with empty id or no models
         if id.trim().is_empty() {
             log::warn!("Skipping OpenClaw provider with empty id");
@@ -1800,6 +1848,9 @@ pub fn import_hermes_providers_from_live(state: &AppState) -> Result<usize, AppE
     let existing_ids = state.db.get_provider_ids(&AppType::Hermes)?;
 
     for (name, config) in providers {
+        if cloudrelay::reserved_id(&name) {
+            continue;
+        }
         // Validate: skip entries with empty name
         if name.trim().is_empty() {
             log::warn!("Skipping Hermes provider with empty name");

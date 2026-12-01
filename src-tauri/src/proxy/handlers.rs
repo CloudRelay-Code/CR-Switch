@@ -295,9 +295,12 @@ pub async fn handle_messages(
 
 pub async fn handle_claude_desktop_messages(
     State(state): State<ProxyState>,
-    request: axum::extract::Request,
+    mut request: axum::extract::Request,
 ) -> Result<axum::response::Response, ProxyError> {
     validate_claude_desktop_gateway_auth(&state, request.headers())?;
+    request
+        .extensions_mut()
+        .insert(super::forwarder::CloudRelayAuthenticatedDesktop);
     handle_messages_for_app(
         state,
         request,

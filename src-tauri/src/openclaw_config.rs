@@ -3,7 +3,7 @@
 //! 处理 `~/.openclaw/openclaw.json` 配置文件的读写操作（JSON5 格式）。
 //! OpenClaw 使用累加式供应商管理，所有供应商配置共存于同一配置文件中。
 
-use crate::config::{atomic_write, get_app_config_dir};
+use crate::config::{atomic_write, atomic_write_private, get_app_config_dir};
 use crate::error::AppError;
 use crate::jsonc_document::parse_round_trip;
 use crate::settings::{effective_backup_retain_count, get_override_dir};
@@ -350,15 +350,19 @@ impl OpenClawConfigDocument {
             .transpose()?
             .map(|path| path.display().to_string());
 
-        atomic_write(&self.path, next_source.as_bytes())?;
+        let next: Value = json5::from_str(&next_source)
+            .map_err(|_| AppError::Config("Cannot validate the new OpenClaw config".into()))?;
+        if next
+            .pointer("/models/providers")
+            .and_then(Value::as_object)
+            .is_some_and(|providers| providers.keys().any(|id| cloudrelay_provider_id(id)))
+        {
+            atomic_write_private(&self.path, next_source.as_bytes())?;
+        } else {
+            atomic_write(&self.path, next_source.as_bytes())?;
+        }
 
-        let warnings = scan_openclaw_health_from_value(
-            &json5::from_str::<Value>(&next_source).map_err(|e| {
-                AppError::Config(format!(
-                    "Failed to parse newly written OpenClaw config as JSON5: {e}"
-                ))
-            })?,
-        );
+        let warnings = scan_openclaw_health_from_value(&next);
 
         log::debug!("OpenClaw config written to {:?}", self.path);
         Ok(OpenClawWriteOutcome {
@@ -375,6 +379,27 @@ fn write_root_section(section: &str, value: &Value) -> Result<OpenClawWriteOutco
 }
 
 fn create_openclaw_backup(source: &str) -> Result<PathBuf, AppError> {
+    let mut value: Value = json5::from_str(source)
+        .map_err(|_| AppError::Config("Cannot validate the OpenClaw backup source".into()))?;
+    let mut redact = false;
+    if let Some(providers) = value
+        .pointer_mut("/models/providers")
+        .and_then(Value::as_object_mut)
+    {
+        providers.retain(|id, _| {
+            let managed = cloudrelay_provider_id(id);
+            redact |= managed;
+            !managed
+        });
+    }
+    let sanitized;
+    let source = if redact {
+        sanitized = serde_json::to_string_pretty(&value)
+            .map_err(|source| AppError::JsonSerialize { source })?;
+        sanitized.as_str()
+    } else {
+        source
+    };
     let backup_dir = get_app_config_dir().join("backups").join("openclaw");
     fs::create_dir_all(&backup_dir).map_err(|e| AppError::io(&backup_dir, e))?;
 
@@ -389,9 +414,13 @@ fn create_openclaw_backup(source: &str) -> Result<PathBuf, AppError> {
         counter += 1;
     }
 
-    atomic_write(&backup_path, source.as_bytes())?;
+    atomic_write_private(&backup_path, source.as_bytes())?;
     cleanup_openclaw_backups(&backup_dir)?;
     Ok(backup_path)
+}
+
+fn cloudrelay_provider_id(id: &str) -> bool {
+    crate::services::cloudrelay::providers::reserved_id(id)
 }
 
 fn cleanup_openclaw_backups(dir: &Path) -> Result<(), AppError> {

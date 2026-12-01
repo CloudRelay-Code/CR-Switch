@@ -9,6 +9,25 @@ let initialized = false;
 let heartbeatInterval: number | undefined;
 let heartbeatReset: number | undefined;
 const windowFocusListeners = new Set<() => void>();
+const visibilityListeners = new Set<() => void>();
+let windowVisibility: boolean | undefined;
+
+export function getWindowVisibility() {
+  return windowVisibility;
+}
+
+export function subscribeWindowVisibility(listener: () => void): () => void {
+  visibilityListeners.add(listener);
+  return () => {
+    visibilityListeners.delete(listener);
+  };
+}
+
+function setWindowVisibility(visible: boolean | undefined) {
+  if (windowVisibility === visible) return;
+  windowVisibility = visible;
+  visibilityListeners.forEach((listener) => listener());
+}
 
 function stopHeartbeat() {
   if (heartbeatInterval !== undefined) {
@@ -77,12 +96,14 @@ export function initializeWindowActivity() {
     const currentWindow = isTauri() ? getCurrentWindow() : undefined;
     let focused = document.hasFocus();
     let nativeVisible = true;
+    let nativeVisibilityKnown = !currentWindow;
     let focusRevision = 0;
     let visibilityRevision = 0;
     let disposed = false;
     const unlisteners: (() => void)[] = [];
     const update = () => {
       const visible = nativeVisible && document.visibilityState !== "hidden";
+      setWindowVisibility(nativeVisibilityKnown ? visible : undefined);
       setWindowActive(focused && visible);
       handleFocus(visible);
     };
@@ -96,6 +117,7 @@ export function initializeWindowActivity() {
         ]);
         if (disposed || visibilityRevision !== revision) return;
         nativeVisible = visible && !minimized;
+        nativeVisibilityKnown = true;
         update();
       } catch (error) {
         console.error("Failed to read window visibility", error);
@@ -174,6 +196,7 @@ export function initializeWindowActivity() {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       unlisteners.forEach((off) => off());
       stopHeartbeat();
+      setWindowVisibility(undefined);
       delete document.documentElement.dataset.windowActive;
     };
   });

@@ -12,6 +12,7 @@ import type { Provider } from "@/types";
 import type { AppId } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { ProviderIconBox } from "@/components/ProviderIconBox";
+import { CloudRelayKeyBadges } from "@/components/cloudrelay/CloudRelayKeyBadges";
 import { HoverTip } from "@/components/ui/hover-tip";
 import UsageFooter from "@/components/UsageFooter";
 import SubscriptionQuotaFooter from "@/components/SubscriptionQuotaFooter";
@@ -259,6 +260,36 @@ export function ProviderCard({
   dragHandleProps,
 }: ProviderCardProps) {
   const { t } = useTranslation();
+  const cloudRelay = provider.meta?.cloudrelay;
+  const providerName = cloudRelay?.detached
+    ? t("cloudrelay.detached")
+    : provider.name;
+  if (cloudRelay) {
+    const canRemove = (key: string) =>
+      ["remove", "disable", "queueRemove", "stackRemove"].includes(key);
+    const disabledReason = cloudRelay.detached
+      ? t("cloudrelay.detached")
+      : cloudRelay.activationDisabledReason === "credentialChanged" ||
+          cloudRelay.activationDisabledReason === "requiresRouting"
+        ? undefined
+        : cloudRelay.activationDisabledReason
+          ? t(`cloudrelay.reasons.${cloudRelay.activationDisabledReason}`, {
+              defaultValue: t("cloudrelay.reasons.unsupportedProtocol"),
+            })
+          : undefined;
+    presentation = {
+      ...presentation,
+      editDisabledReason: t("cloudrelay.managed"),
+      buttons: disabledReason
+        ? presentation.buttons.map((button) =>
+            canRemove(button.key) ? button : { ...button, disabledReason },
+          )
+        : presentation.buttons,
+      menuItems: disabledReason
+        ? presentation.menuItems?.filter((item) => canRemove(item.key))
+        : presentation.menuItems,
+    };
+  }
   const codexOfficialIdentity = resolveCodexOfficialIdentity(appId, provider);
   const isBoundCodexOfficial = codexOfficialIdentity === "managed_account";
   const isCodexOauth =
@@ -566,7 +597,7 @@ export function ProviderCard({
 
         <ProviderIconBox
           icon={resolveProviderIcon(appId, provider.icon, provider.iconColor)}
-          name={provider.name}
+          name={providerName}
           color={provider.iconColor}
           className={cn(
             // 不再垫白底：单色 / 近黑笔画的图标跟随文字色（ProviderIcon 里换成 currentColor），
@@ -584,9 +615,9 @@ export function ProviderCard({
                 "m-0 min-w-0 truncate text-strong",
                 presentation.dim ? "text-fg-2" : "text-fg-1",
               )}
-              title={provider.name}
+              title={providerName}
             >
-              {provider.name}
+              {cloudRelay && !cloudRelay.detached ? "CloudRelay" : providerName}
             </h3>
             {presentation.chips.map((chip) => (
               <CardChipBadge key={chip.key} chip={chip} />
@@ -599,7 +630,30 @@ export function ProviderCard({
             )}
           </div>
 
-          {isCodebuddyOfficial ? (
+          {cloudRelay ? (
+            !cloudRelay.detached && (
+              <div className="mt-1.5">
+                <CloudRelayKeyBadges
+                  metadata={{
+                    ...cloudRelay,
+                    name: cloudRelay.name ?? provider.name,
+                  }}
+                />
+                {cloudRelay.activationDisabledReason && (
+                  <div className="mt-1 text-caption text-fg-2">
+                    {t(
+                      `cloudrelay.reasons.${cloudRelay.activationDisabledReason}`,
+                      {
+                        defaultValue: t(
+                          "cloudrelay.reasons.unsupportedProtocol",
+                        ),
+                      },
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          ) : isCodebuddyOfficial ? (
             <CodebuddyOfficialAccountLine
               provider={provider}
               accountId={codebuddyAccountId}
@@ -784,13 +838,14 @@ export function ProviderCard({
             </div>
           </div>
           <ProviderCardActions
-            providerName={provider.name}
+            providerName={providerName}
             presentation={presentation}
             onEdit={() => onEdit(provider)}
             onDelete={() => onDelete(provider)}
             onDuplicate={
               // CodeBuddy 的卡片 ID 就是 models.json 里的模型 id（发给上游的模型名），副本只能换一个
               // 不存在的 id 且编辑时改不了；官方登录卡另建即可，所以 CodeBuddy 不提供复制
+              !cloudRelay &&
               onDuplicate &&
               !(appId === "kimi" && isOfficial) &&
               appId !== "codebuddy"
@@ -798,12 +853,15 @@ export function ProviderCard({
                 : undefined
             }
             onTest={
-              onTest && supportsConnectivityCheck(appId, provider)
+              !cloudRelay &&
+              onTest &&
+              supportsConnectivityCheck(appId, provider)
                 ? () => onTest(provider)
                 : undefined
             }
             isTesting={isTesting}
             onConfigureUsage={
+              cloudRelay ||
               (isOfficial &&
                 !supportsOfficialSubscription &&
                 !isCopilotCliOfficial) ||
@@ -814,7 +872,9 @@ export function ProviderCard({
                 : () => onConfigureUsage(provider)
             }
             onOpenTerminal={
-              onOpenTerminal && terminalAvailable(provider, appId, isCurrent)
+              !cloudRelay &&
+              onOpenTerminal &&
+              terminalAvailable(provider, appId, isCurrent)
                 ? () => onOpenTerminal(provider)
                 : undefined
             }

@@ -1,4 +1,36 @@
 use super::*;
+
+#[test]
+fn cloudrelay_proxy_requires_verified_peer_and_same_https_origin() {
+    use crate::proxy::browser_guard::ConnectionAddrs;
+    use std::net::SocketAddr;
+
+    let mut extensions = Extensions::new();
+    let endpoint = "https://vpsairobot.com/v1/messages";
+    let base = "https://vpsairobot.com";
+    assert!(check_cloudrelay_forward(&AppType::Claude, &extensions, base, endpoint).is_err());
+    extensions.insert(ConnectionAddrs {
+        remote: "192.0.2.1:40001".parse::<SocketAddr>().unwrap(),
+        local: Some("192.0.2.3:15721".parse().unwrap()),
+    });
+    assert!(check_cloudrelay_forward(&AppType::Claude, &extensions, base, endpoint).is_err());
+    extensions.insert(CloudRelayAuthenticatedDesktop);
+    assert!(check_cloudrelay_forward(&AppType::ClaudeDesktop, &extensions, base, endpoint).is_ok());
+    assert!(check_cloudrelay_forward(&AppType::Codex, &extensions, base, endpoint).is_err());
+    extensions.insert(ConnectionAddrs {
+        remote: "127.0.0.1:40001".parse().unwrap(),
+        local: None,
+    });
+    assert!(check_cloudrelay_forward(&AppType::Claude, &extensions, base, endpoint).is_ok());
+    for url in [
+        "http://vpsairobot.com/v1/messages",
+        "https://vpsairobot.com.example.org/v1/messages",
+        "https://vpsairobot.com:9000/v1/messages",
+        "https://user@vpsairobot.com/v1/messages",
+    ] {
+        assert!(check_cloudrelay_forward(&AppType::Claude, &extensions, base, url).is_err());
+    }
+}
 use crate::database::Database;
 use crate::provider::LocalProxyRequestOverrides;
 use axum::http::header::{HeaderValue, ACCEPT};
@@ -495,6 +527,7 @@ async fn streaming_header_wait_uses_first_byte_timeout_on_hyper_path() {
             b"{}".to_vec(),
             true, // streaming
             true, // preserve_exact_header_case → hyper path
+            false,
             None,
         ),
     )

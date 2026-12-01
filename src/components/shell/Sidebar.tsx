@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   BookOpen,
   ChartColumn,
+  Cloud,
   ChevronsLeft,
   ChevronsRight,
   Database,
@@ -272,6 +273,7 @@ function MainDirectory({
     trailingLabel?: string;
     alert?: string;
   }[] = [
+    { page: "cloudrelay", label: "CloudRelay", icon: Cloud },
     { page: "mcp", label: "MCP", icon: Server },
     { page: "skills", label: t("nav.skills"), icon: SkillsIcon },
     { page: "plugins", label: t("nav.plugins"), icon: Puzzle },

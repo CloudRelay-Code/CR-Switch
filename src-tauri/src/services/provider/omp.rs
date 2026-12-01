@@ -1,4 +1,4 @@
-use super::{ProviderService, SwitchResult};
+use super::{cloudrelay, ProviderService, SwitchResult};
 use crate::{
     app_config::AppType,
     error::AppError,
@@ -30,6 +30,9 @@ fn sync_native(state: &AppState) -> Result<usize, AppError> {
     let saved = state.db.get_all_providers(&AppType::Omp)?;
     let mut changed = 0;
     for (id, config) in native {
+        if cloudrelay::reserved_id(&id) {
+            continue;
+        }
         let mut provider = saved.get(&id).cloned().unwrap_or_else(|| {
             let name = config
                 .get("name")
@@ -143,6 +146,50 @@ pub(super) fn enable(state: &AppState, id: &str) -> Result<SwitchResult, AppErro
     ProviderService::validate_provider_settings(&AppType::Omp, &provider)?;
     omp_config::change_and_commit(id, Some(&provider.settings_config), Change::Insert, |_| {
         Ok(SwitchResult::default())
+    })
+}
+
+pub(super) fn apply_cloudrelay(
+    live: &Provider,
+    expected: Option<&Provider>,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    if omp_config::get_providers()?.contains_key(&live.id) {
+        omp_config::change_and_commit(
+            &live.id,
+            Some(&live.settings_config),
+            Change::ReplaceIfPresent,
+            |previous| {
+                let expected = expected.map(|provider| &provider.settings_config);
+                if previous.as_ref() != expected || previous.is_none() {
+                    return Err(AppError::Conflict(
+                        "The Oh My Pi CloudRelay provider changed".into(),
+                    ));
+                }
+                commit()
+            },
+        )
+    } else {
+        omp_config::change_and_commit(
+            &live.id,
+            Some(&live.settings_config),
+            Change::Insert,
+            |_| commit(),
+        )
+    }
+}
+
+pub(super) fn remove_cloudrelay(
+    live: &Provider,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    omp_config::change_and_commit(&live.id, None, Change::Remove, |previous| {
+        if previous.is_some_and(|value| value != live.settings_config) {
+            return Err(AppError::Conflict(
+                "The Oh My Pi CloudRelay provider changed".into(),
+            ));
+        }
+        commit()
     })
 }
 

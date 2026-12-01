@@ -1,0 +1,480 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{Form, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use tempfile::TempDir;
+
+use super::{CloudRelayError, CloudRelayPhase, CloudRelayService, CredentialStore};
+
+#[derive(Default)]
+struct Vault {
+    entries: Mutex<HashMap<String, String>>,
+    unavailable: AtomicBool,
+}
+
+impl CredentialStore for Vault {
+    fn load(&self, reference: &str) -> Result<Option<String>, CloudRelayError> {
+        Ok(self.entries.lock().unwrap().get(reference).cloned())
+    }
+
+    fn store(&self, reference: &str, value: &str) -> Result<(), CloudRelayError> {
+        if self.unavailable.load(Ordering::SeqCst) {
+            return Err(CloudRelayError::CredentialStoreUnavailable);
+        }
+        self.entries
+            .lock()
+            .unwrap()
+            .insert(reference.into(), value.into());
+        Ok(())
+    }
+
+    fn remove(&self, reference: &str) -> Result<(), CloudRelayError> {
+        self.entries.lock().unwrap().remove(reference);
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Mock {
+    refreshes: AtomicUsize,
+    account: AtomicUsize,
+    enforce_refresh: AtomicBool,
+    bad_second_page: AtomicBool,
+    alternate_model_base: AtomicBool,
+    profile_unavailable: AtomicBool,
+    browser_revocations: AtomicUsize,
+}
+
+struct Fixture {
+    _device: TempDir,
+    server: tokio::task::JoinHandle<()>,
+    origin: String,
+    mock: Arc<Mock>,
+    vault: Arc<Vault>,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        let mock = Arc::new(Mock::default());
+        mock.account.store(1, Ordering::SeqCst);
+        let server = Router::new()
+            .route("/api/v1/settings/public", get(public_settings))
+            .route("/api/v1/auth/login", post(login))
+            .route("/api/v1/auth/login/2fa", post(verify_totp))
+            .route("/api/v1/auth/me", get(profile))
+            .route("/api/v1/auth/refresh", post(refresh))
+            .route("/api/v1/auth/logout", post(|| async { ok(json!({})) }))
+            .route("/api/v1/keys", get(keys))
+            .route("/api/v1/desktop/keys", get(desktop_keys))
+            .route("/api/v1/desktop/oauth/token", post(browser_token))
+            .route("/api/v1/desktop/oauth/revoke", post(browser_revoke))
+            .with_state(mock.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        Self {
+            _device: tempfile::tempdir().unwrap(),
+            server: tokio::spawn(async move { axum::serve(listener, server).await.unwrap() }),
+            origin,
+            mock,
+            vault: Arc::new(Vault::default()),
+        }
+    }
+
+    fn service(&self) -> CloudRelayService {
+        CloudRelayService::for_test(
+            &self.origin,
+            self._device.path().join("cloudrelay-state.json"),
+            self.vault.clone(),
+        )
+    }
+
+    fn disk(&self) -> String {
+        std::fs::read_to_string(self._device.path().join("cloudrelay-state.json"))
+            .unwrap_or_default()
+    }
+}
+
+fn ok(data: Value) -> Json<Value> {
+    Json(json!({ "code": 0, "data": data }))
+}
+
+async fn public_settings(State(mock): State<Arc<Mock>>, headers: HeaderMap) -> Json<Value> {
+    let model_base = if mock.alternate_model_base.load(Ordering::SeqCst) {
+        let host = headers.get("host").unwrap().to_str().unwrap();
+        format!("http://{host}/model-gateway")
+    } else {
+        String::new()
+    };
+    ok(json!({ "api_base_url": model_base, "desktop_keys_export_enabled": true }))
+}
+
+#[tokio::test]
+async fn cloudrelay_sync_refreshes_the_site_model_base() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service
+        .login_password("fixture@example.test", "password")
+        .await
+        .unwrap();
+    assert_eq!(
+        service.catalog().model_base_url.as_deref(),
+        Some(fixture.origin.as_str())
+    );
+
+    fixture
+        .mock
+        .alternate_model_base
+        .store(true, Ordering::SeqCst);
+    service.sync_keys().await.unwrap();
+    assert_eq!(
+        service.catalog().model_base_url,
+        Some(format!("{}/model-gateway", fixture.origin))
+    );
+}
+
+fn account(mock: &Mock) -> Value {
+    json!({"id": mock.account.load(Ordering::SeqCst), "email": "fixture@example.test"})
+}
+
+async fn login(State(mock): State<Arc<Mock>>, Json(data): Json<Value>) -> Json<Value> {
+    if data["email"] == "totp@example.test" {
+        return ok(json!({"requires_2fa": true, "temp_token": "fixture-temp-token"}));
+    }
+    ok(
+        json!({ "access_token": "old-access", "refresh_token": "old-refresh", "expires_in": 3600, "user": account(&mock) }),
+    )
+}
+
+async fn verify_totp(State(mock): State<Arc<Mock>>, Json(data): Json<Value>) -> Json<Value> {
+    assert_eq!(data["temp_token"], "fixture-temp-token");
+    assert_eq!(data["totp_code"], "010203");
+    ok(
+        json!({ "access_token": "old-access", "refresh_token": "old-refresh", "expires_in": 3600, "user": account(&mock) }),
+    )
+}
+
+async fn profile(State(mock): State<Arc<Mock>>) -> Response {
+    if mock.profile_unavailable.load(Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    ok(account(&mock)).into_response()
+}
+
+async fn refresh(State(mock): State<Arc<Mock>>, Json(data): Json<Value>) -> Response {
+    if data["refresh_token"] != "old-refresh" && data["refresh_token"] != "rotated-refresh" {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    mock.refreshes.fetch_add(1, Ordering::SeqCst);
+    ok(json!({ "access_token": "new-access", "refresh_token": "rotated-refresh", "expires_in": 3600 })).into_response()
+}
+
+async fn keys(
+    State(mock): State<Arc<Mock>>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    let page: usize = query["page"].parse().unwrap();
+    assert_eq!(query["page_size"], "100");
+    assert_eq!(query["sort_by"], "id");
+    assert_eq!(query["sort_order"], "asc");
+    if mock.enforce_refresh.load(Ordering::SeqCst)
+        && headers.get("authorization").unwrap() != "Bearer new-access"
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if page == 2 && mock.bad_second_page.load(Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    key_page(&mock, page, false).into_response()
+}
+
+async fn desktop_keys(
+    State(mock): State<Arc<Mock>>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    if headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        != Some("Bearer desktop-access")
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let page: usize = query["page"].parse().unwrap();
+    key_page(&mock, page, true).into_response()
+}
+
+fn key_page(mock: &Mock, page: usize, desktop: bool) -> Json<Value> {
+    let owner = mock.account.load(Ordering::SeqCst);
+    let items: Vec<_> = ((page-1)*100+1..=(page*100).min(205)).map(|id| json!({
+        "id": id, "user_id": owner, "name": format!("Key {id}"), "key": format!("fixture-unredacted-key-{owner}-{id}"),
+        "status": if id == 3 { "inactive" } else { "active" },
+        "group": (id != 2).then(|| json!({"name": "Fixture group", "platform": "openai", "rate_multiplier": 0})),
+    })).collect();
+    ok(
+        json!({"page":page,"page_size":100,"pages":3,"total":205,"items":items,"account":desktop.then(|| account(mock))}),
+    )
+}
+
+async fn browser_token(Form(form): Form<HashMap<String, String>>) -> Response {
+    assert_eq!(form["client_id"], "cr-switch-desktop");
+    assert!(form["resource"].ends_with("/api/v1/desktop/keys"));
+    if form["grant_type"] == "authorization_code" {
+        assert_eq!(form["code"], "fixture-code");
+        assert!(form["redirect_uri"].starts_with("http://127.0.0.1:"));
+        assert!(form["code_verifier"].len() >= 43);
+    } else {
+        assert_eq!(form["grant_type"], "refresh_token");
+        assert_eq!(form["refresh_token"], "desktop-refresh");
+    }
+    Json(json!({"access_token":"desktop-access","refresh_token":"desktop-refresh","expires_in":600,"token_type":"Bearer","scope":"keys:export"})).into_response()
+}
+
+async fn browser_revoke(
+    State(mock): State<Arc<Mock>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    assert_eq!(form["token"], "desktop-refresh");
+    assert_eq!(form["client_id"], "cr-switch-desktop");
+    mock.browser_revocations.fetch_add(1, Ordering::SeqCst);
+    StatusCode::OK.into_response()
+}
+
+#[tokio::test]
+async fn cloudrelay_password_login_returns_pending_totp_without_persisting_password() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service
+        .login_password("totp@example.test", "fixture-password")
+        .await
+        .unwrap();
+    assert_eq!(service.status().phase, CloudRelayPhase::TotpRequired);
+    assert!(fixture.vault.entries.lock().unwrap().is_empty());
+    service.verify_totp("010203").await.unwrap();
+    assert_eq!(service.status().phase, CloudRelayPhase::SignedIn);
+    let disk = fixture.disk();
+    assert!(!disk.contains("fixture-password"));
+    assert!(!disk.contains("fixture-temp-token"));
+    assert!(!disk.contains("010203"));
+}
+
+#[tokio::test]
+async fn cloudrelay_sync_paginates_all_and_preserves_zero() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service
+        .login_password("fixture@example.test", "fixture-password")
+        .await
+        .unwrap();
+    let catalog = service.catalog();
+    assert_eq!(catalog.keys.len(), 205);
+    assert_eq!(catalog.keys[0].group_rate_multiplier.as_deref(), Some("0"));
+    assert_eq!(catalog.keys[1].group_name, None);
+    assert_eq!(catalog.keys[2].status, "inactive");
+    assert!(!serde_json::to_string(&service.status())
+        .unwrap()
+        .contains("fixture-unredacted-key"));
+    assert!(!fixture.disk().contains("fixture-unredacted-key"));
+}
+
+#[tokio::test]
+async fn cloudrelay_restore_refreshes_once_and_commits_rotated_refresh() {
+    let fixture = Fixture::new().await;
+    {
+        let service = fixture.service();
+        service
+            .login_password("fixture@example.test", "fixture-password")
+            .await
+            .unwrap();
+    }
+    fixture.mock.enforce_refresh.store(true, Ordering::SeqCst);
+    let service = fixture.service();
+    let _ = tokio::join!(service.restore(), service.restore());
+    assert_eq!(fixture.mock.refreshes.load(Ordering::SeqCst), 1);
+    assert_eq!(service.status().phase, CloudRelayPhase::SignedIn);
+    let vault = fixture.vault.entries.lock().unwrap();
+    assert!(vault.values().any(|value| value == "rotated-refresh"));
+    assert!(!vault.values().any(|value| value == "old-refresh"));
+}
+
+#[tokio::test]
+async fn cloudrelay_parallel_recovery_keeps_the_newly_restored_session() {
+    let fixture = Fixture::new().await;
+    fixture
+        .service()
+        .login_password("fixture@example.test", "fixture-password")
+        .await
+        .unwrap();
+    fixture
+        .mock
+        .profile_unavailable
+        .store(true, Ordering::SeqCst);
+    let service = fixture.service();
+    assert!(service.restore().await);
+    assert_eq!(service.status().phase, CloudRelayPhase::Offline);
+    fixture
+        .mock
+        .profile_unavailable
+        .store(false, Ordering::SeqCst);
+    let (first, second) = tokio::join!(service.sync_keys(), service.sync_keys());
+    first.unwrap();
+    second.unwrap();
+    assert_eq!(fixture.mock.refreshes.load(Ordering::SeqCst), 2);
+    assert_eq!(service.status().phase, CloudRelayPhase::SignedIn);
+    assert_eq!(service.catalog().keys.len(), 205);
+}
+
+#[tokio::test]
+async fn cloudrelay_page_error_keeps_last_complete_snapshot() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service
+        .login_password("fixture@example.test", "fixture-password")
+        .await
+        .unwrap();
+    let generation = service.catalog().generation;
+    fixture.mock.bad_second_page.store(true, Ordering::SeqCst);
+    assert!(service.sync_keys().await.is_err());
+    assert_eq!(service.catalog().generation, generation);
+    assert_eq!(service.catalog().keys.len(), 205);
+}
+
+#[tokio::test]
+async fn cloudrelay_missing_keychain_keeps_session_in_memory() {
+    let fixture = Fixture::new().await;
+    fixture.vault.unavailable.store(true, Ordering::SeqCst);
+    let service = fixture.service();
+    service
+        .login_password("fixture@example.test", "fixture-password")
+        .await
+        .unwrap();
+    let catalog = service.catalog();
+    assert_eq!(catalog.keys.len(), 205);
+    assert!(!catalog.persistent);
+    assert!(matches!(
+        service.key_for_activation(catalog.generation, "1"),
+        Err(CloudRelayError::CredentialStoreUnavailable)
+    ));
+    assert_eq!(
+        service
+            .key_for_model_catalog(catalog.generation, "1")
+            .unwrap()
+            .secret,
+        "fixture-unredacted-key-1-1"
+    );
+}
+
+#[tokio::test]
+async fn cloudrelay_same_id_two_accounts_and_pinned_placement_remain_isolated() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service
+        .login_password("first@example.test", "fixture-password")
+        .await
+        .unwrap();
+    let old = service
+        .key_for_activation(service.catalog().generation, "1")
+        .unwrap();
+    service.pin_key("claude:direct", &old).unwrap();
+    service.logout().await.unwrap();
+    assert!(service.catalog().keys.is_empty());
+    assert!(service
+        .key_for_model_catalog(service.catalog().generation, "1")
+        .is_err());
+    fixture.mock.account.store(2, Ordering::SeqCst);
+    service
+        .login_password("second@example.test", "fixture-password")
+        .await
+        .unwrap();
+    let new = service
+        .key_for_activation(service.catalog().generation, "1")
+        .unwrap();
+    assert_ne!(old.reference, new.reference);
+    assert_eq!(old.account_id, "1");
+    assert_eq!(new.account_id, "2");
+    assert!(matches!(
+        service.copy_key(old.generation, "1"),
+        Err(CloudRelayError::StaleSession)
+    ));
+    assert_eq!(
+        service
+            .pinned_key(&old.reference, &old.model_base_url)
+            .unwrap(),
+        old.secret
+    );
+    assert!(service
+        .pinned_key(&old.reference, "https://wrong.example.test")
+        .is_err());
+    service.unpin_key("claude:direct").unwrap();
+    service.collect_unused_credentials();
+    assert!(service
+        .pinned_key(&old.reference, &old.model_base_url)
+        .is_err());
+}
+
+#[tokio::test]
+async fn cloudrelay_browser_pkce_callback_and_same_key_catalog() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    let flow = service.prepare_browser().await.unwrap();
+    let query: HashMap<_, _> = flow.url.query_pairs().into_owned().collect();
+    assert_eq!(query["scope"], "keys:export");
+    assert_eq!(query["code_challenge_method"], "S256");
+    assert_eq!(
+        query["resource"],
+        format!("{}/api/v1/desktop/keys", fixture.origin)
+    );
+    let redirect = &query["redirect_uri"];
+    let state = &query["state"];
+    let client = reqwest::Client::new();
+    let response = client
+        .get(format!("{redirect}?code=fixture-code&state=wrong"))
+        .send();
+    let valid = async {
+        assert_eq!(response.await.unwrap().status(), StatusCode::BAD_REQUEST);
+        client
+            .get(format!("{redirect}?code=fixture-code&state={state}"))
+            .send()
+            .await
+            .unwrap()
+    };
+    let (result, response) = tokio::join!(service.complete_browser(flow), valid);
+    result.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(service.catalog().keys.len(), 205);
+    assert!(!fixture.disk().contains("desktop-access"));
+    assert!(!fixture.disk().contains("desktop-refresh"));
+    drop(service);
+    let restored = fixture.service();
+    restored.restore().await;
+    assert_eq!(restored.catalog().keys.len(), 205);
+    restored.logout().await.unwrap();
+    assert_eq!(fixture.mock.browser_revocations.load(Ordering::SeqCst), 1);
+    assert!(restored.catalog().keys.is_empty());
+}
+
+#[tokio::test]
+async fn cloudrelay_browser_cancel_discards_an_unconsumed_attempt() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    let flow = service.prepare_browser().await.unwrap();
+    assert_eq!(service.status().phase, CloudRelayPhase::BrowserPending);
+    service.cancel_login();
+    assert!(matches!(
+        service.complete_browser(flow).await,
+        Err(CloudRelayError::StaleSession)
+    ));
+    assert_eq!(service.status().phase, CloudRelayPhase::SignedOut);
+}

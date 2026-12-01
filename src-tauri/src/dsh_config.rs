@@ -917,6 +917,57 @@ pub(crate) fn save_and_commit<T>(
     )
 }
 
+pub(crate) fn remove_cloudrelay_and_commit(
+    id: &str,
+    expected: &Value,
+    commit: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let key = expected
+        .pointer("/options/apiKey")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| AppError::Config("Missing DeepSeek Harness CloudRelay credential".into()))?;
+    let reference = provider_credential_reference(id);
+    let profiles: Vec<_> = target_paths()
+        .into_iter()
+        .filter(|path| path.exists())
+        .collect();
+    let mut paths = vec![credentials_path()];
+    paths.extend(profiles);
+    edit_files_and_commit(
+        &paths,
+        |texts| {
+            let mut credential_document = credential_document_from(&texts[0])?;
+            let current_key = credential_document["refs"][&reference].as_str();
+            let conflict =
+                || AppError::Conflict("The DeepSeek Harness CloudRelay credential changed".into());
+            if current_key.is_some_and(|value| value != key) {
+                return Err(conflict());
+            }
+            let mut next = texts.to_vec();
+            for (index, text) in texts.iter().enumerate().skip(1) {
+                if let Some(node) = existing_provider_node(text, id)? {
+                    if node["apiKeyEnv"].as_str() != Some(reference.as_str())
+                        || current_key != Some(key)
+                    {
+                        return Err(conflict());
+                    }
+                    next[index] = update_provider(text, id, None, false)?;
+                }
+            }
+            if let Some(refs) = credential_document["refs"].as_mapping_mut() {
+                if refs.remove(Yaml::from(reference.as_str())).is_some() {
+                    next[0] = serde_yaml::to_string(&credential_document).map_err(|_| {
+                        AppError::Config("Cannot serialize DeepSeek Harness credentials".into())
+                    })?;
+                }
+            }
+            Ok(next)
+        },
+        commit,
+    )
+}
+
 fn save_paths_and_commit<T>(
     paths: &[PathBuf],
     credentials_path: &Path,
@@ -1298,6 +1349,13 @@ fn normalize_reasoning_efforts(value: &Value) -> Option<Value> {
 
 /// The native `llm-pi-ai` provider node for an editor config, and the credentials text with a new
 /// key stored under CC Switch's reference (unchanged when the key is unchanged).
+fn provider_credential_reference(id: &str) -> String {
+    format!(
+        "CC_SWITCH_DSH_{}",
+        id.replace('-', "_").to_ascii_uppercase()
+    )
+}
+
 fn native_provider(
     id: &str,
     config: &Value,
@@ -1383,10 +1441,7 @@ fn native_provider(
             .and_then(Value::as_str)
             .filter(|key| !key.trim().is_empty())
         {
-            let reference = format!(
-                "CC_SWITCH_DSH_{}",
-                id.replace('-', "_").to_ascii_uppercase()
-            );
+            let reference = provider_credential_reference(id);
             let mut credentials = credential_document_from(credentials_text)?;
             let unchanged_key =
                 config

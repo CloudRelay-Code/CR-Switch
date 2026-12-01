@@ -352,6 +352,9 @@ export function ProviderList({
         provider,
         text: [
           provider.name,
+          provider.meta?.cloudrelay?.name,
+          provider.meta?.cloudrelay?.groupName,
+          provider.meta?.cloudrelay?.platform,
           provider.notes,
           provider.websiteUrl,
           extractProviderBaseUrl(provider.settingsConfig),
@@ -639,7 +642,22 @@ export function ProviderList({
       key={provider.id}
       provider={provider}
       appId={appId}
-      presentation={presentation}
+      presentation={
+        provider.meta?.cloudrelay?.activationDisabledReason ===
+        "credentialChanged"
+          ? {
+              ...presentation,
+              menuItems: [
+                {
+                  key: "reenableCloudRelay",
+                  label: t("cloudrelay.reenable"),
+                  onSelect: () => onSwitch(provider),
+                },
+                ...(presentation.menuItems ?? []),
+              ],
+            }
+          : presentation
+      }
       isCurrent={isCurrentFor(provider)}
       onEdit={onEdit}
       onDelete={onDelete}
