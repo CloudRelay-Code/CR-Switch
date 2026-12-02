@@ -227,23 +227,19 @@ pub(crate) fn key_compatibility(
     state: &AppState,
     catalog: &CloudRelayCatalog,
     key: &CloudRelayKey,
+    routing_flags: [bool; AppType::ALL.len()],
 ) -> Vec<ClientCompatibility> {
     let cache = state.cloudrelay.model_cache.entries.lock_recover();
-    let id = catalog
-        .account
-        .as_ref()
-        .map(|account| card_id(state.cloudrelay.account_origin(), &account.id, &key.id));
-    let models = id
-        .as_ref()
+    let provider_id = key.provider_id.as_deref();
+    let models = provider_id
         .and_then(|id| cache.get(id))
         .map(|cached| &cached.models);
     AppType::ALL
         .into_iter()
-        .map(|app| {
-            let routing = crate::mode::current::is_proxy(&app);
-            let saved = id
-                .as_ref()
-                .and_then(|id| state.db.get_provider_by_id(id, &app).ok().flatten());
+        .zip(routing_flags)
+        .map(|(app, routing)| {
+            let saved =
+                provider_id.and_then(|id| state.db.get_provider_by_id(id, &app).ok().flatten());
             let reason =
                 compatible_models_for_provider(&app, catalog, key, models, routing, saved.as_ref())
                     .err();

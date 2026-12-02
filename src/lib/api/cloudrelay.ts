@@ -20,6 +20,7 @@ export function isCloudRelayReenableReason(
 
 export interface CloudRelayKey extends CloudRelayKeyMetadata {
   id: string;
+  providerId?: string;
   name: string;
   maskedKey: string;
   status: string;

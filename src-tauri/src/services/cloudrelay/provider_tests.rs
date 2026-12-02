@@ -10,7 +10,7 @@ use serial_test::serial;
 
 use super::*;
 use crate::database::Database;
-use crate::services::cloudrelay::CredentialStore;
+use crate::services::cloudrelay::{catalog::Snapshot, CredentialStore};
 use crate::services::provider::ProviderService;
 use crate::test_support::{EnvVars, TestHome};
 
@@ -96,6 +96,35 @@ fn files_containing(root: &Path, needle: &str) -> HashSet<PathBuf> {
         }
     }
     matches
+}
+
+#[test]
+fn cloudrelay_snapshot_ignores_provider_ids() {
+    let legacy_key = json!({
+        "id": "42", "name": "Fixture", "platform": "openai",
+        "maskedKey": "••••", "status": "active"
+    });
+    let mut injected_key = legacy_key.clone();
+    injected_key["id"] = json!("43");
+    injected_key["providerId"] = json!("forged-provider-id");
+    let snapshot: Snapshot = serde_json::from_value(json!({
+        "accountId": "1",
+        "modelBaseUrl": "https://relay.invalid",
+        "synchronizedAt": "2026-12-01T00:00:00Z",
+        "keys": [
+            {"metadata": legacy_key, "reference": "fixture-ref-a"},
+            {"metadata": injected_key, "reference": "fixture-ref-b"}
+        ]
+    }))
+    .unwrap();
+    assert!(snapshot
+        .keys
+        .iter()
+        .all(|entry| entry.metadata.provider_id.is_none()));
+    let encoded = serde_json::to_value(snapshot).unwrap();
+    for key in encoded["keys"].as_array().unwrap() {
+        assert!(key["metadata"].get("providerId").is_none());
+    }
 }
 
 #[test]
@@ -249,6 +278,40 @@ async fn check_cloudrelay_activation_and_edits() {
         .await
         .unwrap();
     reconcile(&state).await.unwrap();
+
+    let status = crate::commands::public_status(&state);
+    let account = status.account.as_ref().unwrap();
+    assert_eq!(account.id, "1");
+    assert_eq!(status.keys.len(), SECRETS.len());
+    let encoded = serde_json::to_value(&status).unwrap();
+    for (key, encoded_key) in status.keys.iter().zip(encoded["keys"].as_array().unwrap()) {
+        let expected = card_id(&origin, &account.id, &key.id);
+        assert_eq!(key.provider_id.as_deref(), Some(expected.as_str()));
+        assert_eq!(encoded_key["providerId"].as_str(), Some(expected.as_str()));
+    }
+    let key = &status.keys[0];
+    let id = key.provider_id.as_ref().unwrap();
+    assert!(ProviderService::list(&state, AppType::Codex)
+        .unwrap()
+        .contains_key(id));
+    assert_ne!(id, &card_id(&origin, "2", &key.id));
+    assert_ne!(id, &card_id("https://other.invalid", "1", &key.id));
+    assert!(state
+        .cloudrelay
+        .status()
+        .keys
+        .iter()
+        .all(|key| key.provider_id.is_none()));
+
+    let claude_app_id = AppType::Claude.as_str();
+    assert!(key.clients.iter().any(|client| {
+        client.app_id == claude_app_id && client.reason == Some(Reason::RequiresRouting)
+    }));
+    let routing = AppType::ALL.map(|app| app == AppType::Claude);
+    let routed = key_compatibility(&state, &state.cloudrelay.catalog(), key, routing);
+    assert!(routed
+        .iter()
+        .any(|client| client.app_id == claude_app_id && client.compatible));
 
     check_local_parameter_edits(&state, &origin).await;
 
