@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -52,7 +56,6 @@ import {
   fetchCodexOauthModels,
   fetchXaiOauthModels,
   claudeModelFetchApiFormat,
-  fetchModelsForConfig,
   modelFetchRequestHeaders,
   showFetchModelsError,
   type FetchedModel,
@@ -274,6 +277,8 @@ export function ClaudeFormFields({
   onStackModelRowsChange,
 }: ClaudeFormFieldsProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
   const hasRequestOverrides = Boolean(
     localProxyHeadersOverride.trim() || localProxyBodyOverride.trim(),
   );
@@ -348,7 +353,7 @@ export function ClaudeFormFields({
   );
 
   const handleFetchModels = useCallback(() => {
-    if (!baseUrl || !apiKey) {
+    if (!cloudRelay && (!baseUrl || !apiKey)) {
       showFetchModelsError(null, t, {
         hasApiKey: !!apiKey,
         hasBaseUrl: !!baseUrl,
@@ -387,6 +392,8 @@ export function ClaudeFormFields({
   }, [
     baseUrl,
     apiKey,
+    cloudRelay,
+    fetchModelsForConfig,
     isFullUrl,
     customUserAgent,
     apiFormat,
@@ -986,7 +993,7 @@ export function ClaudeFormFields({
   const authFieldLabel = t("providerForm.authField", {
     defaultValue: "认证字段",
   });
-  const authFieldSelect = (
+  const authFieldSelect = !cloudRelay && (
     <div className="space-y-2">
       <div className="flex items-center gap-0.5">
         <FormLabel>{authFieldLabel}</FormLabel>
@@ -1031,7 +1038,8 @@ export function ClaudeFormFields({
     !(directModeFormatNotice ? defaultHaikuModel : claudeModel).trim();
 
   // 完整 URL 跟着地址框：托管账号卡的地址由后端固定，没有这个开关。
-  const fullUrlToggle = shouldShowSpeedTest &&
+  const fullUrlToggle = !cloudRelay &&
+    shouldShowSpeedTest &&
     showEndpointTools &&
     !isCodexOauthPreset &&
     !isXaiOauthPreset && (

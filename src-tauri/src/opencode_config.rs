@@ -531,51 +531,82 @@ pub fn set_provider_with_format(
     format: OpenCodeConfigFormat,
 ) -> Result<(), AppError> {
     try_edit_config(get_opencode_config_path, |full_config| {
-        let key = match format {
-            OpenCodeConfigFormat::V1 => {
-                if full_config
-                    .get("providers")
-                    .and_then(|providers| providers.get(id))
-                    .is_some_and(is_native_provider)
-                {
-                    return Err(AppError::localized(
-                        "provider.opencode.native_shadows_legacy",
-                        format!("OpenCode 配置中已有原生 V2 格式的供应商「{id}」，请重新导入供应商后再编辑"),
-                        format!(
-                            "OpenCode provider '{id}' has a native V2 declaration. Reload providers before editing it."
-                        ),
-                    ));
-                }
-                "provider"
-            }
-            OpenCodeConfigFormat::V2 => {
-                validate_native_provider(id, &config)?;
-                "providers"
-            }
-        };
-
-        // 判空要连「存在但不是对象」一起算：否则写入会静默失效——界面显示添加成功而
-        // 文件里没有。provider 段是 cc-switch 的投影区，归一化不会碰用户自有的
-        // model / theme 等顶层配置；providers 是原生声明，格式有误时拒绝而不是清空。
-        match full_config.get(key) {
-            Some(Value::Object(_)) => {}
-            Some(_) if format == OpenCodeConfigFormat::V2 => {
-                return Err(AppError::localized(
-                    "provider.opencode.providers_not_object",
-                    "OpenCode 配置中的 providers 必须是 JSON 对象",
-                    "OpenCode providers must be a JSON object",
-                ));
-            }
-            Some(_) => {
-                log::warn!("OpenCode 的供应商配置格式有误，将清空原有供应商配置，再保存当前供应商");
-                full_config[key] = json!({});
-            }
-            None => full_config[key] = json!({}),
-        }
-        full_config[key][id] = config;
-        Ok(())
+        apply_provider(full_config, id, config, format)
     })
     .map(|_| ())
+}
+
+fn apply_provider(
+    full_config: &mut Value,
+    id: &str,
+    config: Value,
+    format: OpenCodeConfigFormat,
+) -> Result<(), AppError> {
+    let key = match format {
+        OpenCodeConfigFormat::V1 => {
+            if full_config
+                .get("providers")
+                .and_then(|providers| providers.get(id))
+                .is_some_and(is_native_provider)
+            {
+                return Err(AppError::localized(
+                    "provider.opencode.native_shadows_legacy",
+                    format!("OpenCode 配置中已有原生 V2 格式的供应商「{id}」，请重新导入供应商后再编辑"),
+                    format!(
+                        "OpenCode provider '{id}' has a native V2 declaration. Reload providers before editing it."
+                    ),
+                ));
+            }
+            "provider"
+        }
+        OpenCodeConfigFormat::V2 => {
+            validate_native_provider(id, &config)?;
+            "providers"
+        }
+    };
+
+    // 判空要连「存在但不是对象」一起算：否则写入会静默失效——界面显示添加成功而
+    // 文件里没有。provider 段是 cc-switch 的投影区，归一化不会碰用户自有的
+    // model / theme 等顶层配置；providers 是原生声明，格式有误时拒绝而不是清空。
+    match full_config.get(key) {
+        Some(Value::Object(_)) => {}
+        Some(_) if format == OpenCodeConfigFormat::V2 => {
+            return Err(AppError::localized(
+                "provider.opencode.providers_not_object",
+                "OpenCode 配置中的 providers 必须是 JSON 对象",
+                "OpenCode providers must be a JSON object",
+            ));
+        }
+        Some(_) => {
+            log::warn!("OpenCode 的供应商配置格式有误，将清空原有供应商配置，再保存当前供应商");
+            full_config[key] = json!({});
+        }
+        None => full_config[key] = json!({}),
+    }
+    full_config[key][id] = config;
+    Ok(())
+}
+
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    _previous: &crate::provider::Provider,
+    target: &crate::provider::Provider,
+) -> Result<String, AppError> {
+    let source = if source.trim().is_empty() {
+        "{}"
+    } else {
+        source
+    };
+    let mut document = JsoncDocument::parse(source)?;
+    let mut desired = document.value().clone();
+    apply_provider(
+        &mut desired,
+        &target.id,
+        target.settings_config.clone(),
+        provider_format(&target.settings_config, target.opencode_config_format()),
+    )?;
+    document.apply(&desired)?;
+    document.validated_source()
 }
 
 pub fn remove_provider(id: &str) -> Result<(), AppError> {
@@ -713,6 +744,41 @@ fn remove_plugins(config: &mut Value, prefixes: &[&str]) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cloudrelay_edit_opencode_plans_without_losing_jsonc_or_native_format() {
+        use crate::provider::{OpenCodeConfigFormat, Provider};
+        use serde_json::{json, Value};
+        let before = Provider::with_id(
+            "relay".into(),
+            "Relay".into(),
+            json!({"npm":"@ai-sdk/openai","models":{}}),
+            None,
+        );
+        let mut after = before.clone();
+        after.settings_config["models"] = json!({"custom":{"limit":{"context":123456}}});
+        let source = "{\n  // user config\n  \"theme\": \"dark\",\n  \"provider\": {\"other\": {\"name\": \"Other\"}}\n}\n";
+        let rendered = super::cloudrelay_edit_content(source, &before, &after).unwrap();
+        assert!(rendered.contains("// user config"));
+        let value: Value = json5::from_str(&rendered).unwrap();
+        assert_eq!(value["provider"]["relay"], after.settings_config);
+        assert_eq!(value["provider"]["other"]["name"], "Other");
+        assert_eq!(value["theme"], "dark");
+
+        after.meta = Some(serde_json::from_value(json!({"opencodeConfigFormat":"v2"})).unwrap());
+        after.settings_config =
+            json!({"package":"@ai-sdk/openai","models":{"custom":{"name":"Custom"}}});
+        assert_eq!(
+            after.opencode_config_format(),
+            Some(OpenCodeConfigFormat::V2)
+        );
+        let rendered = super::cloudrelay_edit_content(source, &before, &after).unwrap();
+        let value: Value = json5::from_str(&rendered).unwrap();
+        assert_eq!(value["providers"]["relay"], after.settings_config);
+        after.meta = None;
+        after.settings_config = before.settings_config.clone();
+        assert!(super::cloudrelay_edit_content(&rendered, &before, &after).is_err());
+    }
+
     #[test]
     #[serial_test::serial]
     fn config_edits_recover_after_poison() {

@@ -7,6 +7,8 @@ mod agy_editor;
 pub(crate) mod claude_direct;
 mod claude_editor;
 pub(crate) mod claude_official;
+mod cloudrelay_edit_additive;
+mod cloudrelay_edit_live;
 pub(crate) mod codex_client_catalog;
 pub(crate) mod codex_direct;
 mod codex_editor;
@@ -14,7 +16,7 @@ mod codex_login;
 pub(crate) mod codex_official_models;
 pub(crate) mod codex_terminal;
 pub(crate) mod copilot_direct;
-mod editor_toml;
+pub(crate) mod editor_toml;
 mod endpoints;
 mod gemini_auth;
 pub(crate) mod gemini_direct;
@@ -57,8 +59,11 @@ pub fn import_omp_providers_from_live(state: &AppState) -> Result<usize, AppErro
     omp::import_from_live(state)
 }
 
+pub(crate) use claude_editor::run_with_edits as write_claude_with_edits;
+pub(crate) use claude_editor::ConflictPolicy;
 pub(crate) use claude_editor::{switch_drops as claude_switch_drops, SwitchDrops};
 pub use claude_editor::{EditorSave, EditorView};
+pub(crate) use cloudrelay_edit_live::{apply_cloudrelay_edit_live, CloudRelayEditorPlan};
 
 // Internal re-exports (pub(crate))
 pub(crate) use live::{
@@ -6516,32 +6521,104 @@ impl ProviderService {
         provider_id: Option<&str>,
         meta: Option<&ProviderMeta>,
     ) -> Result<EditorView, AppError> {
+        Self::editor_view_with_meta_scoped(
+            state,
+            app_type,
+            settings_config,
+            category,
+            provider_id,
+            meta,
+            None,
+        )
+    }
+
+    pub(crate) fn editor_view_with_meta_scoped(
+        state: &AppState,
+        app_type: AppType,
+        settings_config: &Value,
+        category: Option<&str>,
+        provider_id: Option<&str>,
+        meta: Option<&ProviderMeta>,
+        scope: Option<crate::provider::CloudRelayEditScope>,
+    ) -> Result<EditorView, AppError> {
         let _publication = cloudrelay::lock_publication(state);
+        Self::editor_view_with_meta_locked(
+            state,
+            app_type,
+            settings_config,
+            category,
+            provider_id,
+            meta,
+            scope,
+        )
+    }
+
+    pub(crate) fn editor_view_with_meta_locked(
+        state: &AppState,
+        app_type: AppType,
+        settings_config: &Value,
+        category: Option<&str>,
+        provider_id: Option<&str>,
+        meta: Option<&ProviderMeta>,
+        scope: Option<crate::provider::CloudRelayEditScope>,
+    ) -> Result<EditorView, AppError> {
+        let stored = match provider_id {
+            Some(id) => state.db.get_provider_by_id(id, &app_type)?,
+            None => None,
+        };
+        let scope = scope.unwrap_or_else(|| cloudrelay::save::current_scope(&app_type));
+        let scoped = stored
+            .as_ref()
+            .filter(|provider| cloudrelay::managed_meta(provider).is_some())
+            .map(|provider| cloudrelay::save::editor_projection(state, &app_type, provider, scope))
+            .transpose()?;
+        let preview = scoped
+            .as_ref()
+            .map(|provider| {
+                if matches!(app_type, AppType::Agy | AppType::GrokBuild) {
+                    cloudrelay::save::preview_config(&app_type, provider)
+                } else {
+                    Ok(provider.settings_config.clone())
+                }
+            })
+            .transpose()?;
+        let settings_config = preview.as_ref().unwrap_or(settings_config);
+        let meta = scoped
+            .as_ref()
+            .and_then(|provider| provider.meta.as_ref())
+            .or(meta)
+            .or_else(|| stored.as_ref().and_then(|provider| provider.meta.as_ref()));
         let mut view = match &app_type {
             AppType::Claude => claude_editor::view(state, settings_config),
-            AppType::Codex => {
-                let stored_meta = match (meta, provider_id) {
-                    (None, Some(id)) => state
-                        .db
-                        .get_provider_by_id(id, &AppType::Codex)?
-                        .and_then(|provider| provider.meta),
-                    _ => None,
-                };
-                codex_editor::view(
-                    state,
-                    settings_config,
-                    category,
-                    meta.or(stored_meta.as_ref()),
-                )
-            }
+            AppType::Codex => codex_editor::view(state, settings_config, category, meta),
             AppType::Gemini => gemini_editor::view(state, settings_config, category),
             AppType::GrokBuild => grok_editor::view(state, settings_config, category),
             AppType::Agy => agy_editor::view(state, settings_config, category),
+            _ if scoped.is_some() => Ok(EditorView {
+                settings: settings_config.clone(),
+                inactive: Vec::new(),
+                cloudrelay_provider: None,
+            }),
             other => Err(AppError::InvalidInput(format!(
                 "{} 的编辑器还不支持按关键字段显示",
                 other.as_str()
             ))),
         }?;
+        if let Some(scoped) = scoped {
+            cloudrelay::redact_secret(&mut view.settings, cloudrelay::save::EDITOR_PLACEHOLDER_KEY);
+            let mut displayed = scoped.clone();
+            displayed.settings_config = view.settings;
+            view.settings =
+                cloudrelay::edits::apply_provider(&app_type, displayed, &scoped, scope)?
+                    .settings_config;
+            for field in &mut view.inactive {
+                cloudrelay::redact_secret(
+                    &mut field.value,
+                    cloudrelay::save::EDITOR_PLACEHOLDER_KEY,
+                );
+            }
+            view.cloudrelay_provider = Some(scoped);
+        }
         cloudrelay::redact_editor_view(state, &app_type, &mut view.settings)?;
         Ok(view)
     }
@@ -6620,6 +6697,21 @@ impl ProviderService {
         provider: Provider,
         editor: Option<EditorSave>,
     ) -> Result<bool, AppError> {
+        let id = original_id.unwrap_or(&provider.id);
+        if state
+            .db
+            .get_provider_by_id(id, &app_type)?
+            .as_ref()
+            .is_some_and(|row| cloudrelay::managed_meta(row).is_some())
+        {
+            return cloudrelay::save::save_from_editor(
+                state,
+                &app_type,
+                original_id,
+                provider,
+                editor,
+            );
+        }
         Self::ensure_manual_provider(&app_type, &provider)?;
         if let Some(id) = original_id {
             Self::ensure_manual_provider_id(&app_type, id)?;
@@ -6903,6 +6995,21 @@ impl ProviderService {
         original_id: Option<&str>,
         provider: Provider,
     ) -> Result<bool, AppError> {
+        let id = original_id.unwrap_or(&provider.id);
+        if state
+            .db
+            .get_provider_by_id(id, &app_type)?
+            .as_ref()
+            .is_some_and(|row| cloudrelay::managed_meta(row).is_some())
+        {
+            return cloudrelay::save::save_from_editor(
+                state,
+                &app_type,
+                original_id,
+                provider,
+                None,
+            );
+        }
         let _native_guard = lock_native_provider_operations(state, &app_type);
         Self::ensure_manual_provider(&app_type, &provider)?;
         if let Some(id) = original_id {
@@ -7251,6 +7358,7 @@ impl ProviderService {
                     state.proxy_service.lock_switch_for_app(app_type.as_str()),
                 )
             });
+            crate::mode::controller::settle_locked(state, &app_type)?;
             return Self::remove_cloudrelay_additive(state, &app_type, id, true);
         }
         if app_type == AppType::Codebuddy {
@@ -7398,6 +7506,7 @@ impl ProviderService {
     ) -> Result<(), AppError> {
         let _native_guard = lock_native_provider_operations(state, &app_type);
         if cloudrelay::reserved_id(id) && matches!(app_type, AppType::Kimi | AppType::Copilot) {
+            crate::mode::controller::settle_locked(state, &app_type)?;
             let saved = state
                 .db
                 .get_provider_by_id(id, &app_type)?
@@ -7458,6 +7567,7 @@ impl ProviderService {
                     state.proxy_service.lock_switch_for_app(app_type.as_str()),
                 )
             });
+            crate::mode::controller::settle_locked(state, &app_type)?;
             return Self::remove_cloudrelay_additive(state, &app_type, id, false);
         }
         if app_type == AppType::Codebuddy {
@@ -7691,6 +7801,7 @@ impl ProviderService {
                     state.proxy_service.lock_switch_for_app(app_type.as_str()),
                 )
             });
+            crate::mode::controller::settle_locked(state, &app_type)?;
             let rows = state.db.get_provider_rows(&app_type)?;
             let saved = rows
                 .get(id)?
@@ -7869,24 +7980,40 @@ impl ProviderService {
             &app,
             crate::mode::current::Purpose::Direct,
         )?;
+        let editor_plan = CloudRelayEditorPlan::persisted(
+            state,
+            &app,
+            live,
+            crate::provider::CloudRelayEditScope::Direct,
+        )?;
         if update_provider_row {
             state.db.save_provider(&app, &activation.projection)?;
         }
-        let written = match app {
-            AppType::Claude => Self::switch_claude_direct(state, live, providers),
-            AppType::Codex => Self::switch_codex_direct(state, live, providers),
-            AppType::Gemini => {
-                gemini_direct::switch_to(&state.db, live).map(|_| SwitchResult::default())
-            }
-            AppType::GrokBuild => Self::switch_grok_direct(state, live, providers),
-            AppType::ClaudeDesktop => Self::switch_desktop_direct(state, live),
-            AppType::Agy => agy_direct::switch_to(
-                &state.db,
+        let written = if !editor_plan.is_empty() {
+            cloudrelay_edit_live::switch_direct(
+                state,
+                &app,
                 previous.as_ref().and_then(|id| providers.get(id)),
                 live,
+                &editor_plan,
             )
-            .map(|_| SwitchResult::default()),
-            _ => Err(AppError::Config("Invalid CloudRelay direct client".into())),
+        } else {
+            match app {
+                AppType::Claude => Self::switch_claude_direct(state, live, providers),
+                AppType::Codex => Self::switch_codex_direct(state, live, providers),
+                AppType::Gemini => {
+                    gemini_direct::switch_to(&state.db, live).map(|_| SwitchResult::default())
+                }
+                AppType::GrokBuild => Self::switch_grok_direct(state, live, providers),
+                AppType::ClaudeDesktop => Self::switch_desktop_direct(state, live),
+                AppType::Agy => agy_direct::switch_to(
+                    &state.db,
+                    previous.as_ref().and_then(|id| providers.get(id)),
+                    live,
+                )
+                .map(|_| SwitchResult::default()),
+                _ => Err(AppError::Config("Invalid CloudRelay direct client".into())),
+            }
         };
         let result = match written {
             Ok(result) => result,
@@ -9044,7 +9171,10 @@ impl ProviderService {
         )
     }
 
-    fn validate_provider_settings(app_type: &AppType, provider: &Provider) -> Result<(), AppError> {
+    pub(crate) fn validate_provider_settings(
+        app_type: &AppType,
+        provider: &Provider,
+    ) -> Result<(), AppError> {
         if let Some(raw) = provider
             .meta
             .as_ref()

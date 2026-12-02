@@ -561,6 +561,9 @@ async fn nothing_is_saved_while_the_previous_write_cannot_be_finished() {
         None,
         row,
         Some(crate::services::provider::EditorSave {
+            cloudrelay_base: None,
+            cloudrelay_scope: None,
+            native_model_id: None,
             base,
             draft: None,
             on_conflict: Default::default(),
@@ -2278,6 +2281,9 @@ async fn codex_editor_saves_key_fields_to_the_row_and_global_edits_to_live() {
             Some(id),
             row,
             Some(crate::services::provider::EditorSave {
+                cloudrelay_base: None,
+                cloudrelay_scope: None,
+                native_model_id: None,
                 base,
                 draft: None,
                 on_conflict: Default::default(),
@@ -2406,6 +2412,9 @@ async fn codex_editor_leaves_exclusive_fields_from_live_to_the_user() {
             None,
             row,
             Some(crate::services::provider::EditorSave {
+                cloudrelay_base: None,
+                cloudrelay_scope: None,
+                native_model_id: None,
                 base,
                 draft: None,
                 on_conflict: Default::default(),
@@ -2503,6 +2512,9 @@ async fn codex_editor_leaves_what_the_user_did_not_touch_to_the_client() {
         None,
         row,
         Some(crate::services::provider::EditorSave {
+            cloudrelay_base: None,
+            cloudrelay_scope: None,
+            native_model_id: None,
             base,
             draft: None,
             on_conflict: Default::default(),
@@ -2614,6 +2626,9 @@ async fn codex_add_dialog_leaves_a_live_field_changed_after_opening_to_the_clien
         legacy,
         true,
         Some(crate::services::provider::EditorSave {
+            cloudrelay_base: None,
+            cloudrelay_scope: None,
+            native_model_id: None,
             base,
             draft: None,
             on_conflict: Default::default(),
@@ -2664,6 +2679,9 @@ async fn codex_editor_route_table_renamed_in_the_editor_stays_with_the_provider(
         None,
         row,
         Some(crate::services::provider::EditorSave {
+            cloudrelay_base: None,
+            cloudrelay_scope: None,
+            native_model_id: None,
             base: view.settings,
             draft: None,
             on_conflict: Default::default(),
@@ -3021,6 +3039,9 @@ async fn gemini_editor_saves_key_fields_to_the_row_and_global_edits_to_live() {
         Some("a"),
         row,
         Some(crate::services::provider::EditorSave {
+            cloudrelay_base: None,
+            cloudrelay_scope: None,
+            native_model_id: None,
             base: view.settings.clone(),
             draft: None,
             on_conflict: Default::default(),
@@ -3066,6 +3087,9 @@ async fn gemini_editor_saves_key_fields_to_the_row_and_global_edits_to_live() {
         Some("vertex"),
         row,
         Some(crate::services::provider::EditorSave {
+            cloudrelay_base: None,
+            cloudrelay_scope: None,
+            native_model_id: None,
             base: view.settings,
             draft: None,
             on_conflict: Default::default(),
@@ -3362,6 +3386,9 @@ async fn grok_editor_saves_the_table_to_the_row_and_global_edits_to_live() {
         Some("a"),
         row,
         Some(crate::services::provider::EditorSave {
+            cloudrelay_base: None,
+            cloudrelay_scope: None,
+            native_model_id: None,
             base: view.settings,
             draft: None,
             on_conflict: Default::default(),
@@ -3415,6 +3442,9 @@ fn add_from_editor(
         row,
         true,
         Some(crate::services::provider::EditorSave {
+            cloudrelay_base: None,
+            cloudrelay_scope: None,
+            native_model_id: None,
             base,
             draft: Some(draft),
             on_conflict: Default::default(),
@@ -5936,6 +5966,9 @@ async fn codex_editor_catalog_pointer_belongs_to_the_card() {
             None,
             row,
             Some(crate::services::provider::EditorSave {
+                cloudrelay_base: None,
+                cloudrelay_scope: None,
+                native_model_id: None,
                 base,
                 draft: None,
                 on_conflict: Default::default(),
@@ -6838,6 +6871,9 @@ async fn codex_editing_the_current_provider_into_a_keyless_row_is_refused() {
         None,
         row,
         Some(crate::services::provider::EditorSave {
+            cloudrelay_base: None,
+            cloudrelay_scope: None,
+            native_model_id: None,
             base,
             draft: None,
             on_conflict: Default::default(),
@@ -6880,4 +6916,101 @@ async fn codex_adding_a_keyless_first_provider_is_refused() {
         .unwrap()
         .is_none());
     assert_eq!(codex_text(), before);
+}
+
+#[tokio::test]
+#[serial]
+async fn cloudrelay_edit_route_and_stack_publish_the_edited_provider_before_row_commit() {
+    for stack_mode in [false, true] {
+        let _home = Home::new();
+        seed_settings(USER_SETTINGS);
+        let app = AppType::Claude;
+        let state = state_with(app.clone(), &stack_rows(), "a").await;
+        enter(&state, &app, stack_mode).await.unwrap();
+        let id = if stack_mode {
+            set_member(&state, "kimi", true).await;
+            "kimi"
+        } else {
+            "a"
+        };
+        let previous = state.db.get_provider_by_id(id, &app).unwrap().unwrap();
+        let base =
+            ProviderService::editor_view(&state, app.clone(), &previous.settings_config, None)
+                .unwrap()
+                .settings;
+        let mut displayed = base.clone();
+        displayed["env"]["ANTHROPIC_MODEL"] = json!("custom-edited-model");
+        displayed["env"][CLAUDE_MAX_CONTEXT_ENV] = json!("64000");
+        displayed["theme"] = json!("custom");
+        let editor = CloudRelayEditorPlan::from_display(
+            &app,
+            &previous,
+            &base,
+            &displayed,
+            crate::services::provider::ConflictPolicy::Refuse,
+        )
+        .unwrap();
+        let mut next = previous.clone();
+        next.settings_config["env"]["ANTHROPIC_MODEL"] = json!("custom-edited-model");
+        next.settings_config["env"][CLAUDE_MAX_CONTEXT_ENV] = json!("64000");
+        let target = EditTarget {
+            provider: next.clone(),
+            placements: Vec::new(),
+        };
+        failpoint::crash_at(Some("published:0"));
+        let result = apply_cloudrelay_edit_locked(&state, &app, &target, &editor).await;
+        failpoint::crash_at(None);
+        assert!(result.is_err());
+        assert_eq!(
+            state
+                .db
+                .get_provider_by_id(id, &app)
+                .unwrap()
+                .unwrap()
+                .settings_config,
+            previous.settings_config
+        );
+        let pending = state::pending(&DeviceStore::for_device(), app.as_str())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            pending.target.cloudrelay_edit,
+            Some(serde_json::to_value(&target).unwrap())
+        );
+        {
+            let _guard = lock_settled(&state, &app).await.unwrap();
+        }
+        let live = settings();
+        assert_eq!(live["theme"], "custom");
+        assert_eq!(live["permissions"]["allow"], json!(["Bash"]));
+        assert_eq!(
+            state
+                .db
+                .get_provider_by_id(id, &app)
+                .unwrap()
+                .unwrap()
+                .settings_config,
+            next.settings_config
+        );
+        assert_eq!(direct(&state, &app).as_deref(), Some("a"));
+        if stack_mode {
+            assert!(picker()
+                .unwrap()
+                .contains(&"ccs-claude-kimi--custom-edited-model".into()));
+            assert!(!picker()
+                .unwrap()
+                .contains(&"ccs-claude-kimi--kimi-k3".into()));
+            assert_eq!(live["env"][CLAUDE_MAX_CONTEXT_ENV], "64000");
+        } else {
+            assert!(live["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION"]
+                .as_str()
+                .unwrap()
+                .contains("custom-edited-model"));
+            assert_eq!(live["env"][CLAUDE_MAX_CONTEXT_ENV], "64000");
+        }
+        assert!(state::pending(&DeviceStore::for_device(), app.as_str())
+            .unwrap()
+            .is_none());
+        exit(&state, &app).await.unwrap();
+    }
 }

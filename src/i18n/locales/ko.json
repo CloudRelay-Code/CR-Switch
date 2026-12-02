@@ -4,6 +4,8 @@
     "description": "Claude Code / Codex / Gemini CLI용 종합 지원 도구"
   },
   "cloudrelay": {
+    "managedConnection": "API 키와 엔드포인트는 CloudRelay 계정에서 관리합니다",
+    "managedKeyPlaceholder": "CloudRelay 계정에서 관리",
     "signInTitle": "CloudRelay에 로그인",
     "signInDescription": "CloudRelay 계정을 연결해 지원되는 에이전트에 API 키를 동기화합니다.",
     "later": "나중에",
@@ -122,6 +124,8 @@
     "actions": "작업",
     "deleting": "삭제 중...",
     "auto": "자동",
+    "supported": "지원",
+    "unsupported": "미지원",
     "enabled": "활성화됨",
     "notSet": "설정되지 않음",
     "collapse": "접기",

@@ -109,3 +109,37 @@ describe("ZCodeFormFields model fetch", () => {
     expect(fetchModelsForConfig).not.toHaveBeenCalled();
   });
 });
+
+it("edits image and reasoning capabilities while retaining advanced declarations", () => {
+  const props = renderZCodeForm({
+    models: {
+      "kept-model": {
+        modalities: { input: ["text", "image"], output: ["text"] },
+        reasoning: {
+          enabled: true,
+          variants: ["high"],
+          defaultVariant: "high",
+        },
+        customSetting: 0,
+      },
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Toggle model details" }));
+  fireEvent.click(
+    screen.getByRole("switch", { name: "kimi.capabilities.image_in" }),
+  );
+  expect(props.onModelsChange).toHaveBeenCalledWith({
+    "kept-model": expect.objectContaining({
+      modalities: { input: ["text"], output: ["text"] },
+      customSetting: 0,
+    }),
+  });
+  fireEvent.click(
+    screen.getByRole("switch", { name: "kimi.capabilities.thinking" }),
+  );
+  expect(props.onModelsChange).toHaveBeenCalledWith({
+    "kept-model": expect.objectContaining({
+      reasoning: { enabled: false, variants: ["high"], defaultVariant: "high" },
+    }),
+  });
+});

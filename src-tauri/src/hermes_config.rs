@@ -843,7 +843,16 @@ pub fn set_provider(
     let _guard = crate::sync_utils::lock_file_operation(hermes_write_lock());
 
     let config = read_hermes_config()?;
-    ensure_provider_writable(&config, name, "edit")?;
+    let providers_value = upsert_custom_provider(&config, name, provider_config)?;
+    write_yaml_section_to_config_locked("custom_providers", &providers_value)
+}
+
+fn upsert_custom_provider(
+    config: &serde_yaml::Value,
+    name: &str,
+    provider_config: serde_json::Value,
+) -> Result<serde_yaml::Value, AppError> {
+    ensure_provider_writable(config, name, "edit")?;
     let mut providers: Vec<serde_yaml::Value> = config
         .get("custom_providers")
         .and_then(|v| v.as_sequence())
@@ -903,8 +912,23 @@ pub fn set_provider(
         providers.push(yaml_val);
     }
 
-    let providers_value = serde_yaml::Value::Sequence(providers);
-    write_yaml_section_to_config_locked("custom_providers", &providers_value)
+    Ok(serde_yaml::Value::Sequence(providers))
+}
+
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    _previous: &crate::provider::Provider,
+    target: &crate::provider::Provider,
+) -> Result<String, AppError> {
+    let source = deduplicate_top_level_keys(source);
+    let config = if source.trim().is_empty() {
+        serde_yaml::Value::Mapping(serde_yaml::Mapping::new())
+    } else {
+        serde_yaml::from_str(&source)
+            .map_err(|_| AppError::Config("Cannot parse the Hermes config".into()))?
+    };
+    let providers = upsert_custom_provider(&config, &target.id, target.settings_config.clone())?;
+    replace_yaml_section(&source, "custom_providers", &providers)
 }
 
 /// Remove a custom provider by name.
@@ -1293,6 +1317,35 @@ mod tests {
     use crate::sync_utils::MutexExt;
     use serial_test::serial;
     use std::sync::{Mutex, OnceLock};
+
+    #[test]
+    fn cloudrelay_edit_content_preserves_other_sections_and_provider_fields() {
+        let source = "# keep this header\nagent:\n  # keep this setting\n  max_turns: 12\ncustom_providers:\n  - name: relay\n    base_url: https://relay.test/v1\n    api_key: fixture\n    request_timeout_seconds: 42\n    models:\n      original: {}\nmodel:\n  provider: relay\n  default: original\n";
+        let previous = crate::provider::Provider::with_id(
+            "relay".into(),
+            "Relay".into(),
+            serde_json::json!({}),
+            None,
+        );
+        let mut target = previous.clone();
+        target.settings_config = serde_json::json!({
+            "base_url":"https://relay.test/v1", "api_key":"fixture",
+            "models":[{"id":"custom-model","context_length":200000,"supports_reasoning":true}]
+        });
+        let rendered = cloudrelay_edit_content(source, &previous, &target).unwrap();
+        let document: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
+        assert!(rendered.contains("# keep this header"));
+        assert!(rendered.contains("# keep this setting"));
+        assert_eq!(document["agent"]["max_turns"].as_u64(), Some(12));
+        assert_eq!(document["model"]["default"].as_str(), Some("original"));
+        let provider = &document["custom_providers"][0];
+        assert_eq!(provider["request_timeout_seconds"].as_u64(), Some(42));
+        assert_eq!(provider["model"].as_str(), Some("custom-model"));
+        assert_eq!(
+            provider["models"]["custom-model"]["context_length"].as_u64(),
+            Some(200000)
+        );
+    }
 
     fn test_guard() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();

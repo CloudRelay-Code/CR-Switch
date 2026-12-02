@@ -115,7 +115,7 @@ impl GrokProjection {
 }
 
 /// 行里要写的表名：`models.default` 指得到表就用它，否则取唯一的那张表。
-fn resolve_table_name(doc: &DocumentMut) -> Result<String, AppError> {
+pub(crate) fn resolve_table_name(doc: &DocumentMut) -> Result<String, AppError> {
     let tables: Vec<String> = doc
         .get("model")
         .and_then(Item::as_table_like)

@@ -167,6 +167,39 @@ pub(crate) fn replace_pi_provider(
     write_models_document(&path, &document, &expected_revision)
 }
 
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    previous: &crate::provider::Provider,
+    target: &crate::provider::Provider,
+) -> Result<String, AppError> {
+    validate_provider_node(&target.id, &target.settings_config)?;
+    let path = Path::new("models.json");
+    if source.len() as u64 > MAX_PI_FILE_BYTES {
+        return Err(AppError::InvalidInput(
+            "Pi models file exceeds the 1 MiB limit".into(),
+        ));
+    }
+    let mut document = parse_json5_value(path, "Pi models", source.as_bytes().to_vec())?;
+    let providers = providers_mut(&mut document, path)?;
+    let current = providers.get(&target.id).ok_or_else(|| {
+        AppError::Conflict(format!(
+            "Pi provider '{}' is no longer present in models.json",
+            target.id
+        ))
+    })?;
+    if current != &previous.settings_config && current != &target.settings_config {
+        return Err(AppError::Conflict(format!(
+            "Pi provider '{}' changed outside CR-Switch",
+            target.id
+        )));
+    }
+    if current == &target.settings_config {
+        return Ok(source.to_owned());
+    }
+    providers.insert(target.id.clone(), target.settings_config.clone());
+    models_document_content(&document)
+}
+
 pub(crate) fn replace_pi_provider_if_present(
     provider_key: &str,
     replacement: &Value,
@@ -462,12 +495,17 @@ fn write_models_document(
     document: &Value,
     expected_revision: &str,
 ) -> Result<(), AppError> {
-    let mut bytes =
-        serde_json::to_vec_pretty(document).map_err(|source| AppError::JsonSerialize { source })?;
-    bytes.push(b'\n');
+    let content = models_document_content(document)?;
     ensure_private_models_parent(path)?;
     ensure_models_revision(path, expected_revision)?;
-    atomic_write_private(path, &bytes)
+    atomic_write_private(path, content.as_bytes())
+}
+
+fn models_document_content(document: &Value) -> Result<String, AppError> {
+    let mut content = serde_json::to_string_pretty(document)
+        .map_err(|source| AppError::JsonSerialize { source })?;
+    content.push('\n');
+    Ok(content)
 }
 
 fn ensure_models_revision(path: &Path, expected_revision: &str) -> Result<(), AppError> {
@@ -579,6 +617,38 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cloudrelay_edit_pi_checks_existing_entry_and_preserves_other_values() {
+        let before =
+            crate::provider::Provider::with_id("relay".into(), "Relay".into(), provider(), None);
+        let mut after = before.clone();
+        after.settings_config["models"] = json!([{"id":"custom","contextWindow":123456,"reasoning":false,"input":["text","image"]}]);
+        let source = json!({"providers":{"relay":before.settings_config,"other":{"models":[]}},"extra":true}).to_string();
+        let rendered = cloudrelay_edit_content(&source, &before, &after).unwrap();
+        let value: Value = serde_json::from_str(&rendered).unwrap();
+        assert_eq!(value["providers"]["relay"], after.settings_config);
+        assert_eq!(value["providers"]["other"], json!({"models":[]}));
+        assert_eq!(value["extra"], true);
+        assert_eq!(
+            cloudrelay_edit_content(&rendered, &before, &after).unwrap(),
+            rendered
+        );
+        let mut changed = value;
+        changed["providers"]["relay"]["baseUrl"] = json!("https://external.example");
+        assert!(matches!(
+            cloudrelay_edit_content(&changed.to_string(), &before, &after),
+            Err(AppError::Conflict(_))
+        ));
+        assert!(matches!(
+            cloudrelay_edit_content("{}", &before, &after),
+            Err(AppError::Conflict(_))
+        ));
+        assert!(matches!(
+            cloudrelay_edit_content(&" ".repeat(MAX_PI_FILE_BYTES as usize + 1), &before, &after),
+            Err(AppError::InvalidInput(_))
+        ));
+    }
+
     use super::*;
     use serde_json::json;
     use serial_test::serial;

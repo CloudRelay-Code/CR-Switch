@@ -1,10 +1,14 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import { providersApi, type WorkBuddyModelOwner } from "@/lib/api/providers";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Download, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Form, FormLabel } from "@/components/ui/form";
@@ -17,11 +21,7 @@ import JsonEditor from "@/components/JsonEditor";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { useCommittableRef } from "@/hooks/useLatestRef";
 import { useModelMetadataFill } from "@/hooks/useModelMetadataFill";
-import {
-  fetchModelsForConfig,
-  showFetchModelsError,
-  type FetchedModel,
-} from "@/lib/api/model-fetch";
+import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
 import { cn } from "@/lib/utils";
 import { useProvidersQuery } from "@/lib/query/queries";
 import type { ProviderFormData } from "@/lib/schemas/provider";
@@ -149,6 +149,8 @@ export function WorkBuddyProviderForm({
   onSubmitReadyChange,
 }: ProviderFormProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
   const isDarkMode = useDarkMode();
   // 官方登录卡存的是空对象，表单里的模型字段按默认值补齐（保存时不用它）
   const [config, setConfig] = useState<WorkBuddySettingsConfig>(() =>
@@ -313,7 +315,7 @@ export function WorkBuddyProviderForm({
   }, [baseUrl, apiKey]);
 
   const handleFetchModels = useCallback(() => {
-    if (!baseUrl || !apiKey) {
+    if (!cloudRelay && (!baseUrl || !apiKey)) {
       showFetchModelsError(null, t, {
         hasApiKey: Boolean(apiKey),
         hasBaseUrl: Boolean(baseUrl),
@@ -347,7 +349,7 @@ export function WorkBuddyProviderForm({
           setIsFetchingModels(false);
         }
       });
-  }, [apiKey, baseUrl, t]);
+  }, [apiKey, baseUrl, cloudRelay, fetchModelsForConfig, t]);
 
   const fillModelMetadata = useModelMetadataFill({
     baseUrl,
@@ -453,7 +455,9 @@ export function WorkBuddyProviderForm({
             const cleaned: WorkBuddySettingsConfig = {
               ...config,
               url: config.url.trim(),
-              apiKey: config.apiKey.trim(),
+              ...(cloudRelay && config.apiKey === undefined
+                ? {}
+                : { apiKey: config.apiKey?.trim() ?? "" }),
               models: models.map((model) => ({
                 ...model,
                 id: model.id.trim(),
@@ -554,7 +558,7 @@ export function WorkBuddyProviderForm({
             <>
               <ApiKeySection
                 id="workbuddy-api-key"
-                value={config.apiKey}
+                value={config.apiKey ?? ""}
                 onChange={(apiKey) => update({ ...config, apiKey })}
                 category={category}
                 shouldShowLink={Boolean(preset?.apiKeyUrl)}
@@ -596,36 +600,56 @@ export function WorkBuddyProviderForm({
                     </HelpTip>
                   </div>
                   <div className="flex gap-1">
-                    <FetchedModelPicker
-                      models={fetchedModels}
-                      configuredModelIds={modelIds}
-                      onApply={applyFetchedModels}
-                      onFetch={handleFetchModels}
-                      isFetching={isFetchingModels}
-                      metadataSource={{
-                        baseUrl,
-                        presets: piPresetModelSources,
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 gap-1"
-                      onClick={() =>
-                        commitModels([
-                          ...configRef.current.models,
-                          {
-                            id: "",
-                            supportsToolCall: true,
-                            supportsImages: false,
-                          },
-                        ])
-                      }
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      {t("opencode.addModel")}
-                    </Button>
+                    {cloudRelay ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 gap-1"
+                        onClick={handleFetchModels}
+                        disabled={isFetchingModels}
+                      >
+                        {isFetchingModels ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" />
+                        )}
+                        {t("providerForm.fetchModels")}
+                      </Button>
+                    ) : (
+                      <FetchedModelPicker
+                        models={fetchedModels}
+                        configuredModelIds={modelIds}
+                        onApply={applyFetchedModels}
+                        onFetch={handleFetchModels}
+                        isFetching={isFetchingModels}
+                        metadataSource={{
+                          baseUrl,
+                          presets: piPresetModelSources,
+                        }}
+                      />
+                    )}
+                    {(!cloudRelay || models.length === 0) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 gap-1"
+                        onClick={() =>
+                          commitModels([
+                            ...configRef.current.models,
+                            {
+                              id: "",
+                              supportsToolCall: true,
+                              supportsImages: false,
+                            },
+                          ])
+                        }
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {t("opencode.addModel")}
+                      </Button>
+                    )}
                   </div>
                 </div>
                 {skippedModels.length > 0 && (
@@ -718,18 +742,25 @@ export function WorkBuddyProviderForm({
                               autoComplete="off"
                               className="min-w-0 flex-1"
                             />
-                            <HoverTip content={t("common.delete")}>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={t("common.delete")}
-                                className="h-9 w-9 shrink-0 text-fg-2 hover:text-destructive"
-                                onClick={() => removeModel(index)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </HoverTip>
+                            {!cloudRelay || models.length > 1 ? (
+                              <HoverTip content={t("common.delete")}>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={t("common.delete")}
+                                  className="h-9 w-9 shrink-0 text-fg-2 hover:text-destructive"
+                                  onClick={() => removeModel(index)}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </HoverTip>
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className="h-9 w-9 shrink-0"
+                              />
+                            )}
                           </div>
                           {taken && (
                             <p
@@ -922,7 +953,12 @@ export function WorkBuddyProviderForm({
               onChange={(text) => {
                 setJsonText(text);
                 try {
-                  setConfig(configSchema.parse(JSON.parse(text)));
+                  setConfig(
+                    (cloudRelay
+                      ? configSchema.partial({ apiKey: true })
+                      : configSchema
+                    ).parse(JSON.parse(text)) as WorkBuddySettingsConfig,
+                  );
                   setJsonValid(true);
                 } catch {
                   setJsonValid(false);

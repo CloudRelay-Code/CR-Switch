@@ -110,7 +110,11 @@ fn read(path: &Path) -> Result<serde_yaml::Value, AppError> {
             )))
         }
     };
-    let value: serde_yaml::Value = serde_yaml::from_str(&text)
+    parse_config(&text)
+}
+
+fn parse_config(text: &str) -> Result<serde_yaml::Value, AppError> {
+    let value: serde_yaml::Value = serde_yaml::from_str(text)
         .map_err(|_| AppError::Config("Invalid MCode YAML configuration".into()))?;
     if value.is_null() {
         return Ok(serde_yaml::Value::Mapping(Default::default()));
@@ -203,7 +207,7 @@ pub(crate) fn validate_provider(id: &str, config: &Value) -> Result<(), AppError
 }
 
 // MCode's proper-lockfile uses the same atomic directory lock.
-struct ConfigLock(PathBuf);
+pub(crate) struct ConfigLock(PathBuf);
 impl Drop for ConfigLock {
     fn drop(&mut self) {
         let _ = fs::remove_dir(&self.0);
@@ -221,6 +225,14 @@ fn write_entry(
     provider: Option<Value>,
     create_only: bool,
 ) -> Result<(), AppError> {
+    let (path, _lock) = lock_config(path)?;
+    let mut document = read(&path)?;
+    edit_entry(&mut document, id, provider, create_only)?;
+    let yaml = serialize_config(&document)?;
+    atomic_write_private(&path, yaml.as_bytes())
+}
+
+pub(crate) fn lock_config(path: &Path) -> Result<(PathBuf, ConfigLock), AppError> {
     fs::create_dir_all(path.parent().expect("MCode configuration directory"))
         .map_err(|e| AppError::Message(format!("Cannot create MCode directory: {e}")))?;
     let path = if path.exists() {
@@ -246,8 +258,15 @@ fn write_entry(
         fs::remove_dir(&lock_path).map_err(|e| AppError::io(&lock_path, e))?;
         fs::create_dir(&lock_path).map_err(|e| AppError::io(&lock_path, e))?;
     }
-    let _lock = ConfigLock(lock_path);
-    let mut document = read(&path)?;
+    Ok((path, ConfigLock(lock_path)))
+}
+
+fn edit_entry(
+    document: &mut serde_yaml::Value,
+    id: &str,
+    provider: Option<Value>,
+    create_only: bool,
+) -> Result<(), AppError> {
     let prefix = format!("custom_provider:{id}/");
     if ["defaultModel", "defaultLightModel"].iter().any(|field| {
         let selected = document
@@ -304,9 +323,28 @@ fn write_entry(
     } else {
         providers.remove(serde_yaml::Value::from(id));
     }
-    let yaml = serde_yaml::to_string(&document)
-        .map_err(|_| AppError::Config("Cannot serialize MCode configuration".into()))?;
-    atomic_write_private(&path, yaml.as_bytes())
+    Ok(())
+}
+
+fn serialize_config(document: &serde_yaml::Value) -> Result<String, AppError> {
+    serde_yaml::to_string(document)
+        .map_err(|_| AppError::Config("Cannot serialize MCode configuration".into()))
+}
+
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    _previous: &crate::provider::Provider,
+    target: &crate::provider::Provider,
+) -> Result<String, AppError> {
+    validate_provider(&target.id, &target.settings_config)?;
+    let mut document = parse_config(source)?;
+    edit_entry(
+        &mut document,
+        &target.id,
+        Some(target.settings_config.clone()),
+        false,
+    )?;
+    serialize_config(&document)
 }
 
 pub(crate) fn set_provider(id: &str, config: Value) -> Result<(), AppError> {

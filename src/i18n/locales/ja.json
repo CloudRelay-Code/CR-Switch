@@ -4,6 +4,8 @@
     "description": "Claude Code・Codex・Gemini CLI のためのオールインワンアシスタント"
   },
   "cloudrelay": {
+    "managedConnection": "API キーとエンドポイントは CloudRelay アカウントで管理されます",
+    "managedKeyPlaceholder": "CloudRelay アカウントで管理",
     "signInTitle": "CloudRelay にログイン",
     "signInDescription": "CloudRelay アカウントを接続し、対応クライアントに API キーを同期します。",
     "later": "後で",
@@ -122,6 +124,8 @@
     "actions": "操作",
     "deleting": "削除中...",
     "auto": "自動",
+    "supported": "対応",
+    "unsupported": "非対応",
     "enabled": "有効",
     "notSet": "未設定",
     "collapse": "折りたたむ",

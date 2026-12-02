@@ -264,6 +264,9 @@ pub struct PendingTarget {
     /// `state` 会整体替换，不认识 `stack` 的版本写下的 pending 前滚时就会把名单清空。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<StackState>,
+    /// CloudRelay 参数保存完成后协调供应商行与该卡的已应用配置。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloudrelay_edit: Option<Value>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -290,6 +293,7 @@ impl PendingTarget {
             && self.state.is_none()
             && self.written.is_none()
             && self.stack.is_none()
+            && self.cloudrelay_edit.is_none()
             && self.extra.is_empty()
     }
 }
@@ -418,6 +422,23 @@ pub fn apps_with_pending(store: &DeviceStore) -> Result<Vec<String>, AppError> {
         .apps
         .into_iter()
         .filter(|(_, state)| state.pending.is_some())
+        .map(|(app, _)| app)
+        .collect())
+}
+
+pub(crate) fn apps_with_pending_cloudrelay_edit(
+    store: &DeviceStore,
+) -> Result<Vec<String>, AppError> {
+    let _guard = state_lock().lock_recover();
+    Ok(load(store)?
+        .apps
+        .into_iter()
+        .filter(|(_, state)| {
+            state
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.target.cloudrelay_edit.is_some())
+        })
         .map(|(app, _)| app)
         .collect())
 }

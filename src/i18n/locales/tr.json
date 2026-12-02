@@ -4,6 +4,8 @@
     "description": "Claude Code, Codex ve Gemini CLI için Hepsi Bir Arada Asistan"
   },
   "cloudrelay": {
+    "managedConnection": "API anahtarı ve uç nokta CloudRelay hesabınız tarafından yönetilir",
+    "managedKeyPlaceholder": "CloudRelay hesabınız tarafından yönetilir",
     "signInTitle": "CloudRelay hesabına giriş yap",
     "signInDescription": "API anahtarlarını desteklenen ajan istemcileriyle eşitlemek için CloudRelay hesabını bağla.",
     "later": "Daha sonra",
@@ -122,6 +124,8 @@
     "actions": "Eylemler",
     "deleting": "Siliniyor...",
     "auto": "Otomatik",
+    "supported": "Destekleniyor",
+    "unsupported": "Desteklenmiyor",
     "enabled": "Etkin",
     "notSet": "Ayarlanmadı",
     "collapse": "Daralt",

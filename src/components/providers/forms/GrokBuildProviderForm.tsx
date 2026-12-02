@@ -1,3 +1,4 @@
+import { useCloudRelayEditor } from "./hooks/useCloudRelayEditor";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -86,6 +87,7 @@ export function GrokBuildProviderForm({
   onManageAuthAccounts,
 }: GrokBuildProviderFormProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
   const isDarkMode = useDarkMode();
   const initialConfigText =
     typeof initialData?.settingsConfig?.config === "string"
@@ -316,7 +318,7 @@ export function GrokBuildProviderForm({
 
   const handleRawConfigChange = (value: string) => {
     setRawConfig(value);
-    if (validateGrokBuildConfig(value)) return;
+    if (validateGrokBuildConfig(value, Boolean(cloudRelay))) return;
     const parsed = parseGrokBuildConfig(value, form.getValues("name"));
     setProfile(parsed.model);
     setUpstreamModel(parsed.upstreamModel ?? parsed.model);
@@ -363,7 +365,7 @@ export function GrokBuildProviderForm({
     if (
       !name ||
       !baseUrl.trim() ||
-      (!apiKey.trim() && !envKey) ||
+      (!cloudRelay && !apiKey.trim() && !envKey) ||
       !profile.trim()
     ) {
       toast.error(
@@ -391,7 +393,10 @@ export function GrokBuildProviderForm({
       apiBackend: GROK_BUILD_DEFAULT_API_BACKEND,
       contextWindow: parsedContextWindow,
     });
-    const configError = validateGrokBuildConfig(finalConfig);
+    const configError = validateGrokBuildConfig(
+      finalConfig,
+      Boolean(cloudRelay),
+    );
     if (configError) {
       toast.error(
         t("grokBuild.invalidToml", {
@@ -462,7 +467,10 @@ export function GrokBuildProviderForm({
     await onSubmit(payload);
   };
 
-  const rawConfigError = validateGrokBuildConfig(rawConfig);
+  const rawConfigError = validateGrokBuildConfig(
+    rawConfig,
+    Boolean(cloudRelay),
+  );
 
   return (
     <Form {...form}>

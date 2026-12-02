@@ -280,7 +280,6 @@ export function ProviderCard({
           : undefined;
     presentation = {
       ...presentation,
-      editDisabledReason: t("cloudrelay.managed"),
       buttons: disabledReason
         ? presentation.buttons.map((button) =>
             canRemove(button.key) ? button : { ...button, disabledReason },

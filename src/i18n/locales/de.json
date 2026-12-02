@@ -4,6 +4,8 @@
     "description": "Der All-in-One-Assistent für Claude Code, Codex & Gemini CLI"
   },
   "cloudrelay": {
+    "managedConnection": "API-Schlüssel und Endpunkt werden vom CloudRelay-Konto verwaltet",
+    "managedKeyPlaceholder": "Vom CloudRelay-Konto verwaltet",
     "signInTitle": "Bei CloudRelay anmelden",
     "signInDescription": "Verbinde dein CloudRelay-Konto, um API-Schlüssel mit unterstützten Agent-Clients zu synchronisieren.",
     "later": "Später",
@@ -122,6 +124,8 @@
     "actions": "Aktionen",
     "deleting": "Wird gelöscht …",
     "auto": "Auto",
+    "supported": "Unterstützt",
+    "unsupported": "Nicht unterstützt",
     "enabled": "Aktiviert",
     "notSet": "Nicht festgelegt",
     "collapse": "Einklappen",

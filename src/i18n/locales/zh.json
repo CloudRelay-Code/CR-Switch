@@ -4,6 +4,8 @@
     "description": "Claude Code / Codex / Gemini CLI 全方位辅助工具"
   },
   "cloudrelay": {
+    "managedConnection": "API Key 和服务地址由 CloudRelay 账号同步管理",
+    "managedKeyPlaceholder": "由 CloudRelay 账号管理",
     "signInTitle": "登录 CloudRelay",
     "signInDescription": "连接 CloudRelay 账号，将 API Key 同步到支持的 Agent 客户端。",
     "later": "稍后",
@@ -122,6 +124,8 @@
     "actions": "操作",
     "deleting": "删除中...",
     "auto": "自动",
+    "supported": "支持",
+    "unsupported": "不支持",
     "enabled": "已开启",
     "notSet": "未设置",
     "collapse": "收起",

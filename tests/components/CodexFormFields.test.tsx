@@ -2,11 +2,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps, PropsWithChildren } from "react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CodexFormFields } from "@/components/providers/forms/CodexFormFields";
 import { Form } from "@/components/ui/form";
 import type { FetchedModel } from "@/lib/api/model-fetch";
-import type { CodexChatReasoning } from "@/types";
+import type { CodexCatalogModel, CodexChatReasoning } from "@/types";
 
 const modelFetchApiMock = vi.hoisted(() => ({
   fetchModelsForConfig: vi.fn(),
@@ -29,6 +29,10 @@ vi.mock("@/hooks/useModelMetadataFill", () => ({
 }));
 
 type CodexFormFieldsProps = ComponentProps<typeof CodexFormFields>;
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView ??= vi.fn();
+});
 
 const FormShell = ({ children }: PropsWithChildren) => {
   const form = useForm();
@@ -232,6 +236,49 @@ describe("CodexFormFields reasoning effort", () => {
     );
     expect(screen.getByTestId("reasoning-state")).toHaveTextContent(
       '"effortParam":"reasoning_effort"',
+    );
+  });
+});
+
+describe("Codex catalog capabilities", () => {
+  it("edits explicit text-only input while preserving a none-only reasoning declaration", async () => {
+    function Harness() {
+      const [models, setModels] = useState<CodexCatalogModel[]>([
+        {
+          model: "custom-model",
+          reasoningLevels: ["none"],
+          defaultReasoningLevel: "none",
+        },
+      ]);
+      return (
+        <FormShell>
+          <output data-testid="catalog-state">{JSON.stringify(models)}</output>
+          <CodexFormFields
+            {...baseCodexProps()}
+            variant="stack"
+            catalogModels={models}
+            onCatalogModelsChange={setModels}
+          />
+        </FormShell>
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(
+      screen.getByRole("combobox", { name: "kimi.capabilities.image_in" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: "common.unsupported" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("catalog-state")).toHaveTextContent(
+        '"inputModalities":["text"]',
+      ),
+    );
+    expect(screen.getByTestId("catalog-state")).toHaveTextContent(
+      '"reasoningLevels":["none"]',
+    );
+    expect(screen.getByTestId("catalog-state")).toHaveTextContent(
+      '"defaultReasoningLevel":"none"',
     );
   });
 });

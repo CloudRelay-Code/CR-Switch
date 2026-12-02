@@ -1565,6 +1565,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::cloudrelay_get_status,
+            commands::cloudrelay_get_provider_models,
             commands::cloudrelay_acknowledge_startup_prompt,
             commands::cloudrelay_login_password,
             commands::cloudrelay_verify_totp,
