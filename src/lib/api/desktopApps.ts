@@ -40,6 +40,7 @@ export interface DesktopAppStatus {
   remoteVersion: string | null;
   remoteVersions: Record<string, string>;
   updates: string[];
+  userManaged: string[];
   unavailable: string[];
   localError: string | null;
   error: string | null;

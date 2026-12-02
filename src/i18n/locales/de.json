@@ -4464,6 +4464,7 @@
       "directChannel": "Offizielle Website",
       "legacyChannel": "Ältere Installation",
       "channelUnavailable": "Kein Paket für diesen Kanal auf dem Spiegelserver",
+      "userManaged": "Updates selbst verwalten",
       "upToDate": "Keine neuere Version verfügbar",
       "noRelease": "Kein Paket für dieses System verfügbar",
       "continue": "Fortfahren",

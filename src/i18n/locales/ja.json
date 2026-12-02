@@ -4464,6 +4464,7 @@
       "directChannel": "公式サイト版",
       "legacyChannel": "旧版のインストール",
       "channelUnavailable": "この配布チャネル用のパッケージがミラーにありません",
+      "userManaged": "ご自身で更新してください",
       "upToDate": "新しいバージョンはありません",
       "noRelease": "このシステム用のパッケージがありません",
       "continue": "続行",

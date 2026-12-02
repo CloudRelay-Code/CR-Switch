@@ -6,23 +6,23 @@
 
 Claude Desktop 使用现有应用行，保留供应商接入状态和侧栏开关。ChatGPT Desktop（Codex App）显示在 Codex CLI 下方，使用自己的版本、进度和按钮。桌面应用通过操作系统的安装记录或已签名的应用包识别。配置目录、CLI 版本和活动账号各有原来的用途。
 
-进入「应用」页时查询本机版本和远端可安装版本，已有新鲜结果时复用。手动「检查更新」刷新两款桌面应用。用户逐项点击安装或更新。下载和校验完成后，如果应用仍在运行，提示用户保存工作并退出。点击「继续」时再检查。系统需要权限时呈现自己的授权界面。只有重新读到所选身份、渠道和目标版本，才显示成功。macOS 系统目录的替换被中断后，应用页可从本机事务恢复原位安装，恢复过程可离线进行。
+进入「应用」页时查询本机版本。对可由 CR-Switch 安装或更新的渠道再查镜像版本，已有新鲜结果时复用。手动「检查更新」会重新读取本机状态。用户逐项点击安装或更新。下载和校验完成后，如果应用仍在运行，提示用户保存工作并退出。点击「继续」时再检查。系统需要权限时呈现自己的授权界面。只有重新读到所选身份、渠道和目标版本，才显示成功。macOS 系统目录的替换被中断后，应用页可从本机事务恢复原位安装，恢复过程可离线进行。
 
 ## 首版平台
 
 | 系统                       | Claude Desktop                                                                                                                         | ChatGPT Desktop（Codex App）                                                                                                                                      |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | macOS 13+ Intel、Apple Silicon | 官方 universal DMG。读取并验证 `com.anthropic.claudefordesktop` 的签名、发行版本和安装位置                                             | 新旧名称 `ChatGPT.app`、`Codex.app` 共用 `com.openai.codex`。按架构、最低系统版本和数字 build 匹配 Sparkle 差量，失败后独立验证同一目标的完整 ZIP                 |
-| Windows x64、ARM64         | 新装使用官网 MSIX。官网包族 `Claude_pzs8sxrjxfjjc`，商店包族 `AnthropicPBC.Claude_fnn82j28hfe8t`。官网版可原位更新。商店版可探测，镜像缺少同包族文件。两版并存时可选择实例 | 稳定版系统包族 `OpenAI.Codex_2p2nqsd0c76g0`，Store 产品 ID `9PLM9XGG6VKS`。交付对应架构的官方 Store 签名离线 MSIX。安装权限、许可证与依赖按厂商支持的部署方式处理 |
-| Ubuntu、Debian x64、ARM64  | Ubuntu 22.04+、Debian 12+ 的官方 `claude-desktop` DEB                                                                                  | Ubuntu 24.04/26.04、Debian 13 可探测 `chatgpt`。目前区域节点缺少 Linux 预览版 DEB，页面显示原因                                                                                          |
+| Windows x64、ARM64         | 新装使用官网 MSIX。官网包族 `Claude_pzs8sxrjxfjjc`，商店包族 `AnthropicPBC.Claude_fnn82j28hfe8t`。官网版可原位更新。已装商店版显示本机版本，由用户通过 Microsoft Store 更新。两版并存时可选择实例 | 稳定版系统包族 `OpenAI.Codex_2p2nqsd0c76g0`，Store 产品 ID `9PLM9XGG6VKS`。交付对应架构的官方 Store 签名离线 MSIX。安装权限、许可证与依赖按厂商支持的部署方式处理 |
+| Ubuntu、Debian x64、ARM64  | Ubuntu 22.04+、Debian 12+ 的官方 `claude-desktop` DEB | 本机已登记 `chatgpt` 时显示版本，由用户自行更新。未安装时，Ubuntu 24.04/26.04、Debian 13 提示区域镜像暂无预览版 DEB |
 
-Windows 上「沿原渠道升级」保留已安装包的包族、发行者、架构和用户数据，安装文件改由国内可达的镜像交付。两个 Claude 包族不互换。OpenAI 的公开离线部署文档面向组织设备，全设备预配需要管理员权限。已有当前用户注册与仅预配状态分别探测。作者现有的 OpenAI 离线 MSIX 可使用系统签名和包族核验。[Claude 官网部署](https://support.claude.com/en/articles/12622703-deploy-claude-desktop-for-windows) · [Claude 商店登记](https://apps.microsoft.com/detail/9P6K58THS811) · [OpenAI Windows 部署](https://learn.chatgpt.com/docs/enterprise/windows-deployment#install-from-an-offline-package) · [WinGet 离线下载](https://learn.microsoft.com/en-us/windows/package-manager/winget/download)
+在 Windows 上，CR-Switch 从区域镜像获取 Claude 官网版和 ChatGPT Desktop 安装包，按当前安装的包族、发行者和架构原位更新并保留用户数据。Claude 商店版由用户通过 Microsoft Store 更新。OpenAI 的公开离线部署文档面向组织设备，全设备预配需要管理员权限。已有当前用户注册与仅预配状态分别探测。作者现有的 OpenAI 离线 MSIX 可使用系统签名和包族核验。[Claude 官网部署](https://support.claude.com/en/articles/12622703-deploy-claude-desktop-for-windows) · [Claude 商店登记](https://apps.microsoft.com/detail/9P6K58THS811) · [OpenAI Windows 部署](https://learn.chatgpt.com/docs/enterprise/windows-deployment#install-from-an-offline-package) · [WinGet 离线下载](https://learn.microsoft.com/en-us/windows/package-manager/winget/download)
 
 ## 海外 R2、中国大陆 S3
 
 首版访问作者运营的 `claudeapp.agentsmirror.com` 和 `codexapp.agentsmirror.com`。Worker 按自身配置将安装包和元数据导向全球 R2 或国内 IHEP S3。客户端跟随受信任的 HTTPS 重定向，用固定的长度、摘要和原厂身份验证下载文件。传输中断时按同一份已选版本恢复，从项目公布的 R2 节点补读；路由服务拒绝或要求退避时停止。真实国内线路的可达性按节点、时间和文件分别验证。
 
-本次实测 Codex 清单、appcast 和校验和经 Worker 302 到 IHEP，Claude 清单经 302 到 R2。作者明确记录 ChatGPT Linux Preview 仅发布在 GitHub，未上载到这些存储。Claude Windows 的镜像为官网家族，作者没有为 Claude Store 家族公布安装包。界面保留本机信息，并解释该渠道缺少区域镜像。后续自建分发时才建设同步器与自有 Worker。[Linux 预览发布规则](https://github.com/Wangnov/codex-app-mirror/blob/8d5aa6a55a881ae8549a958b07f9586bc8aa2765/README.md#L92-L99) · [Claude 发布包清单](https://github.com/Wangnov/claude-app-mirror/releases/latest)
+本次实测 Codex 清单、appcast 和校验和经 Worker 302 到 IHEP，Claude 清单经 302 到 R2。作者明确记录 ChatGPT Linux Preview 仅发布在 GitHub，未上载到这些存储。Claude Windows 的镜像为官网家族，作者没有为 Claude Store 家族公布安装包。对已安装的这两个版本，应用页显示本机版本和「自行维护更新」。未安装 ChatGPT Linux 预览版时才显示缺少区域 DEB 的提示。后续自建分发时才建设同步器与自有 Worker。[Linux 预览发布规则](https://github.com/Wangnov/codex-app-mirror/blob/8d5aa6a55a881ae8549a958b07f9586bc8aa2765/README.md#L92-L99) · [Claude 发布包清单](https://github.com/Wangnov/claude-app-mirror/releases/latest)
 
 未来自营时，先在两个节点写入相同的不可变文件并核验长度、SHA-256 和原厂信任材料，再激活该渠道的发布指针。当前客户端可继续使用同一套软件身份与版本复核逻辑。
 

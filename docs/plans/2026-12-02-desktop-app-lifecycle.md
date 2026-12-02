@@ -33,7 +33,7 @@
 
 1. 在 `windows.rs` 与 `windows/detect.ps1` 按当前用户的真实包族探测。区分 Claude 官网、Claude Store、OpenAI 稳定版和仅设备预配的状态。默认新装 Claude 官网版。并存时由用户选定一处。
 2. 在 `windows/verify.ps1` 用 Windows Authenticode 和已签名 AppxManifest 核对发行者、原包族、架构和四段包版本。原生安装器再次检查同一份下载字节。包声明服务时显示系统 UAC。Windows 帐户必须能为当前用户注册这个包。
-3. 通过 `windows/{running,deploy,elevate}.ps1` 确认用户已退出应用，调用系统包安装 API，再核对 `Get-AppxPackage`。作者的 Claude Windows 文件属于官网包族，已装 Claude Store 家族显示镜像缺包。
+3. 通过 `windows/{running,deploy,elevate}.ps1` 确认用户已退出应用，调用系统包安装 API，再核对 `Get-AppxPackage`。作者的 Claude Windows 文件属于官网包族。已装 Claude Store 版显示本机版本和「自行维护更新」，用户通过 Microsoft Store 更新。
 4. 在 Windows 的系统 PowerShell 对真实发行包做签名与只读身份核验，在可恢复的 Windows 设备单独验收首次部署、UAC 取消及原位更新。
 
 ## 5. 安装 Ubuntu、Debian 的 DEB
@@ -41,13 +41,13 @@
 1. 在 `linux.rs` 用发行版 ID、版本和 dpkg 原生架构判定支持范围。用完整 dpkg 状态和包拥有的可执行文件查询安装、版本及运行情况。配置残留和安装未完成分别报告。
 2. 在 `linux/apt.rs` 绑定原厂签名的 InRelease、公钥、Packages 及工件摘要。镜像未提供原厂索引时可使用已核验发行物的精确摘要，或本机缓存和厂商签名元数据。大型应用 DEB 始终走选定的区域镜像。
 3. 在 `linux/install.sh` 通过系统授权复制、复验私有的本地安装文件。APT 可从用户配置的发行版源预取缺少的系统依赖，最后的安装通过本地 APT 获取方法处理已经准备好的文件。用新建的 Ubuntu 根文件系统安装真实 DEB，再读 `dpkg-query` 和包所属可执行文件。Claude 原厂 postinst 会注册其更新源。
-4. 作者目前仅在 GitHub prerelease 提供 ChatGPT Linux Preview。Ubuntu 24.04/26.04 和 Debian 13 可探测本机 `chatgpt`，页面说明区域镜像缺少 DEB。[上游 Linux Preview 发布规则](https://github.com/Wangnov/codex-app-mirror/blob/8d5aa6a55a881ae8549a958b07f9586bc8aa2765/README.md#L92-L99)
+4. 作者目前仅在 GitHub prerelease 提供 ChatGPT Linux Preview。本机 dpkg 已登记 `chatgpt` 时，显示版本并交由用户通过原安装渠道更新。尚未安装的 Ubuntu 24.04/26.04 和 Debian 13 显示区域镜像暂无 DEB。[上游 Linux Preview 发布规则](https://github.com/Wangnov/codex-app-mirror/blob/8d5aa6a55a881ae8549a958b07f9586bc8aa2765/README.md#L92-L99)
 
 ## 6. 接入应用页并验证交互
 
-1. 在 `src/lib/api/desktopApps.ts` 包装三个 IPC，在 `src/components/apps/useDesktopApps.ts` 恢复操作并丢弃迟到的状态。登录、启动和提供商切换各自使用原有入口。进入应用页自动查询，点击「检查更新」也查询两款桌面应用。
+1. 在 `src/lib/api/desktopApps.ts` 包装三个 IPC，在 `src/components/apps/useDesktopApps.ts` 恢复操作并丢弃迟到的状态。登录、启动和提供商切换各自使用原有入口。进入应用页和点击「检查更新」时都刷新本机版本。只有 CR-Switch 可安装或更新的渠道才查远端版本。
 2. 在 `AppsPage.tsx`、`AppRow.tsx`、`DesktopAppRow.tsx` 保留 Claude 原行的配置与开关，在 Codex CLI 下增加独立的桌面子行。确认弹窗显示目标版本、实例与安装来源。「全部升级」保持 CLI 批处理行为。
-3. 更新八种界面语言及中英日手册。测试实际按钮、重挂载恢复、旧请求覆盖、远端无法访问、已有多份安装、退出后继续，以及批量 CLI 更新。
+3. 更新八种界面语言及中英日手册。测试实际按钮、重挂载恢复、旧请求覆盖、远端无法访问、退出后继续，以及批量 CLI 更新。覆盖 Claude 商店版与官网版并存，以及 ChatGPT Linux 已安装与未安装时的显示。
 4. 在仓库根执行下列检查。真实系统/架构的安装验收由可恢复的宿主分别执行。
 
 ```sh
@@ -61,4 +61,4 @@ pnpm build:renderer
 
 ## 后续自建分发
 
-用户采购云资源后，再指定自有域名、R2 和国内 S3，建立同步器和区域 Worker。先核对两个存储端相同版本的长度和摘要，再切换发布目录。为 Linux ChatGPT 与 Windows Claude Store 补充匹配身份的区域发布物后，可据其真实清单接入此前缺少的渠道。[Claude 镜像](https://github.com/Wangnov/claude-app-mirror) · [ChatGPT 镜像](https://github.com/Wangnov/codex-app-mirror)
+用户采购云资源后，再指定自有域名、R2 和国内 S3，建立同步器和区域 Worker。先核对两个存储端相同版本的长度和摘要，再切换发布目录。届时按实际发布清单对接需要在 CR-Switch 内安装和更新的渠道。[Claude 镜像](https://github.com/Wangnov/claude-app-mirror) · [ChatGPT 镜像](https://github.com/Wangnov/codex-app-mirror)

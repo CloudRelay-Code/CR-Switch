@@ -223,6 +223,9 @@ export function DesktopAppRow({
   const installation = multiple
     ? installations.find((item) => item.id === targetId)
     : installations[0];
+  const userManaged = Boolean(
+    installation && status?.userManaged?.includes(installation.id),
+  );
   const name =
     id === "claude-desktop"
       ? APP_DISPLAY_NAME[id]
@@ -243,7 +246,13 @@ export function DesktopAppRow({
     state.recheckingLocal ||
     (state.checking && !recoveryPending);
   let action: "install" | "update" | null = null;
-  if (status?.supported && !localError && target && !unavailable) {
+  if (
+    !userManaged &&
+    status?.supported &&
+    !localError &&
+    target &&
+    !unavailable
+  ) {
     if (installation && status.updates.includes(installation.id))
       action = "update";
     if (!installations.length && !mirrorError) action = "install";
@@ -287,7 +296,9 @@ export function DesktopAppRow({
   }
 
   let availability: ReactNode;
-  if (recoveryPending) {
+  if (userManaged) {
+    availability = t("appsPage.desktop.userManaged");
+  } else if (recoveryPending) {
     availability = t("appsPage.desktop.recoveryRequired");
   } else if (status?.supported && !localError && (!multiple || installation)) {
     if (unavailable) {
@@ -305,13 +316,16 @@ export function DesktopAppRow({
 
   const errors = [
     ...new Set(
-      [localError, mirrorError, state.actionError].filter(
-        (error): error is string => Boolean(error),
-      ),
+      (userManaged
+        ? [localError]
+        : [localError, mirrorError, state.actionError]
+      ).filter((error): error is string => Boolean(error)),
     ),
   ];
   let button: ReactNode;
-  if (operation?.phase === "awaitingExit") {
+  if (userManaged) {
+    button = null;
+  } else if (operation?.phase === "awaitingExit") {
     const continuing =
       state.submitting || state.continuingSequence === operation.sequence;
     button = (
@@ -366,6 +380,7 @@ export function DesktopAppRow({
 
   const showOperation =
     operation &&
+    !userManaged &&
     (operation.phase !== "completed" ||
       state.recheckingLocal ||
       (installations.length > 0 && !localError)) &&
@@ -405,6 +420,11 @@ export function DesktopAppRow({
               {id === "chatgpt-desktop" && isLinux() && (
                 <span className="shrink-0">
                   {t("appsPage.desktop.linuxPreview")}
+                </span>
+              )}
+              {installation && userManaged && !multiple && (
+                <span className="shrink-0">
+                  {channelName(installation.channel, t)}
                 </span>
               )}
               {installation && (
@@ -468,7 +488,7 @@ export function DesktopAppRow({
           )
         }
       />
-      {pending && (
+      {pending && !userManaged && (
         <DesktopConfirmation
           id={id}
           name={name}

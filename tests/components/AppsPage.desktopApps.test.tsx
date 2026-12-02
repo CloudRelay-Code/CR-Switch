@@ -443,7 +443,7 @@ describe("Apps desktop clients", () => {
         }),
       ],
       updates: ["website"],
-      unavailable: ["store"],
+      userManaged: ["store"],
       remoteVersion: "4.2.0",
       remoteVersions: { website: "4.2.0.0" },
     });
@@ -461,9 +461,9 @@ describe("Apps desktop clients", () => {
     );
     fireEvent.change(picker, { target: { value: "store" } });
     expect(row.getByText("3.9.0.0")).toBeInTheDocument();
-    expect(
-      row.getByText("appsPage.desktop.channelUnavailable"),
-    ).toBeInTheDocument();
+    expect(row.getByText("appsPage.desktop.userManaged")).toBeInTheDocument();
+    expect(row.queryByText("appsPage.desktop.channelUnavailable")).toBeNull();
+    expect(row.queryByRole("button", { name: "common.retry" })).toBeNull();
     expect(
       row.queryByRole("button", { name: "settings.toolUpdate" }),
     ).toBeNull();
@@ -484,6 +484,95 @@ describe("Apps desktop clients", () => {
       "4.2.0.0",
     );
   });
+
+  it("shows a catalog failure only for the managed Windows Claude installation", async () => {
+    statuses[claude] = desktopStatus(claude, {
+      installations: [
+        desktopInstallation("website", { channel: "claude-direct" }),
+        desktopInstallation("store", { channel: "claude-store" }),
+      ],
+      userManaged: ["store"],
+      unavailable: ["website"],
+      remoteVersion: null,
+      error: "Website mirror timed out",
+    });
+    await renderApps();
+    const row = desktopRow(claude);
+    const picker = row.getByRole("combobox");
+    fireEvent.change(picker, { target: { value: "store" } });
+    expect(row.getByText("appsPage.desktop.userManaged")).toBeInTheDocument();
+    expect(row.queryByText("Website mirror timed out")).toBeNull();
+    expect(row.queryByRole("button", { name: "common.retry" })).toBeNull();
+    fireEvent.change(picker, { target: { value: "website" } });
+    expect(row.getByText("Website mirror timed out")).toBeInTheDocument();
+    expect(row.getByRole("button", { name: "common.retry" })).toBeEnabled();
+  });
+
+  it("keeps the Store channel, last known version and local probe error visible for a sole self-managed copy", async () => {
+    statuses[claude] = desktopStatus(claude, {
+      installations: [
+        desktopInstallation("store", {
+          version: "3.9.0.0",
+          channel: "claude-store",
+          location: "AnthropicPBC.Claude_fnn82j28hfe8t",
+        }),
+      ],
+      userManaged: ["store"],
+      remoteVersion: null,
+      localError: "Could not read AppX registrations",
+    });
+    await renderApps();
+    const row = desktopRow(claude);
+    expect(row.getByText("3.9.0.0")).toBeInTheDocument();
+    expect(row.getByText("Microsoft Store")).toBeInTheDocument();
+    expect(
+      row.getByTitle("AnthropicPBC.Claude_fnn82j28hfe8t"),
+    ).toBeInTheDocument();
+    expect(row.getByText("appsPage.desktop.userManaged")).toBeInTheDocument();
+    expect(
+      row.getByText("Could not read AppX registrations"),
+    ).toBeInTheDocument();
+    expect(
+      row.queryByRole("button", { name: "settings.toolUpdate" }),
+    ).toBeNull();
+    expect(row.queryByRole("button", { name: "common.retry" })).toBeNull();
+  });
+
+  it.each([true, false])(
+    "leaves installed Linux ChatGPT updates to the user (supported host = %s)",
+    async (supported) => {
+      mocks.linux = true;
+      statuses[chatgpt] = desktopStatus(chatgpt, {
+        supported,
+        installations: [
+          desktopInstallation("chatgpt:amd64", {
+            version: "26.1",
+            channel: "codex-stable",
+            location: "chatgpt:amd64",
+          }),
+        ],
+        userManaged: ["chatgpt:amd64"],
+        remoteVersion: null,
+      });
+      await renderApps();
+      const row = desktopRow(chatgpt);
+      expect(row.getByText("26.1")).toBeInTheDocument();
+      expect(
+        row.getByText("appsPage.desktop.linuxPreview"),
+      ).toBeInTheDocument();
+      expect(row.getByTitle("chatgpt:amd64")).toBeInTheDocument();
+      expect(row.getByText("appsPage.desktop.userManaged")).toBeInTheDocument();
+      expect(row.queryByText("appsPage.desktopUnsupported")).toBeNull();
+      expect(row.queryByText("appsPage.desktop.channelUnavailable")).toBeNull();
+      expect(
+        row.queryByRole("button", { name: "settings.toolInstall" }),
+      ).toBeNull();
+      expect(
+        row.queryByRole("button", { name: "settings.toolUpdate" }),
+      ).toBeNull();
+      expect(row.queryByRole("button", { name: "common.retry" })).toBeNull();
+    },
+  );
 
   it("recovers the exact target installation when a multi-installation job is already running", async () => {
     statuses[claude] = desktopStatus(claude, {

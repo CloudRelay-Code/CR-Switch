@@ -59,6 +59,7 @@ pub(crate) struct DesktopStatus {
     remote_versions: HashMap<String, String>,
     updates: Vec<String>,
     unavailable: Vec<String>,
+    user_managed: Vec<String>,
     error: Option<String>,
     error_code: Option<&'static str>,
     local_error: Option<String>,
@@ -201,12 +202,60 @@ fn install_host(id: DesktopAppId, installation: Option<&Installation>) -> Result
     }
 }
 
-fn manages(id: DesktopAppId, installation: &Installation) -> bool {
+#[derive(Debug, PartialEq, Eq)]
+enum UpdatePolicy {
+    Mirror,
+    UserManaged,
+    Unavailable,
+}
+
+fn matches_mirror_channel(id: DesktopAppId, channel: &str) -> bool {
     matches!(
-        (id, installation.channel.as_str()),
+        (id, channel),
         (DesktopAppId::ClaudeDesktop, "claude-direct")
             | (DesktopAppId::ChatgptDesktop, "codex-stable")
     )
+}
+
+fn update_policy(os: &str, id: DesktopAppId, channel: &str) -> UpdatePolicy {
+    use DesktopAppId::{ChatgptDesktop, ClaudeDesktop};
+    match (os, id, channel) {
+        ("windows", ClaudeDesktop, "claude-store") | ("linux", ChatgptDesktop, _) => {
+            UpdatePolicy::UserManaged
+        }
+        _ if matches_mirror_channel(id, channel) => UpdatePolicy::Mirror,
+        _ => UpdatePolicy::Unavailable,
+    }
+}
+
+impl UpdatePolicy {
+    fn require_mirror(self) -> Result<(), String> {
+        match self {
+            Self::Mirror => Ok(()),
+            Self::UserManaged => Err(
+                "This installation is managed by the user. Use its existing channel to update it."
+                    .into(),
+            ),
+            Self::Unavailable => Err(
+                "The approved mirror has no offline package matching this installation channel."
+                    .into(),
+            ),
+        }
+    }
+}
+
+fn installation_updates(
+    os: &str,
+    id: DesktopAppId,
+    installations: &[Installation],
+) -> (Vec<String>, bool) {
+    let user_managed: Vec<_> = installations
+        .iter()
+        .filter(|i| update_policy(os, id, &i.channel) == UpdatePolicy::UserManaged)
+        .map(|i| i.id.clone())
+        .collect();
+    let needs_catalog = installations.is_empty() || user_managed.len() < installations.len();
+    (user_managed, needs_catalog)
 }
 
 async fn available_release(id: DesktopAppId, host: Host, force: bool) -> Result<Release, String> {
@@ -231,6 +280,8 @@ pub(crate) async fn get_status(id: DesktopAppId, force: bool, local_only: bool) 
     let local_error = local.as_ref().err().or(recovery.as_ref().err()).cloned();
     let installations =
         local.unwrap_or_else(|_| tracker().last_local.get(&id).cloned().unwrap_or_default());
+    let os = std::env::consts::OS;
+    let (user_managed, needs_catalog) = installation_updates(os, id, &installations);
     let mut result = DesktopStatus {
         id,
         supported: host.is_ok(),
@@ -239,12 +290,16 @@ pub(crate) async fn get_status(id: DesktopAppId, force: bool, local_only: bool) 
         remote_versions: HashMap::new(),
         updates: Vec::new(),
         unavailable: Vec::new(),
+        user_managed,
         error: None,
         error_code: None,
         local_error,
         operation,
         recovery_pending: recovery.unwrap_or(false),
     };
+    if !needs_catalog {
+        return result;
+    }
     if result.recovery_pending || local_only {
         result.error = host.err();
         return result;
@@ -263,9 +318,13 @@ pub(crate) async fn get_status(id: DesktopAppId, force: bool, local_only: bool) 
                 }
             }
             for installation in &result.installations {
-                if !manages(id, installation) {
-                    result.unavailable.push(installation.id.clone());
-                    continue;
+                match update_policy(os, id, &installation.channel) {
+                    UpdatePolicy::UserManaged => continue,
+                    UpdatePolicy::Unavailable => {
+                        result.unavailable.push(installation.id.clone());
+                        continue;
+                    }
+                    UpdatePolicy::Mirror => {}
                 }
                 let instance = installation.clone();
                 let detected = blocking(move || install_host(id, Some(&instance))).await;
@@ -474,10 +533,8 @@ async fn perform(
     }
     let local = probe(id).await?;
     let installed = choose_target(action, &local, selected.as_deref())?;
-    if installed.as_ref().is_some_and(|i| !manages(id, i)) {
-        return Err(
-            "The approved mirror has no offline package matching this installation channel.".into(),
-        );
+    if let Some(i) = &installed {
+        update_policy(std::env::consts::OS, id, &i.channel).require_mirror()?;
     }
     let instance = installed.clone();
     let host = blocking(move || install_host(id, instance.as_ref())).await?;
@@ -605,7 +662,8 @@ async fn confirm_result(
         }
         let local = probe(id).await?;
         for i in local.into_iter().filter(|i| {
-            manages(id, i) && original.is_none_or(|old| old.id == i.id && old.channel == i.channel)
+            matches_mirror_channel(id, &i.channel)
+                && original.is_none_or(|old| old.id == i.id && old.channel == i.channel)
         }) {
             let remote = release.clone();
             if blocking(move || platform::compare(id, &i, &remote)).await? == Ordering::Equal {
@@ -669,10 +727,82 @@ mod tests {
         );
     }
     #[test]
+    fn installed_user_managed_channels_cannot_start_a_mirror_update() {
+        use DesktopAppId::{ChatgptDesktop, ClaudeDesktop};
+        for (platform, product, channel) in [
+            ("windows", ClaudeDesktop, "claude-store"),
+            ("linux", ChatgptDesktop, "codex-stable"),
+        ] {
+            let policy = update_policy(platform, product, channel);
+            assert_eq!(policy, UpdatePolicy::UserManaged);
+            assert!(policy.require_mirror().is_err());
+        }
+        for (platform, product, channel) in [
+            ("windows", ClaudeDesktop, "claude-direct"),
+            ("windows", ChatgptDesktop, "codex-stable"),
+            ("macos", ChatgptDesktop, "codex-stable"),
+            ("linux", ClaudeDesktop, "claude-direct"),
+        ] {
+            assert!(update_policy(platform, product, channel)
+                .require_mirror()
+                .is_ok());
+        }
+        assert_eq!(
+            update_policy("windows", ClaudeDesktop, "legacy"),
+            UpdatePolicy::Unavailable
+        );
+        // Maintenance ownership is independent of the verified identity of a new Linux package.
+        assert!(matches_mirror_channel(ChatgptDesktop, "codex-stable"));
+        assert!(!matches_mirror_channel(ClaudeDesktop, "claude-store"));
+    }
+
+    #[test]
+    fn user_managed_instances_skip_the_catalog_but_first_installs_and_mixed_channels_check() {
+        let mut store = sample();
+        store.id = "store".into();
+        store.channel = "claude-store".into();
+        let website = sample();
+        assert_eq!(
+            installation_updates(
+                "windows",
+                DesktopAppId::ClaudeDesktop,
+                std::slice::from_ref(&store)
+            ),
+            (vec![store.id.clone()], false)
+        );
+        assert_eq!(
+            installation_updates(
+                "windows",
+                DesktopAppId::ClaudeDesktop,
+                &[store.clone(), website]
+            ),
+            (vec![store.id.clone()], true)
+        );
+        assert_eq!(
+            installation_updates("linux", DesktopAppId::ChatgptDesktop, &[]),
+            (vec![], true)
+        );
+        let mut linux = sample();
+        linux.id = "chatgpt:arm64".into();
+        linux.channel = "codex-stable".into();
+        assert_eq!(
+            installation_updates(
+                "linux",
+                DesktopAppId::ChatgptDesktop,
+                std::slice::from_ref(&linux)
+            ),
+            (vec![linux.id.clone()], false)
+        );
+    }
+
+    #[test]
     fn never_converts_a_store_package_to_the_website_package() {
         let mut installed = sample();
         installed.channel = "claude-store".into();
-        assert!(!manages(DesktopAppId::ClaudeDesktop, &installed));
+        assert_eq!(
+            update_policy("windows", DesktopAppId::ClaudeDesktop, &installed.channel),
+            UpdatePolicy::UserManaged
+        );
         assert!(choose_target(DesktopAction::Install, &[installed.clone()], None).is_err());
         assert!(same_installation(Some(&installed), &[sample()]).is_err());
         assert!(same_installation(None, &[installed]).is_err());

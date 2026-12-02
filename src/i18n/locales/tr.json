@@ -4418,6 +4418,7 @@
       "directChannel": "Resmî web sitesi",
       "legacyChannel": "Eski kurulum",
       "channelUnavailable": "Bu dağıtım kanalı için yansıda paket yok",
+      "userManaged": "Güncellemeleri kendiniz yönetin",
       "upToDate": "Daha yeni sürüm yok",
       "noRelease": "Bu sistem için paket bulunmuyor",
       "continue": "Devam et",

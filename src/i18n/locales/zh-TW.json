@@ -4464,6 +4464,7 @@
       "directChannel": "官網版",
       "legacyChannel": "舊版安裝",
       "channelUnavailable": "鏡像站尚未提供此通路的安裝套件",
+      "userManaged": "自行維護更新",
       "upToDate": "目前沒有更新的版本",
       "noRelease": "尚未提供適用於此系統的安裝套件",
       "continue": "繼續",

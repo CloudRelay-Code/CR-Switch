@@ -4464,6 +4464,7 @@
       "directChannel": "공식 웹사이트 버전",
       "legacyChannel": "이전 설치 버전",
       "channelUnavailable": "이 배포 채널의 패키지가 미러에 없습니다",
+      "userManaged": "직접 업데이트하세요",
       "upToDate": "사용 가능한 새 버전 없음",
       "noRelease": "이 시스템에 맞는 패키지가 없습니다",
       "continue": "계속",

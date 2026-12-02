@@ -31,6 +31,7 @@ export function desktopStatus(
     remoteVersion: "7.2.0",
     remoteVersions: {},
     updates: [],
+    userManaged: [],
     unavailable: [],
     localError: null,
     error: null,

@@ -4464,6 +4464,7 @@
       "directChannel": "官网版",
       "legacyChannel": "旧版安装",
       "channelUnavailable": "镜像暂无此渠道的安装包",
+      "userManaged": "自行维护更新",
       "upToDate": "暂无更新版本",
       "noRelease": "暂无适用于此系统的安装包",
       "continue": "继续",

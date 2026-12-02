@@ -4464,6 +4464,7 @@
       "directChannel": "Official download",
       "legacyChannel": "Legacy installation",
       "channelUnavailable": "No mirror package for this channel",
+      "userManaged": "Manage updates yourself",
       "upToDate": "No newer version available",
       "noRelease": "No package available for this system",
       "continue": "Continue",
