@@ -28,6 +28,7 @@ import type { SubscriptionQuota } from "@/types/subscription";
 import { invalidateGrokCliLoginCaches } from "@/lib/query/subscription";
 import { providersQueryOptions, useProvidersQuery } from "@/lib/query/queries";
 import { useSettingsQuery } from "@/lib/query/settings";
+import { useAppUpdateNotifications } from "@/lib/query/appUpdate";
 import { proxyKeys } from "@/lib/query/proxy";
 import { piApi } from "@/lib/api/pi";
 import { providersApi } from "@/lib/api/providers";
@@ -1096,6 +1097,8 @@ function App() {
 
   const openSettingsRef = useRef(openSettings);
   openSettingsRef.current = openSettings;
+  const openAbout = useCallback(() => openSettingsRef.current("about"), []);
+  useAppUpdateNotifications(openAbout);
   const [usageAppFilter, setUsageAppFilter] = useState<AppTypeFilter>("all");
 
   useEffect(() => {

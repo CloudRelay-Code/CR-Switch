@@ -89,11 +89,20 @@ describe("CR-Switch distribution", () => {
     expect(problems).toEqual([]);
   });
 
-  it("keeps legacy installation and import identity with manual application updates", () => {
+  it("keeps legacy installation and import identity and trusts the fork's signed updates", () => {
     const config = JSON.parse(read("src-tauri/tauri.conf.json"));
     expect(config.identifier).toBe("com.ccswitch.desktop");
     expect(config.plugins["deep-link"].desktop.schemes).toContain("ccswitch");
-    expect(config.plugins.updater).toBeUndefined();
+    expect(config.plugins.updater.endpoints).toEqual([
+      "https://github.com/CloudRelay-Code/CR-Switch/releases/latest/download/latest.json",
+    ]);
+    expect(config.plugins.updater.requireSignedVersion).toBe(true);
+    expect(config.plugins.updater.windows.installerArgs).toContain(
+      "REBOOT=ReallySuppress",
+    );
+    expect(
+      Buffer.from(config.plugins.updater.pubkey, "base64").toString("ascii"),
+    ).toMatch(/^untrusted comment: minisign public key:/);
     expect(config.bundle.createUpdaterArtifacts).toBe(false);
     expect(
       JSON.parse(read("src-tauri/capabilities/default.json")).permissions.join(

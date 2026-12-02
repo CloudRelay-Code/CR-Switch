@@ -1,4 +1,17 @@
 {
+  "appUpdate": {
+    "check": "更新を確認",
+    "available": "CR-Switch v{{version}} が利用可能です",
+    "upToDate": "最新バージョンです",
+    "install": "インストールして再起動",
+    "download": "更新をダウンロード",
+    "confirm": "更新をダウンロードして検証した後、CR-Switch を再起動します。ルーティングやモバイル接続が一時的に切断される場合があります。",
+    "downloading": "更新をダウンロード中…",
+    "installing": "更新をインストール中…",
+    "checkFailed": "更新を確認できませんでした。しばらくしてから再試行してください。",
+    "installFailed": "更新をインストールできませんでした。再試行するか、リリースページからダウンロードしてください。",
+    "releaseChanged": "利用可能なバージョンが変わりました。内容を確認してからインストールしてください。"
+  },
   "app": {
     "title": "CR-Switch",
     "description": "Claude Code・Codex・Gemini CLI のためのオールインワンアシスタント"
@@ -1059,7 +1072,7 @@
     "codexStackClassicSubagentsDescription": "メインとサブのエージェントが別のプロバイダーを使う場合は必ずオンにしてください。オフだとサブエージェントにタスクが届きません。",
     "codexStackClassicSubagentsForcedV2": "Codex の config.toml で [features] multi_agent_v2 がオンになっています。こちらが優先されるため、この設定は効きません。",
     "codexSessionCompression": "Codex の古いセッションを圧縮",
-    "codexSessionCompressionDescription": "オンにすると、Codex は起動するたびに 7 日以上更新のないセッションファイルをバックグラウンドで圧縮し、ディスク使用量を大きく減らします。圧縮したセッションで会話を続けると Codex が自動的に展開します。CR-Switch は圧縮されたセッションも通常どおり表示・集計しますが、一覧には最後の返信のプレビューが表示されません。Codex でまだ開発中の機能のため、オンの間は Codex の起動時に毎回通知が表示されます。新しめの Codex が必要で、Codex を再起動すると有効になります。オフにすると圧縮は止まりますが、圧縮済みのセッションはそのまま残ります。",
+    "codexSessionCompressionDescription": "既定で有効です。CR-Switch はバックグラウンドのメンテナンス時に古いアーカイブを zstd の最高レベル（22）で再圧縮し、サイズが小さくなる場合に置き換えます。オンにすると、Codex は起動するたびに 7 日以上更新のないセッションファイルをバックグラウンドで圧縮し、ディスク使用量を大きく減らします。圧縮したセッションで会話を続けると Codex が自動的に展開します。CR-Switch は圧縮されたセッションも通常どおり表示・集計しますが、一覧には最後の返信のプレビューが表示されません。Codex でまだ開発中の機能のため、オンの間は Codex の起動時に毎回通知が表示されます。新しめの Codex が必要で、Codex を再起動すると有効になります。オフにすると圧縮は止まりますが、圧縮済みのセッションはそのまま残ります。",
     "codexSessionCompressionUsage": "セッションの現在の使用量: {{size}}",
     "codexSessionCompressionFailed": "Codex セッション圧縮の設定を変更できませんでした",
     "unifyCodexHistoryRestoreCompleted": "バックアップから公式セッション履歴を復元しました（セッションファイル {{files}} 件、インデックス {{rows}} 行）",
@@ -1244,8 +1257,39 @@
       "appConfig": "アプリ設定",
       "routing": "ローカルルーティング",
       "network": "ネットワーク",
+      "mobileControl": "スマートフォン操作",
       "data": "データ",
       "about": "情報"
+    },
+    "mobileControl": {
+      "gateway": "CR-Code ゲートウェイ",
+      "gatewayStatus": "ゲートウェイの状態",
+      "starting": "起動中…",
+      "stopping": "停止処理中…",
+      "pairing": "ペアリング中…",
+      "checking": "確認中…",
+      "running": "稼働中",
+      "stopped": "停止中",
+      "statusFailed": "状態を取得できません",
+      "start": "ゲートウェイを起動",
+      "stop": "ゲートウェイを停止",
+      "startFailed": "起動できませんでした。もう一度お試しください。",
+      "stopFailed": "停止できませんでした。もう一度お試しください。",
+      "phonePairing": "スマートフォンとのペアリング",
+      "startFirst": "ゲートウェイを起動するとペアリングできます。",
+      "scanHint": "スマートフォンで CR-Code を開き、QR コードを読み取るか、ペアリングトークンを貼り付けてください。",
+      "pair": "ペアリング",
+      "regenerate": "再生成",
+      "pairFailed": "ペアリングトークンを生成できませんでした。もう一度お試しください。",
+      "expired": "ペアリング情報の期限が切れました。再生成してください。",
+      "qrAlt": "CR-Code ペアリング用 QR コード",
+      "qrFailed": "QR コードを表示できません。ペアリングトークンをコピーしてください。",
+      "shortCode": "8 桁のペアリングコード",
+      "token": "ペアリングトークン",
+      "copy": "トークンをコピー",
+      "copied": "コピーしました",
+      "copyFailed": "コピーできませんでした。トークンを選択して手動でコピーしてください。",
+      "expires": "ペアリング情報の有効期限 {{time}}"
     },
     "appConfig": {
       "configDir": "設定ディレクトリ"
@@ -2482,6 +2526,7 @@
     "preset14d": "過去 14 日間",
     "preset30d": "過去 30 日間",
     "presetAll": "すべて",
+    "overview": "使用量の概要",
     "totalRequests": "総リクエスト数",
     "totalCost": "総コスト",
     "cost": "コスト",
@@ -2734,6 +2779,7 @@
       },
       "sidebarTodayLimit": "最大 {{count}} 項目まで",
       "logColumns": "リクエストログの列",
+      "hitRateScope": "概要、グラフ、プロバイダー別・モデル別の統計、トレイの使用量に表示します。リクエストログの列は個別に設定できます。",
       "trendChartType": "トレンドグラフの種類",
       "trendChartTypes": {
         "bar": "棒グラフ",
@@ -2751,7 +2797,7 @@
     },
     "metrics": {
       "label": "指標",
-      "more": "その他の指標",
+      "more": "トークンの内訳",
       "realTotalHelpTitle": "実消費 Tokens の計算方法",
       "realTotalHelp": "新規入力 + 出力 + キャッシュ書き込み + キャッシュヒット。新規入力にキャッシュは含みません。一部のプロトコル（Gemini など）はキャッシュ書き込みを報告しないため、その分が少なく出ることがあります。",
       "hitRateHelpTitle": "キャッシュヒット率の計算方法",

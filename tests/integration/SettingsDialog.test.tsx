@@ -106,6 +106,27 @@ afterEach(() => {
 });
 
 describe("SettingsPage integration", () => {
+  it("opens the mobile control section and reads the local gateway status", async () => {
+    server.use(
+      http.post("http://tauri.local/mobile_control_status", () =>
+        HttpResponse.json({ running: false }),
+      ),
+    );
+    renderDialog({ section: "mobileControl" });
+    expect(
+      await screen.findByText("settings.sections.mobileControl"),
+    ).toBeVisible();
+    expect(
+      await screen.findByText("settings.mobileControl.stopped"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "settings.mobileControl.start" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "settings.mobileControl.pair" }),
+    ).toBeDisabled();
+  });
+
   it("loads default settings from MSW", async () => {
     renderDialog();
 

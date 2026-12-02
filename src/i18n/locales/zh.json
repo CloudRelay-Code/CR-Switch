@@ -1,4 +1,17 @@
 {
+  "appUpdate": {
+    "check": "检查更新",
+    "available": "发现 CR-Switch v{{version}}",
+    "upToDate": "已是最新版本",
+    "install": "安装并重启",
+    "download": "下载新版",
+    "confirm": "CR-Switch 会下载并验证新版，然后重启。正在使用的路由或手机连接可能暂时中断。",
+    "downloading": "正在下载新版…",
+    "installing": "正在安装新版…",
+    "checkFailed": "检查更新失败，请稍后再试。",
+    "installFailed": "安装更新失败。请重试，或到发布页下载安装包。",
+    "releaseChanged": "可用版本已变化，请确认新版后再安装。"
+  },
   "app": {
     "title": "CR-Switch",
     "description": "Claude Code / Codex / Gemini CLI 全方位辅助工具"
@@ -1059,7 +1072,7 @@
     "codexStackClassicSubagentsDescription": "主、子 agent 不在同一家供应商时必须打开，否则子 agent 收不到任务。",
     "codexStackClassicSubagentsForcedV2": "Codex 的 config.toml 里打开了 [features] multi_agent_v2，它比这个开关优先，开关不会生效",
     "codexSessionCompression": "压缩 Codex 历史会话",
-    "codexSessionCompressionDescription": "打开后，Codex 每次启动时会在后台把 7 天以上没动过的会话文件压缩保存，明显减少占用的磁盘空间；在这些会话上继续对话时 Codex 会自动解压。CR-Switch 照常显示和统计压缩过的会话，只是列表里不显示它们最后一条回复的预览。这是 Codex 还在开发中的功能，打开后 Codex 每次启动会显示一条提示；需要较新版本的 Codex，重启 Codex 后生效。关闭后不再压缩，已压缩的会话保持原样",
+    "codexSessionCompressionDescription": "默认开启。CR-Switch 在后台维护时以最高的 zstd 22 级重压历史归档，文件变小时才替换。打开后，Codex 每次启动时会在后台把 7 天以上没动过的会话文件压缩保存，明显减少占用的磁盘空间；在这些会话上继续对话时 Codex 会自动解压。CR-Switch 照常显示和统计压缩过的会话，只是列表里不显示它们最后一条回复的预览。这是 Codex 还在开发中的功能，打开后 Codex 每次启动会显示一条提示；需要较新版本的 Codex，重启 Codex 后生效。关闭后不再压缩，已压缩的会话保持原样",
     "codexSessionCompressionUsage": "会话目录当前占用 {{size}}",
     "codexSessionCompressionFailed": "修改 Codex 会话压缩设置失败",
     "unifyCodexHistoryRestoreCompleted": "已按备份还原官方会话历史（{{files}} 个会话文件、{{rows}} 条索引记录）",
@@ -1244,8 +1257,39 @@
       "appConfig": "应用配置",
       "routing": "本地路由",
       "network": "网络",
+      "mobileControl": "手机控制",
       "data": "数据",
       "about": "关于"
+    },
+    "mobileControl": {
+      "gateway": "CR-Code 网关",
+      "gatewayStatus": "网关状态",
+      "starting": "正在启动…",
+      "stopping": "正在停止…",
+      "pairing": "正在配对…",
+      "checking": "正在检查…",
+      "running": "运行中",
+      "stopped": "已停止",
+      "statusFailed": "无法读取状态",
+      "start": "启动网关",
+      "stop": "停止网关",
+      "startFailed": "启动失败，请重试。",
+      "stopFailed": "停止失败，请重试。",
+      "phonePairing": "手机配对",
+      "startFirst": "启动网关后即可配对手机。",
+      "scanHint": "在手机上打开 CR-Code，扫描二维码或粘贴配对口令。",
+      "pair": "配对",
+      "regenerate": "重新生成",
+      "pairFailed": "无法生成配对口令，请重试。",
+      "expired": "配对信息已过期，请重新生成。",
+      "qrAlt": "CR-Code 配对二维码",
+      "qrFailed": "无法显示二维码，请复制配对口令。",
+      "shortCode": "8 位配对码",
+      "token": "配对口令",
+      "copy": "复制口令",
+      "copied": "已复制",
+      "copyFailed": "复制失败，请选中口令手动复制。",
+      "expires": "配对信息有效至 {{time}}"
     },
     "appConfig": {
       "configDir": "配置目录"
@@ -2482,6 +2526,7 @@
     "preset14d": "近 14 天",
     "preset30d": "近 30 天",
     "presetAll": "全部",
+    "overview": "用量概览",
     "totalRequests": "总请求数",
     "totalCost": "总成本",
     "cost": "成本",
@@ -2734,6 +2779,7 @@
       },
       "sidebarTodayLimit": "最多选 {{count}} 项",
       "logColumns": "请求日志的列",
+      "hitRateScope": "显示在概览、图表、供应商和模型统计，以及托盘用量中。请求日志可在列菜单中单独设置。",
       "trendChartType": "趋势图样式",
       "trendChartTypes": {
         "bar": "柱形图",
@@ -2751,7 +2797,7 @@
     },
     "metrics": {
       "label": "指标",
-      "more": "更多指标",
+      "more": "Token 明细",
       "realTotalHelpTitle": "真实消耗 Tokens 怎么算",
       "realTotalHelp": "新增输入 + 输出 + 缓存写入 + 缓存命中。新增输入不含缓存；部分协议（如 Gemini）不上报缓存写入，这一项可能偏低。",
       "hitRateHelpTitle": "缓存命中率怎么算",

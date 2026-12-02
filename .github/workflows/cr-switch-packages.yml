@@ -2,15 +2,20 @@ name: CR-Switch installation packages
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     paths:
       - '.github/workflows/cr-switch-packages.yml'
       - 'scripts/packages/**'
+      - 'vendor/cr-code/**'
+      - 'src-tauri/src/mobile_control/**'
+      - 'src-tauri/src/app_update.rs'
+      - 'src-tauri/Cargo.*'
+      - 'src-tauri/build.rs'
       - 'src-tauri/tauri*.json'
       - 'src-tauri/Info.plist'
-      - 'src-tauri/build.rs'
-      - 'src-tauri/Cargo.toml'
       - 'src-tauri/wix/**'
       - 'src-tauri/desktop/**'
       - 'src-tauri/src/services/desktop_apps/**'
@@ -19,8 +24,30 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cr-switch-packages-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  plan:
+    if: github.repository == 'CloudRelay-Code/CR-Switch'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: plan
+        name: Check the installation version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/packages/release.py plan
+
   build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     name: Package and verify (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
@@ -89,3 +116,42 @@ jobs:
           path: release-assets/
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    name: Sign and publish GitHub Release
+    needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: CR-Switch-*
+          path: packages
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check the update flow
+        run: >-
+          pnpm test:unit tests/config/crSwitchPolicy.test.ts tests/config/whatsNewEntries.test.ts
+          tests/integration/appUpdateStartup.test.tsx tests/components/AboutSection.update.test.tsx
+      - name: Install the signature verifier
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+      - name: Verify packages and create the signed update feed
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: python3 -B scripts/packages/release.py assemble packages
+      - name: Upload all files before publishing the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/packages/release.py publish

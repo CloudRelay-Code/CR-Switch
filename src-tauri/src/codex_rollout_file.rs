@@ -17,8 +17,8 @@ use crate::error::AppError;
 const COMPRESSED_SUFFIX: &str = ".zst";
 const PLAIN_SUFFIX: &str = ".jsonl";
 const READER_CAPACITY: usize = 1 << 20;
-/// 与 Codex 压缩时用的级别无关，只用于 CC Switch 原地改写压缩文件（历史分桶迁移）。
-const WRITE_LEVEL: i32 = 3;
+/// zstd 的最高压缩级别，用于 CR-Switch 写出的会话归档。
+pub(crate) const MAX_COMPRESSION_LEVEL: i32 = 22;
 
 fn file_name(path: &Path) -> Option<&str> {
     path.file_name().and_then(|name| name.to_str())
@@ -94,7 +94,8 @@ pub fn write_rollout(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
         .and_then(|meta| meta.modified())
         .ok();
     if is_compressed(path) {
-        let encoded = zstd::stream::encode_all(bytes, WRITE_LEVEL)
+        // 已知输入长度时，zstd 能为短会话选用合适的工作内存。
+        let encoded = zstd::bulk::compress(bytes, MAX_COMPRESSION_LEVEL)
             .map_err(|error| AppError::io(path, error))?;
         atomic_write(path, &encoded)?;
     } else {

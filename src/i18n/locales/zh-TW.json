@@ -1,4 +1,17 @@
 {
+  "appUpdate": {
+    "check": "檢查更新",
+    "available": "發現 CR-Switch v{{version}}",
+    "upToDate": "已是最新版本",
+    "install": "安裝並重新啟動",
+    "download": "下載新版",
+    "confirm": "CR-Switch 會下載並驗證新版，然後重新啟動。使用中的路由或手機連線可能暫時中斷。",
+    "downloading": "正在下載新版…",
+    "installing": "正在安裝新版…",
+    "checkFailed": "檢查更新失敗，請稍後再試。",
+    "installFailed": "安裝更新失敗。請再試一次，或前往發佈頁下載安裝程式。",
+    "releaseChanged": "可用版本已變更，請確認新版後再安裝。"
+  },
   "app": {
     "title": "CR-Switch",
     "description": "Claude Code / Codex / Gemini CLI 全方位輔助工具"
@@ -1059,7 +1072,7 @@
     "codexStackClassicSubagentsDescription": "主、子 agent 不在同一家供應商時必須開啟，否則子 agent 收不到任務。",
     "codexStackClassicSubagentsForcedV2": "Codex 的 config.toml 裡開啟了 [features] multi_agent_v2，它比這個開關優先，開關不會生效",
     "codexSessionCompression": "壓縮 Codex 歷史對話",
-    "codexSessionCompressionDescription": "開啟後，Codex 每次啟動時會在背景把 7 天以上沒動過的對話檔案壓縮保存，明顯減少佔用的磁碟空間；在這些對話上繼續對話時 Codex 會自動解壓。CR-Switch 照常顯示和統計壓縮過的對話，只是列表裡不顯示它們最後一則回覆的預覽。這是 Codex 還在開發中的功能，開啟後 Codex 每次啟動會顯示一條提示；需要較新版本的 Codex，重新啟動 Codex 後生效。關閉後不再壓縮，已壓縮的對話保持原樣",
+    "codexSessionCompressionDescription": "預設開啟。CR-Switch 會在背景維護時以最高的 zstd 22 級重新壓縮歷史封存檔，只有檔案變小才會取代。開啟後，Codex 每次啟動時會在背景把 7 天以上沒動過的對話檔案壓縮保存，明顯減少佔用的磁碟空間；在這些對話上繼續對話時 Codex 會自動解壓。CR-Switch 照常顯示和統計壓縮過的對話，只是列表裡不顯示它們最後一則回覆的預覽。這是 Codex 還在開發中的功能，開啟後 Codex 每次啟動會顯示一條提示；需要較新版本的 Codex，重新啟動 Codex 後生效。關閉後不再壓縮，已壓縮的對話保持原樣",
     "codexSessionCompressionUsage": "對話目錄目前佔用 {{size}}",
     "codexSessionCompressionFailed": "修改 Codex 對話壓縮設定失敗",
     "unifyCodexHistoryRestoreCompleted": "已按備份還原官方會話歷史（{{files}} 個會話檔案、{{rows}} 條索引記錄）",
@@ -1244,8 +1257,39 @@
       "appConfig": "應用設定",
       "routing": "本地路由",
       "network": "網路",
+      "mobileControl": "手機控制",
       "data": "資料",
       "about": "關於"
+    },
+    "mobileControl": {
+      "gateway": "CR-Code 閘道",
+      "gatewayStatus": "閘道狀態",
+      "starting": "正在啟動…",
+      "stopping": "正在停止…",
+      "pairing": "正在配對…",
+      "checking": "正在檢查…",
+      "running": "執行中",
+      "stopped": "已停止",
+      "statusFailed": "無法讀取狀態",
+      "start": "啟動閘道",
+      "stop": "停止閘道",
+      "startFailed": "啟動失敗，請重試。",
+      "stopFailed": "停止失敗，請重試。",
+      "phonePairing": "手機配對",
+      "startFirst": "啟動閘道後即可配對手機。",
+      "scanHint": "在手機上開啟 CR-Code，掃描 QR 碼或貼上配對口令。",
+      "pair": "配對",
+      "regenerate": "重新產生",
+      "pairFailed": "無法產生配對口令，請重試。",
+      "expired": "配對資訊已過期，請重新產生。",
+      "qrAlt": "CR-Code 配對 QR 碼",
+      "qrFailed": "無法顯示 QR 碼，請複製配對口令。",
+      "shortCode": "8 位數配對碼",
+      "token": "配對口令",
+      "copy": "複製口令",
+      "copied": "已複製",
+      "copyFailed": "複製失敗，請選取口令後手動複製。",
+      "expires": "配對資訊有效至 {{time}}"
     },
     "appConfig": {
       "configDir": "設定目錄"
@@ -2482,6 +2526,7 @@
     "preset14d": "近 14 天",
     "preset30d": "近 30 天",
     "presetAll": "全部",
+    "overview": "用量概覽",
     "totalRequests": "總請求數",
     "totalCost": "總成本",
     "cost": "成本",
@@ -2734,6 +2779,7 @@
       },
       "sidebarTodayLimit": "最多選 {{count}} 項",
       "logColumns": "請求日誌的欄位",
+      "hitRateScope": "顯示於概覽、圖表、供應商與模型統計，以及系統匣用量中。請求日誌可在欄位選單中單獨設定。",
       "trendChartType": "趨勢圖樣式",
       "trendChartTypes": {
         "bar": "長條圖",
@@ -2751,7 +2797,7 @@
     },
     "metrics": {
       "label": "指標",
-      "more": "更多指標",
+      "more": "Token 明細",
       "realTotalHelpTitle": "真實消耗 Tokens 怎麼算",
       "realTotalHelp": "新增輸入 + 輸出 + 快取寫入 + 快取命中。新增輸入不含快取；部分協定（如 Gemini）不上報快取寫入，這一項可能偏低。",
       "hitRateHelpTitle": "快取命中率怎麼算",

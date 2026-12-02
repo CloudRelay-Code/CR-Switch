@@ -129,7 +129,7 @@ describe("ProviderStatsTable", () => {
     expect(speedCell(rows[1])).toHaveTextContent("—");
   });
 
-  it("shows the cache hit rate from summed counts, or — without cacheable input", () => {
+  it("shows the opted-in cache hit rate from summed counts, or — without cacheable input", () => {
     useProviderStatsMock.mockReturnValue({
       isLoading: false,
       data: [
@@ -144,7 +144,11 @@ describe("ProviderStatsTable", () => {
     });
 
     render(
-      <ProviderStatsTable range={{ preset: "7d" }} refreshIntervalMs={0} />,
+      <ProviderStatsTable
+        range={{ preset: "7d" }}
+        refreshIntervalMs={0}
+        showCacheHitRate
+      />,
     );
 
     expect(

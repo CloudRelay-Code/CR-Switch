@@ -53,6 +53,7 @@ for baseline in 4.0.45 r1; do
     sudo apt-get install -y "$PWD/$prefix.deb"
     test "$(dpkg-query -W -f='${Version}' cc-switch)" = "$version"
     test -x /usr/bin/cc-switch
+    /usr/lib/cc-switch/gateway/cr-code --version
     verify_desktop "$desktop"
     gio mime x-scheme-handler/ccswitch | grep -F 'cc-switch.desktop'
     python3 scripts/packages/verify.py verify
@@ -68,6 +69,7 @@ for baseline in 4.0.45 r1; do
     sudo rpm --root "$rpm_root" -U --nodeps --noscripts --notriggers "$PWD/$prefix.rpm"
     test "$(sudo rpm --root "$rpm_root" -q --qf '%{VERSION}' cc-switch)" = "$version"
     verify_desktop "$rpm_root$desktop"
+    "$rpm_root/usr/lib/cc-switch/gateway/cr-code" --version
 
     old_image=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.AppImage" "$baseline")
     appimage_dir=$(mktemp -d)
@@ -78,6 +80,7 @@ for baseline in 4.0.45 r1; do
     (cd "$appimage_dir" && "$portable" --appimage-extract > /dev/null)
     app_root="$appimage_dir/squashfs-root"
     test -x "$app_root/usr/bin/cc-switch"
+    "$app_root/usr/lib/cc-switch/gateway/cr-code" --version
     verify_desktop "$app_root/cc-switch.desktop"
     python3 scripts/packages/verify.py verify
 done

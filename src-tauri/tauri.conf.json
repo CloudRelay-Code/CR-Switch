@@ -7,7 +7,8 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000",
     "beforeDevCommand": "pnpm run dev:renderer",
-    "beforeBuildCommand": "pnpm run build:renderer"
+    "beforeBuildCommand": "python3 scripts/packages/prepare_gateway.py && pnpm run build:renderer",
+    "beforeBundleCommand": "python3 scripts/packages/prepare_gateway.py --verify"
   },
   "app": {
     "macOSPrivateApi": true,
@@ -37,6 +38,7 @@
   },
   "bundle": {
     "active": true,
+    "resources": { "target/cr-code-bundle/": "gateway/" },
     "targets": "all",
     "createUpdaterArtifacts": false,
     "icon": [
@@ -56,6 +58,16 @@
     }
   },
   "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDNkJDRDE4QkYyRUY4NjkKUldScCtDNi9HTTFyM0pqNnlkZHIvRnVJeFZPeHFmL21SWGZJZmNoVlNMUmZVK0hkV2NuNm9sMXgK",
+      "endpoints": [
+        "https://github.com/CloudRelay-Code/CR-Switch/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installerArgs": ["REBOOT=ReallySuppress"]
+      }
+    },
     "deep-link": {
       "desktop": {
         "schemes": ["ccswitch"]

@@ -157,7 +157,7 @@ function commandStrings(files: ts.SourceFile[]) {
 }
 
 describe("Tauri command registry", () => {
-  it("does not expose a native app update or install command", () => {
+  it("uses the app's own update commands", () => {
     const commands = registeredCommands();
     for (const retired of [
       "check_app_update_available",
@@ -173,6 +173,9 @@ describe("Tauri command registry", () => {
       "open_app_config_folder",
       "restart_app",
       "is_portable_mode",
+      "get_app_update_status",
+      "check_app_update",
+      "install_app_update",
     ]) {
       expect(commands).toContain(supported);
     }

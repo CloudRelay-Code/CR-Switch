@@ -1,0 +1,175 @@
+.usage-workspace {
+  container: usage-workspace / inline-size;
+}
+
+.usage-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 26px;
+  max-inline-size: 1600px;
+  margin-inline: auto;
+  padding: 20px clamp(14px, 2.8cqi, 36px) 32px;
+}
+
+.usage-section-heading,
+.usage-filters {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.usage-section-heading {
+  justify-content: space-between;
+  gap: 10px 18px;
+  margin-block-end: 12px;
+}
+
+.usage-section-heading h2 {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 1.2rem;
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.usage-filters {
+  gap: 6px;
+}
+
+.usage-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(230px, 1fr) minmax(0, 2.5fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.usage-panel {
+  min-width: 0;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+
+.usage-chart {
+  padding: 16px;
+}
+
+.usage-summary {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+
+.usage-metric-list {
+  display: grid;
+  gap: 3px;
+}
+
+.usage-metric-content {
+  display: flex;
+  min-height: 55px;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.usage-metric-value {
+  color: var(--text-1);
+  font-size: clamp(18px, 2.15cqi, 26px);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.045em;
+}
+
+.usage-metric:hover .usage-metric-button {
+  background-color: var(--bg-subtle);
+}
+
+.usage-metric-button[aria-pressed="true"] {
+  background-color: var(--bg-selected);
+  box-shadow: inset 3px 0 var(--action-bg);
+}
+
+/* 点阵只绘在选中项的尾端，标签和数字保留清晰的对比。 */
+.usage-metric-button[aria-pressed="true"]::after {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 32%;
+  border-radius: inherit;
+  background: radial-gradient(circle, var(--action-bg) 0.7px, transparent 1px) 0
+    0 / 4px 4px;
+  mask-image: linear-gradient(to right, transparent, black);
+  opacity: 0.24;
+  content: "";
+  pointer-events: none;
+}
+
+.usage-breakdown-trigger {
+  margin-top: 4px;
+}
+
+@container usage-workspace (max-width: 720px) {
+  .usage-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-metric-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+
+  .usage-metric-content {
+    flex-direction: column;
+    align-items: start;
+    justify-content: center;
+  }
+
+  .usage-filters {
+    flex-basis: 100%;
+  }
+}
+
+@container usage-workspace (max-width: 460px) {
+  .usage-page-header {
+    gap: 6px;
+    padding-inline: 9px;
+  }
+
+  .usage-content {
+    gap: 18px;
+    padding: 14px 10px 20px;
+  }
+
+  .usage-app-filter {
+    flex-basis: 100%;
+  }
+
+  .usage-chart {
+    padding: 12px;
+  }
+
+  .usage-metric-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-metric-content {
+    min-height: 40px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .usage-sync-label {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .usage-metric-button[aria-pressed="true"] {
+    border: 2px solid Highlight;
+  }
+}

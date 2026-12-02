@@ -3,6 +3,7 @@ mod agy_config;
 mod agy_smoke_tests;
 mod app_config;
 mod app_store;
+mod app_update;
 mod auto_launch;
 mod claude_desktop_config;
 mod claude_mcp;
@@ -40,6 +41,7 @@ pub mod live;
 mod macos_tray_window;
 mod mcode_config;
 mod mcp;
+mod mobile_control;
 pub mod mode;
 mod model_capabilities;
 mod omp_config;
@@ -576,6 +578,8 @@ pub fn run() {
             }
         })
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(app_update::AppUpdates::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
@@ -908,6 +912,10 @@ pub fn run() {
                 }
                 Ok(_) => {}
                 Err(e) => log::warn!("✗ Failed to seed official providers: {e}"),
+            }
+
+            if let Err(err) = crate::services::codex_session_compression::ensure_default(&app_state.db) {
+                log::warn!("初始化 Codex 会话压缩设置失败: {err}");
             }
 
             {
@@ -1288,6 +1296,7 @@ pub fn run() {
             );
             // 将同一个实例注入到全局状态，避免重复创建导致的不一致
             app.manage(app_state);
+            app.manage(mobile_control::MobileControl::default());
             app.manage(services::kimi_oauth::KimiOAuthManager::default());
 
             // 初始化 SkillService
@@ -1440,6 +1449,7 @@ pub fn run() {
                 // The first interval tick runs startup maintenance; later ticks
                 // run daily, without a catch-up burst after sleep.
                 let db_for_timer = state.db.clone();
+                let archive_cache = app_handle.path().app_cache_dir().ok();
                 tauri::async_runtime::spawn(async move {
                     const PERIODIC_MAINTENANCE_INTERVAL_SECS: u64 = 24 * 60 * 60;
                     let mut interval = tokio::time::interval(std::time::Duration::from_secs(
@@ -1449,7 +1459,16 @@ pub fn run() {
                     loop {
                         interval.tick().await;
                         let db = db_for_timer.clone();
-                        match tauri::async_runtime::spawn_blocking(move || db.periodic_backup_if_needed()).await {
+                        let cache_dir = archive_cache.clone();
+                        match tauri::async_runtime::spawn_blocking(move || {
+                            let backup = db.periodic_backup_if_needed();
+                            if let Some(cache_dir) = cache_dir {
+                                if let Err(err) = crate::services::codex_session_compression::maintenance::run(&cache_dir) {
+                                    log::warn!("Codex archive maintenance failed: {err}");
+                                }
+                            }
+                            backup
+                        }).await {
                             Ok(Ok(())) => {}
                             Ok(Err(e)) => log::warn!("Periodic maintenance failed: {e}"),
                             Err(e) => log::warn!("Periodic maintenance task failed: {e}"),
@@ -1565,10 +1584,15 @@ pub fn run() {
                 }
             }
 
+            app_update::start_background_checks(app.handle().clone());
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            mobile_control::mobile_control_status,
+            mobile_control::mobile_control_start,
+            mobile_control::mobile_control_stop,
+            mobile_control::mobile_control_pair,
             commands::cloudrelay_get_status,
             commands::cloudrelay_get_provider_models,
             commands::cloudrelay_acknowledge_startup_prompt,
@@ -1608,6 +1632,9 @@ pub fn run() {
             commands::reveal_app_log_file,
             commands::read_live_provider_settings,
             commands::get_settings,
+            app_update::get_app_update_status,
+            app_update::check_app_update,
+            app_update::install_app_update,
             commands::save_settings,
             commands::has_codex_unify_history_backup,
             commands::codex_forces_multi_agent_v2,
@@ -2055,6 +2082,7 @@ pub fn run() {
             if !RESTART_REQUESTED.load(Ordering::SeqCst) {
                 cleanup_before_system_exit(app_handle);
             } else {
+                tauri::async_runtime::block_on(mobile_control::shutdown(app_handle));
                 checkpoint_before_restart(app_handle);
             }
             return;
@@ -2086,6 +2114,7 @@ pub fn run() {
 /// 把接上代理的客户端都指回直连（模式和代理路由保留，下次启动再接上），再停止代理。
 /// 客户端不能一直指着代理：开机自启默认关闭，CC Switch 一关客户端就连不上了。
 pub async fn cleanup_before_exit(app_handle: &tauri::AppHandle) {
+    mobile_control::shutdown(app_handle).await;
     // 「添加账号」登到一半就退出：写回被临时清空的 agy 登录
     if let Some(agy) = app_handle.try_state::<commands::AgyAccountState>() {
         agy.0.abandon_pending_logins().await;

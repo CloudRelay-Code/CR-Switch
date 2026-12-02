@@ -33,6 +33,11 @@ check_desktop_helper() {
     codesign --verify --strict "$dir/BinaryDelta"
 }
 check_desktop_helper "$app"
+gateway="$app/Contents/Resources/gateway/cr-code"
+test -x "$gateway"
+lipo "$gateway" -verify_arch x86_64 arm64
+codesign --force --sign - "$gateway"
+"$gateway" --version
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
@@ -40,6 +45,10 @@ codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
 mkdir -p release-assets
 prefix="release-assets/CR-Switch-v$version-macOS"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$prefix.zip"
+COPYFILE_DISABLE=1 tar -czf "$prefix.app.tar.gz" -C "$(dirname "$app")" "$name"
+updater_stage=$(mktemp -d)
+tar -xzf "$prefix.app.tar.gz" -C "$updater_stage"
+codesign --verify --strict "$updater_stage/$name"
 stage=$(mktemp -d)
 ditto "$app" "$stage/$name"
 ln -s /Applications "$stage/Applications"
@@ -78,6 +87,7 @@ verify_direct_upgrade() {
     check_desktop_helper "$installed"
     codesign --verify --deep --strict "$installed"
     lipo "$installed/Contents/MacOS/$exe" -verify_arch x86_64 arm64
+    lipo "$installed/Contents/Resources/gateway/cr-code" -verify_arch x86_64 arm64
     test "$(login_path)" = "$installed"
     osascript -e 'tell application "System Events" to delete login item "CC Switch"'
     python3 scripts/packages/verify.py verify

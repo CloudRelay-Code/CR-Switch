@@ -1,4 +1,17 @@
 {
+  "appUpdate": {
+    "check": "Güncellemeleri kontrol et",
+    "available": "CR-Switch v{{version}} hazır",
+    "upToDate": "En son sürümü kullanıyorsun",
+    "install": "Yükle ve yeniden başlat",
+    "download": "Güncellemeyi indir",
+    "confirm": "CR-Switch güncellemeyi indirip doğrulayacak ve yeniden başlayacak. Etkin yönlendirme ve mobil bağlantılar kısa süreliğine kesilebilir.",
+    "downloading": "Güncelleme indiriliyor…",
+    "installing": "Güncelleme yükleniyor…",
+    "checkFailed": "Güncellemeler kontrol edilemedi. Biraz sonra tekrar dene.",
+    "installFailed": "Güncelleme yüklenemedi. Tekrar dene veya sürüm sayfasından indir.",
+    "releaseChanged": "Kullanılabilir sürüm değişti. Yüklemeden önce güncellemeyi kontrol et."
+  },
   "app": {
     "title": "CR-Switch",
     "description": "Claude Code, Codex ve Gemini CLI için Hepsi Bir Arada Asistan"
@@ -1059,7 +1072,7 @@
     "codexStackClassicSubagentsDescription": "Ana ajan ile alt ajan farklı sağlayıcılar kullandığında açık olmalıdır; aksi halde alt ajan görevini alamaz.",
     "codexStackClassicSubagentsForcedV2": "Codex config.toml, bu ayara göre öncelikli olan [features] multi_agent_v2'yi açar, dolayısıyla hiçbir etkisi olmaz.",
     "codexSessionCompression": "Eski Codex oturumlarını sıkıştır",
-    "codexSessionCompressionDescription": "Codex açıkken, her başlatıldığında arka planda 7 gün boyunca değişmeyen oturum dosyalarını sıkıştırır ve bu da çok fazla disk alanı tasarrufu sağlar. Codex, devam ettiğinizde oturumun sıkıştırmasını otomatik olarak açar. CR-Switch hala sıkıştırılmış oturumları listeliyor ve sayıyor; liste yalnızca son yanıtlarının önizlemesini göstermiyor. Bu, halen geliştirilmekte olan bir Codex özelliğidir: Codex, açıkken her başlangıçta bir bildirim gösterir. Yeni bir Codex sürümü gerektirir ve Codex yeniden başlatıldıktan sonra etkili olur. Kapatıldığında sıkıştırma durdurulur; zaten sıkıştırılmış olan oturumlar olduğu gibi kalır.",
+    "codexSessionCompressionDescription": "Varsayılan olarak açıktır. CR-Switch arka plan bakımı sırasında eski arşivleri en yüksek zstd düzeyinde (22) yeniden sıkıştırır ve küçük olan dosyayı saklar. Codex açıkken, her başlatıldığında arka planda 7 gün boyunca değişmeyen oturum dosyalarını sıkıştırır ve bu da çok fazla disk alanı tasarrufu sağlar. Codex, devam ettiğinizde oturumun sıkıştırmasını otomatik olarak açar. CR-Switch hala sıkıştırılmış oturumları listeliyor ve sayıyor; liste yalnızca son yanıtlarının önizlemesini göstermiyor. Bu, halen geliştirilmekte olan bir Codex özelliğidir: Codex, açıkken her başlangıçta bir bildirim gösterir. Yeni bir Codex sürümü gerektirir ve Codex yeniden başlatıldıktan sonra etkili olur. Kapatıldığında sıkıştırma durdurulur; zaten sıkıştırılmış olan oturumlar olduğu gibi kalır.",
     "codexSessionCompressionUsage": "Oturumlar şu anda {{size}} kullanıyor",
     "codexSessionCompressionFailed": "Codex oturum sıkıştırma ayarı değiştirilemedi",
     "unifyCodexHistoryRestoreCompleted": "Yedeklemeden geri yüklenen resmi oturum geçmişi ({{files}} oturum dosyaları, {{rows}} dizin satırları)",
@@ -1244,8 +1257,39 @@
       "appConfig": "Uygulama yapılandırması",
       "routing": "Yerel yönlendirme",
       "network": "Ağ",
+      "mobileControl": "Telefondan kontrol",
       "data": "Veri",
       "about": "Hakkında"
+    },
+    "mobileControl": {
+      "gateway": "CR-Code ağ geçidi",
+      "gatewayStatus": "Ağ geçidi durumu",
+      "starting": "Başlatılıyor…",
+      "stopping": "Durduruluyor…",
+      "pairing": "Eşleştiriliyor…",
+      "checking": "Kontrol ediliyor…",
+      "running": "Çalışıyor",
+      "stopped": "Durduruldu",
+      "statusFailed": "Durum okunamadı",
+      "start": "Ağ geçidini başlat",
+      "stop": "Ağ geçidini durdur",
+      "startFailed": "Ağ geçidi başlatılamadı. Tekrar deneyin.",
+      "stopFailed": "Ağ geçidi durdurulamadı. Tekrar deneyin.",
+      "phonePairing": "Telefon eşleştirme",
+      "startFirst": "Telefonunuzu eşleştirmek için ağ geçidini başlatın.",
+      "scanHint": "Telefonunuzda CR-Code’u açıp QR kodunu tarayın veya eşleştirme anahtarını yapıştırın.",
+      "pair": "Eşleştir",
+      "regenerate": "Yeniden oluştur",
+      "pairFailed": "Eşleştirme anahtarı oluşturulamadı. Tekrar deneyin.",
+      "expired": "Eşleştirme bilgilerinin süresi doldu. Yeni bilgiler oluşturun.",
+      "qrAlt": "CR-Code eşleştirme QR kodu",
+      "qrFailed": "QR kodu gösterilemedi. Eşleştirme anahtarını kopyalayın.",
+      "shortCode": "8 haneli eşleştirme kodu",
+      "token": "Eşleştirme anahtarı",
+      "copy": "Anahtarı kopyala",
+      "copied": "Kopyalandı",
+      "copyFailed": "Anahtar kopyalanamadı. Seçip elle kopyalayın.",
+      "expires": "Eşleştirme bilgileri {{time}} tarihine kadar geçerli"
     },
     "appConfig": {
       "configDir": "Yapılandırma dizini"
@@ -2411,6 +2455,7 @@
     "preset14d": "Son 14 gün",
     "preset30d": "Son 30 gün",
     "presetAll": "Tümü",
+    "overview": "Kullanım özeti",
     "totalRequests": "Toplam istek sayısı",
     "totalCost": "Toplam Maliyet",
     "cost": "Maliyet",
@@ -2663,6 +2708,7 @@
       },
       "sidebarTodayLimit": "En fazla {{count}} öğe seçin",
       "logColumns": "İstek günlüğü sütunları",
+      "hitRateScope": "Genel bakışta, grafiklerde, sağlayıcı ve model istatistiklerinde ve sistem tepsisinde gösterilir. İstek günlüğündeki sütun ayrı olarak ayarlanır.",
       "trendChartType": "Trend grafiği",
       "trendChartTypes": {
         "bar": "Çubuk",
@@ -2680,7 +2726,7 @@
     },
     "metrics": {
       "label": "Metrikler",
-      "more": "Daha fazla metrik",
+      "more": "Token dağılımı",
       "realTotalHelpTitle": "Toplam tokenlar nasıl sayılır?",
       "realTotalHelp": "Yeni giriş + çıkış + önbellek yazma + önbellek isabetleri. Yeni giriş önbelleği hariç tutar; bazı protokoller (Gemini gibi) önbellek yazma işlemlerini raporlamaz, dolayısıyla bu kısım düşük olabilir.",
       "hitRateHelpTitle": "Önbellek isabet oranı nasıl hesaplanır?",

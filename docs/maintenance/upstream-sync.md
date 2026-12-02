@@ -6,9 +6,9 @@ CR-Switch 的发布页在本 Fork 的 Releases。上游基线记录在 `docs/mai
 
 1. 完整克隆 Fork，令 `origin` 指向 `CloudRelay-Code/CR-Switch`。首次设置执行 `git remote add upstream https://github.com/farion1231/cc-switch.git`。可在上游仓库订阅 Releases 通知，修复也可直接从 `main` 接入。
 2. 在干净的工作树执行 `scripts/sync-upstream.sh start`。脚本从 Fork 的主分支创建独立分支，并合并这一次 fetch 确定的上游 SHA。已有相同候选分支时，请切回该分支续做。上游已集成时，命令会直接返回。
-3. 出现冲突用 `git diff --name-only --diff-filter=U` 列出文件，逐项保留上游修复、CR 的产品名称、认证兼容和手动发布渠道。解决后使用 `git add -- <路径>`、`git merge --continue`。撤销未完成的尝试可用 `git merge --abort`，目标 SHA 仍保存在分支配置。
+3. 出现冲突用 `git diff --name-only --diff-filter=U` 列出文件，逐项保留上游修复、CR 的产品名称、认证兼容和 Fork 的发布与更新渠道。解决后使用 `git add -- <路径>`、`git merge --continue`。撤销未完成的尝试可用 `git merge --abort`，目标 SHA 仍保存在分支配置。
 4. 复核上游增量、候选分支相对 Fork 的差异、候选分支相对本次上游的差异。特别检查新增的 provider、语言、官网与 Key 链接、截图、数据库迁移、工作流、打包身份和应用更新入口。
-5. 提交解决这些差异的改动。在同一个同步分支执行 `scripts/sync-upstream.sh record`。脚本验证双方祖先并提交此次的上游 SHA。旧数据读写、预设导入与切换、无广告呈现及手动更新行为须有通过的回归记录。
+5. 提交解决这些差异的改动。在同一个同步分支执行 `scripts/sync-upstream.sh record`。脚本验证双方祖先并提交此次的上游 SHA。旧数据读写、预设导入与切换、无广告呈现及应用内更新须有通过的回归记录。
 
 ## 提交同步 PR
 
@@ -22,9 +22,10 @@ Fork 的 `CI gate` 复用上游前后端检查，`CR-Switch policy` 每个 PR �
 
 ## 平台发布
 
-1. Fork 标签记录**上游基线和下游修订**，例如 `cr-v4.0.45-r1` 的安装版本是 `4.0.46`。先比较两边最新已发行包的安装版本，再选一个高于两者且可用于 MSI、macOS 和 Linux 的三段数字版本。MSI 要求主、次版本各不超过 255，补丁版本不超过 65535。若上游也发行了 `4.0.46`，且两边最新包都是该版本，下一版可用 `4.0.47`。同步更新 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock` 的 `cc-switch` 条目。保留 r1 的 `src/whats-new/4.0.46.json` 及三语详情，上游同号变更记入 `CHANGELOG.md`，在新安装版本下写本次摘要和三语详情。
-2. r1 的**旧包升级验收**使用 `scripts/packages/verify.py` 固定下载上游 `v4.0.45` 的 `CC-Switch-v4.0.45-*` 并核对逐文件 SHA-256。发布 r2 时，在现有上游用例旁增加独立的 r1 → r2 验收，从 r1 的 Fork 标签下载 `CR-Switch-v4.0.46-*`。将下载来源、文件名前缀、校验值改为按基线选择，校验值取自已发布的 `SHA256SUMS`。两套旧包分别在干净 runner 安装后升级到同一候选，比较数据、设置、备份摘要。Windows 的旧 MSI 显示名和旧快捷方式须按基线区分，macOS 的旧 Homebrew cask 用例属于上游安装路径。
-3. **CR-Switch installation packages** 工作流在目标为 `main` 且涉及此工作流、打包脚本或平台打包配置的 PR 上运行。也可执行 `gh workflow run cr-switch-packages.yml -R CloudRelay-Code/CR-Switch --ref <候选分支或标签>`。记录成功运行的 URL、run ID、attempt 和 checkout 日志中的完整提交 SHA。PR 默认 checkout 临时合并提交，发布前分别对构建提交和拟打标签的主分支提交执行 `gh api repos/CloudRelay-Code/CR-Switch/git/commits/<SHA> --jq .tree.sha`，记录并比较两个 tree SHA。树不一致时在最终候选重跑。
-4. 从**同一次成功运行**下载附件。五个平台任务分别上传 `CR-Switch-*` artifact，保留 14 天。用 `gh run download <run-id> -R CloudRelay-Code/CR-Switch --pattern 'CR-Switch-*' --dir <空目录>` 下载，在各子目录执行 `sha256sum --check SHA256SUMS`。核对 Windows 四个包、Linux 六个包和 macOS 通用 DMG、ZIP，共十二个安装包。合并五份清单为一份 `SHA256SUMS`。发行正文写明安装版本、上游基线及 Fork 完整 SHA、已验收的架构、运行链接，以及各任务摘要中的实际签名状态。推送已核验的标签，用 `gh release create <标签> -R CloudRelay-Code/CR-Switch --verify-tag --draft --notes-file <正文文件>` 创建草稿。上传十二个包和校验清单，逐项核对草稿附件名称与 SHA-256 后发布。
+1. 发布前运行 `pnpm release:version 4.0.48`，把示例号换成计划发布的安装版本。命令同步修改 `package.json`、Tauri、Cargo 和锁文件。按现有格式添加 `src/whats-new/<版本>.json` 和三语发行说明，并在说明中写清兼容的旧版。
+2. 把版本提交合并到 `main`。**CR-Switch installation packages** 会在版本高于已发布版本时构建 Windows x64/ARM64 的 MSI 和便携压缩包、macOS 通用 DMG 和 ZIP，以及 Linux x64/ARM64 的 AppImage、deb、rpm。五组任务都通过后，流水线签署更新文件、生成 `latest.json` 和 `SHA256SUMS`，核对 GitHub 草稿中每个附件再发布。历史标签 `cr-v4.0.45-r1` 对应安装版本 `4.0.46`。新标签直接使用安装版本，例如 `cr-v4.0.47`。
+3. 涉及打包的 PR 和手动运行只生成预览包。手动入口是 `gh workflow run cr-switch-packages.yml -R CloudRelay-Code/CR-Switch --ref <候选分支>`。附件保留 14 天。正式发布的上传步骤失败时，重新运行原任务可以继续同一提交的草稿。
 
-首版由用户从 CR-Switch Releases 手动更新。受管工具和 Skills 的更新按原流程工作。数据库版本过新时可打开配置目录备份，查阅 Fork 发布页并退出。
+GitHub Actions 使用 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。应用用 `src-tauri/tauri.conf.json` 里的公钥验证安装包和签名中的版本。后续发布沿用同一对密钥，维护者应保管私钥和密码备份。更新签名用于应用验包，平台代码签名和公证使用各平台自己的证书。
+
+从 `4.0.46` 或更早的 CR-Switch 首次升级时，到发布页手动下载安装包。装好新版后，应用会后台检查更新，用户可在「设置 → 关于」安装新版。Windows 便携包会提供发布页下载入口。Linux 的 deb 和 rpm 安装时可由系统请求授权。

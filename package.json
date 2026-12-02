@@ -9,6 +9,7 @@
     "tauri": "tauri",
     "dev:renderer": "vite",
     "build:renderer": "vite build",
+    "release:version": "python -B scripts/packages/release.py set-version",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"src/**/*.{js,jsx,ts,tsx,css,json}\" \"tests/**/*.{ts,tsx}\"",
     "format:check": "prettier --check \"src/**/*.{js,jsx,ts,tsx,css,json}\" \"tests/**/*.{ts,tsx}\"",
@@ -87,6 +88,7 @@
     "smol-toml": "^1.9.1",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.3.1",
+    "uqr": "0.1.2",
     "yaml": "^2.8.1",
     "zod": "^4.1.12"
   }

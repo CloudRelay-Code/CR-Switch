@@ -24,7 +24,7 @@ import { resolveUsageRange } from "@/lib/usageRange";
 import type { UsageRangeSelection } from "@/types/usage";
 import { useMoneyFormat } from "@/hooks/useMoneyFormat";
 import { useSettingsQuery } from "@/lib/query";
-import type { UsageMetric } from "./rememberedChoice";
+import { USAGE_METRIC_LABELS, type UsageMetric } from "./rememberedChoice";
 
 interface UsageTrendChartProps {
   range: UsageRangeSelection;
@@ -256,6 +256,7 @@ export function formatUsageTrendTokenTickLabel(
 }
 
 const AXIS_TICK = { fill: "var(--text-3)", fontSize: 11 };
+const CHART_HEIGHT = 168;
 
 /**
  * 量容器宽度给图表用，不用 Recharts 的 ResponsiveContainer / responsive：它们在 ResizeObserver 回调里排一次异步渲染，
@@ -322,12 +323,7 @@ export function UsageTrendChart({
   );
 
   // 单指标：图只画指标条选中的那一个，单 Y 轴，标题和 tooltip 跟着走。
-  const metricLabel = {
-    cost: t("usage.trend.cost"),
-    requests: t("usage.trend.requestsLegend"),
-    tokens: t("usage.trend.tokens"),
-    hitRate: t("usage.cacheHitRate"),
-  }[metric];
+  const metricLabel = t(USAGE_METRIC_LABELS[metric]);
 
   const formatMetric = (value: unknown) => {
     if (metric === "cost") return money(value, 4);
@@ -381,20 +377,33 @@ export function UsageTrendChart({
   };
 
   return (
-    <section aria-labelledby="usage-trend-title" className="px-4 pb-2.5 pt-5">
-      <h2
-        id="usage-trend-title"
-        className="m-0 min-h-7 whitespace-nowrap text-caption font-semibold leading-7 text-fg-2"
-      >
-        {t("usage.trend.titleMetric", {
-          metric: metricLabel,
-          granularity: isHourly
-            ? t("usage.trend.hourly")
-            : t("usage.trend.daily"),
-        })}
-      </h2>
+    <section
+      aria-labelledby="usage-trend-title"
+      aria-describedby="usage-trend-metric"
+      className="usage-panel usage-chart"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3
+          id="usage-trend-title"
+          className="m-0 text-section font-semibold text-fg-1"
+        >
+          {t("usage.trends")}
+        </h3>
+        <span id="usage-trend-metric" className="text-caption text-fg-2">
+          {t("usage.trend.titleMetric", {
+            metric: metricLabel,
+            granularity: isHourly
+              ? t("usage.trend.hourly")
+              : t("usage.trend.daily"),
+          })}
+        </span>
+      </div>
 
-      <div ref={chartBoxRef} className="mt-1 h-[132px] w-full">
+      <div
+        ref={chartBoxRef}
+        className="mt-3 w-full"
+        style={{ height: CHART_HEIGHT }}
+      >
         {isLoading ? (
           <div className="flex h-full items-center justify-center">
             <Loader2 className="h-5 w-5 animate-spin text-fg-3" />
@@ -402,7 +411,7 @@ export function UsageTrendChart({
         ) : (
           <Chart
             width={chartWidth}
-            height={132}
+            height={CHART_HEIGHT}
             data={chartData}
             margin={{ top: 6, right: 0, left: 0, bottom: 0 }}
           >

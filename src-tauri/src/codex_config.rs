@@ -914,21 +914,17 @@ pub fn read_codex_config_text() -> Result<String, AppError> {
 /// 或写成带 `enabled = true` 的表（codex-rs `features` 的 `FeatureToml`）。Codex 先看它再看
 /// 模型目录，打开了它，目录里写的 [`CODEX_CLASSIC_SUBAGENTS`] 就不生效。解析不了时按没有。
 pub(crate) fn codex_config_forces_multi_agent_v2(text: &str) -> bool {
-    codex_config_feature_enabled(text, "multi_agent_v2")
+    text.parse::<DocumentMut>()
+        .ok()
+        .and_then(|doc| codex_config_feature_value(&doc, "multi_agent_v2"))
+        .unwrap_or(false)
 }
 
-/// `config.toml` 的 `[features] <key>` 是否开启：写成 `true`，或写成带 `enabled = true`
-/// 的表（codex-rs `features` 的 `FeatureToml`）。解析不了时按没开。
-pub(crate) fn codex_config_feature_enabled(text: &str, key: &str) -> bool {
-    let Ok(doc) = text.parse::<DocumentMut>() else {
-        return false;
-    };
-    let Some(item) = doc.get("features").and_then(|features| features.get(key)) else {
-        return false;
-    };
+/// 读取布尔值或表里的 `enabled`，让调用方区分缺字段和显式关闭。
+pub(crate) fn codex_config_feature_value(doc: &DocumentMut, key: &str) -> Option<bool> {
+    let item = doc.get("features")?.get(key)?;
     item.as_bool()
         .or_else(|| item.get("enabled").and_then(toml_edit::Item::as_bool))
-        .unwrap_or(false)
 }
 
 /// 对非空的 TOML 文本进行语法校验

@@ -628,7 +628,7 @@ export const handlers = [
     success({ enabled: false, filterToolResults: false }),
   ),
   http.post(`${TAURI_ENDPOINT}/get_codex_session_compression`, () =>
-    success(false),
+    success(true),
   ),
   http.post(`${TAURI_ENDPOINT}/get_codex_sessions_disk_usage`, () =>
     success(0),

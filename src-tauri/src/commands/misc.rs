@@ -83,10 +83,14 @@ pub async fn copy_text_to_clipboard(text: String) -> Result<bool, String> {
 /// 判断是否为便携版（绿色版）运行
 #[tauri::command]
 pub async fn is_portable_mode() -> Result<bool, String> {
-    Ok(std::env::current_exe()
+    Ok(portable_mode())
+}
+
+pub(crate) fn portable_mode() -> bool {
+    std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("portable.ini").is_file()))
-        .unwrap_or(false))
+        .unwrap_or(false)
 }
 
 /// 获取应用启动阶段的初始化错误（若有）。

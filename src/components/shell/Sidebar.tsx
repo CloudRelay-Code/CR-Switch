@@ -22,6 +22,7 @@ import {
   Server,
   Settings,
   SlidersHorizontal,
+  Smartphone,
   UserRound,
 } from "lucide-react";
 import type { AppId } from "@/lib/api";
@@ -97,9 +98,7 @@ export function Sidebar(props: SidebarProps) {
     <nav
       ref={navRef}
       aria-label={t("nav.mainLabel")}
-      className={cn(
-        "relative flex h-full shrink-0 flex-col overflow-hidden whitespace-nowrap border-e border-border bg-sidebar text-body text-fg-1",
-      )}
+      className="console-sidebar relative flex h-full shrink-0 flex-col overflow-hidden whitespace-nowrap border-e border-border bg-sidebar text-body text-fg-2"
       style={{ width }}
     >
       <a
@@ -465,10 +464,7 @@ function AppNavItem({
           onClick={onSelect}
           aria-label={tip}
           aria-current={selected ? "page" : undefined}
-          className={cn(
-            "mx-auto flex h-8 w-rail-item shrink-0 items-center justify-center rounded-control transition-colors hover:bg-subtle",
-            selected && "bg-selected hover:bg-selected",
-          )}
+          className="mx-auto flex h-8 w-rail-item shrink-0 items-center justify-center rounded-control transition-colors hover:bg-subtle"
         >
           <span className="relative flex">
             <AppGlyph app={app} size={20} badgeClassName={badgeBg} />
@@ -497,7 +493,7 @@ function AppNavItem({
       aria-current={selected ? "page" : undefined}
       className={cn(
         "mx-2 flex h-nav-row w-[184px] shrink-0 items-center gap-2 rounded-control px-2 text-start transition-colors hover:bg-subtle",
-        selected && "bg-selected font-medium hover:bg-selected",
+        selected && "font-semibold",
       )}
     >
       <AppGlyph app={app} size={16} badgeClassName={badgeBg} />
@@ -586,7 +582,7 @@ function NavItem({
     .filter(Boolean)
     .join(" · ");
   const glyph = (size: number) => (
-    <span aria-hidden="true" className="relative flex shrink-0 text-fg-2">
+    <span aria-hidden="true" className="relative flex shrink-0">
       <Icon className={size === 20 ? "h-5 w-5" : "h-[18px] w-[18px]"} />
       {dot && (
         <span
@@ -621,10 +617,7 @@ function NavItem({
           onClick={onClick}
           aria-label={title ?? accessibleName}
           aria-current={selected ? "page" : undefined}
-          className={cn(
-            "mx-auto flex h-8 w-rail-item shrink-0 items-center justify-center rounded-control transition-colors hover:bg-subtle",
-            selected && "bg-selected hover:bg-selected",
-          )}
+          className="mx-auto flex h-8 w-rail-item shrink-0 items-center justify-center rounded-control transition-colors hover:bg-subtle"
         >
           {glyph(20)}
         </NavButton>
@@ -655,7 +648,7 @@ function NavItem({
           "flex h-nav-row shrink-0 items-center gap-2 rounded-control px-2 text-start transition-colors hover:bg-subtle",
           // 底栏两项按各自文字分宽度：「Apps」这类短词不必占满一半，长词（Optionen、Настройки）才放得下
           compact ? "min-w-0 flex-auto shrink" : "mx-2 w-[184px]",
-          selected && "bg-selected font-medium hover:bg-selected",
+          selected && "font-semibold",
         )}
       >
         {glyph(18)}
@@ -734,6 +727,7 @@ const SETTINGS_ITEMS: { section: SettingsSection; icon: IconComponent }[] = [
   { section: "appConfig", icon: Folder },
   { section: "routing", icon: Route },
   { section: "network", icon: Globe },
+  { section: "mobileControl", icon: Smartphone },
   { section: "data", icon: Database },
   { section: "about", icon: Info },
 ];

@@ -458,6 +458,9 @@ pub struct UsageDisplaySettings {
     /// 缺省只显示金额；空列表＝不显示，所以空列表也要写进文件
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_today_items: Option<Vec<String>>,
+    /// 用量概览、统计表和托盘里的缓存命中率；旧设置缺省时隐藏
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_cache_hit_rate: Option<bool>,
     /// 请求日志的列显隐：只存用户改过的列（列 id → 是否显示），没写的按各列默认值，
     /// 以后新加的列也按它自己的默认值出现
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1788,6 +1791,7 @@ mod tests {
                 "currency": "CNY",
                 "exchangeRates": { "CNY": 6.8 },
                 "sidebarTodayItems": ["cost", "requests"],
+                "showCacheHitRate": true,
                 "requestLogColumns": { "statusCode": true, "app": false },
                 "trendChartType": "area",
                 "rateSource": "auto",
@@ -1805,6 +1809,7 @@ mod tests {
             Some(&["cost".to_string(), "requests".to_string()][..])
         );
         assert_eq!(display.request_log_columns.get("app"), Some(&false));
+        assert_eq!(display.show_cache_hit_rate, Some(true));
         assert_eq!(display.trend_chart_type.as_deref(), Some("area"));
         assert_eq!(display.rate_source.as_deref(), Some("auto"));
         assert_eq!(display.auto_exchange_rates.get("CNY"), Some(&6.9));
@@ -1816,6 +1821,7 @@ mod tests {
                 "currency": "CNY",
                 "exchangeRates": { "CNY": 6.8 },
                 "sidebarTodayItems": ["cost", "requests"],
+                "showCacheHitRate": true,
                 "requestLogColumns": { "app": false, "statusCode": true },
                 "trendChartType": "area",
                 "rateSource": "auto",
@@ -1829,10 +1835,24 @@ mod tests {
         let hidden: UsageDisplaySettings =
             serde_json::from_value(serde_json::json!({ "sidebarTodayItems": [] }))
                 .expect("hidden today label");
+        assert_eq!(hidden.show_cache_hit_rate, None);
         assert_eq!(
             serde_json::to_value(&hidden).expect("serialize"),
             serde_json::json!({ "sidebarTodayItems": [] })
         );
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        let mut device = saved;
+        for visibility in [Some(true), Some(false), None] {
+            let display = device.usage_display.as_mut().expect("usage display");
+            display.show_cache_hit_rate = visibility;
+            display.sidebar_today_items = Some(vec!["hitRate".into()]);
+            write_settings_to_path(&path, &device, &AtomicBool::new(false)).expect("save");
+            let loaded = load_settings_from_path(&path);
+            assert!(!loaded.lossy);
+            assert_eq!(loaded.settings.usage_display, device.usage_display);
+        }
     }
 
     #[test]
