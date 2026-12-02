@@ -3,27 +3,23 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
+const primaryAction = "brand-action font-semibold";
+
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control text-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        // 旧变体都映射到 v7 的样式（不再有蓝色 / 绿色按钮）
-        default:
-          "border border-transparent bg-action font-semibold text-action-fg hover:bg-action-hover",
+        default: primaryAction,
         destructive:
-          "border border-transparent bg-danger text-white hover:brightness-110",
+          "border border-transparent bg-danger text-destructive-foreground hover:brightness-110",
         outline:
           "border border-border-strong bg-surface text-fg-1 hover:bg-subtle",
         secondary: "text-fg-2 hover:bg-subtle hover:text-fg-1",
         ghost: "text-fg-2 hover:bg-subtle hover:text-fg-1",
-        mcp: "border border-transparent bg-action font-semibold text-action-fg hover:bg-action-hover",
+        mcp: primaryAction,
         link: "text-action-text underline-offset-4 hover:underline",
-        // ── v7（tokens.css 的 btn-*）：一个视图只有一个实心按钮，其余用 neutral ──
-        // 中性实心：页头主操作（操作色，以后的主题色只改这一组变量）
-        // 主题色白字对比度偏低，统一 600 字重
-        solid:
-          "border border-transparent bg-action font-semibold text-action-fg hover:bg-action-hover",
+        solid: primaryAction,
         // 中性描边：卡片上的「切换」「添加」「设为默认」等
         neutral:
           "border border-border-strong bg-surface text-fg-1 hover:bg-subtle disabled:opacity-100 disabled:border-border disabled:bg-transparent disabled:text-fg-3",

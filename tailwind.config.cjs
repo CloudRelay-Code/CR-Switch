@@ -174,9 +174,9 @@ module.exports = {
         lg: "0.75rem",
         xl: "0.875rem",
         // v7：按钮、小控件、侧栏行 / 卡片、分段控件、输入框、弹层、通知条 / 对话框、抽屉
-        control: "6px",
-        panel: "10px",
-        dialog: "14px",
+        control: "9px",
+        panel: "14px",
+        dialog: "20px",
       },
       // 字号、控件高度随界面密度变（src/index.css 的 --fs-* / --h-*，<html data-density>）
       fontSize: {
@@ -219,8 +219,8 @@ module.exports = {
         card: "var(--h-card)",
       },
       fontFamily: {
-        // 使用与之前版本保持一致的系统字体栈
         sans: [
+          '"IBM Plex Sans"',
           "-apple-system",
           "BlinkMacSystemFont",
           '"SF Pro Text"',
@@ -237,6 +237,7 @@ module.exports = {
           "sans-serif",
         ],
         mono: [
+          '"JetBrains Mono"',
           "ui-monospace",
           "SFMono-Regular",
           '"SF Mono"',
