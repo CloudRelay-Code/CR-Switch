@@ -8,19 +8,143 @@ import { APP_IDS } from "@/config/appSpecs";
 const statusKey = ["cloudrelay", "status"] as const;
 const providersKey = ["providers"] as const;
 
+interface StatusRead {
+  order: number;
+  status: CloudRelayStatus;
+}
+
+interface StatusCommand {
+  order: number;
+  generation?: number;
+}
+
+function sameDirectory(a: CloudRelayStatus, b: CloudRelayStatus) {
+  return a.generation === b.generation && a.account?.id === b.account?.id;
+}
+
+function preserveSyncFailure(
+  next: CloudRelayStatus,
+  previous?: CloudRelayStatus,
+) {
+  if (
+    previous?.error === "syncFailed" &&
+    !next.error &&
+    sameDirectory(next, previous)
+  ) {
+    return { ...next, error: previous.error };
+  }
+  return next;
+}
+
+function withRecentCompatibility(
+  status: CloudRelayStatus,
+  read: StatusRead | undefined,
+  after: number,
+) {
+  if (!read || read.order <= after || !sameDirectory(status, read.status)) {
+    return status;
+  }
+  const keysById = new Map(read.status.keys.map((key) => [key.id, key]));
+  return {
+    ...status,
+    keys: status.keys.map((key) => {
+      const latest = keysById.get(key.id);
+      return latest ? { ...key, clients: latest.clients } : key;
+    }),
+  };
+}
+
 export function useCloudRelay() {
   const queryClient = useQueryClient();
   const processed = useRef<{ generation: number; accountId?: string }>();
+  const order = useRef(0);
+  const lastStartedRead = useRef(0);
+  const lastRead = useRef<StatusRead>();
+  const lastCommand = useRef<StatusCommand>();
+  const firstReadSettled = useRef<Promise<void>>();
+  const refreshOrder = useRef(0);
+
+  const latestStatus = useCallback(() => {
+    const cached = queryClient.getQueryData<CloudRelayStatus>(statusKey);
+    const read = lastRead.current?.status;
+    // A read may complete just before cancellation prevents its cache write.
+    return read && (!cached || read.generation > cached.generation)
+      ? read
+      : cached;
+  }, [queryClient]);
+  const beginCommand = (): StatusCommand => ({
+    order: ++order.current,
+    generation: latestStatus()?.generation,
+  });
+
+  const readStatus = useCallback(
+    async (context: { signal: AbortSignal }) => {
+      const initial = firstReadSettled.current;
+      // Let the first invocation finish restoring the account and its models,
+      // including when StrictMode briefly unsubscribes the initial observer.
+      const signal = initial ? context.signal : undefined;
+      if (initial) await initial;
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const readOrder = ++order.current;
+      lastStartedRead.current = readOrder;
+      const pending = cloudRelayApi.status();
+      firstReadSettled.current ??= pending.then(
+        () => {},
+        () => {},
+      );
+      const next = await pending;
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const previous = latestStatus();
+      if (previous && next.generation < previous.generation) return previous;
+      const selected = preserveSyncFailure(next, previous);
+      lastRead.current = { order: readOrder, status: selected };
+      return selected;
+    },
+    [latestStatus],
+  );
+
   const {
     data: status,
     error: statusError,
     refetch,
   } = useQuery({
     queryKey: statusKey,
-    queryFn: cloudRelayApi.status,
+    queryFn: readStatus,
     retry: false,
     refetchOnWindowFocus: true,
   });
+
+  const afterStatusReads = useCallback(
+    async <T>(update: () => T) => {
+      await firstReadSettled.current;
+      let started: number;
+      do {
+        started = lastStartedRead.current;
+        await queryClient.cancelQueries({ queryKey: statusKey });
+      } while (started !== lastStartedRead.current);
+      // Compare and write synchronously after cancellation has settled.
+      return update();
+    },
+    [queryClient],
+  );
+
+  const refreshStatus = useCallback(() => {
+    const refresh = ++refreshOrder.current;
+    return afterStatusReads(() => {
+      if (refresh !== refreshOrder.current) return;
+      const previous = latestStatus();
+      if (previous) {
+        const command = lastCommand.current;
+        const after =
+          command?.generation === previous.generation ? command.order : 0;
+        queryClient.setQueryData(
+          statusKey,
+          withRecentCompatibility(previous, lastRead.current, after),
+        );
+      }
+      return refetch();
+    });
+  }, [afterStatusReads, latestStatus, queryClient, refetch]);
 
   const clearPreviousAccount = useCallback(async () => {
     await queryClient.cancelQueries({ queryKey: providersKey });
@@ -43,14 +167,15 @@ export function useCloudRelay() {
   }, [queryClient]);
 
   const refreshProviders = useCallback(
-    async (next: CloudRelayStatus) => {
+    async (next: CloudRelayStatus, reconciled = false) => {
       if (next.phase === "checking") return;
       const previous = processed.current;
       const accountId = next.account?.id;
       if (
         previous &&
         (next.generation < previous.generation ||
-          (next.generation === previous.generation &&
+          (!reconciled &&
+            next.generation === previous.generation &&
             accountId === previous.accountId))
       )
         return;
@@ -63,79 +188,140 @@ export function useCloudRelay() {
     [clearPreviousAccount, queryClient],
   );
   const publish = useCallback(
-    async (next: CloudRelayStatus) => {
-      await queryClient.cancelQueries({ queryKey: statusKey });
-      const previous = queryClient.getQueryData<CloudRelayStatus>(statusKey);
-      if (previous && next.generation < previous.generation) return;
-      queryClient.setQueryData(statusKey, next);
-      await refreshProviders(next);
+    async (
+      next: CloudRelayStatus,
+      started: StatusCommand,
+      reconciled: boolean,
+    ) => {
+      const published = await afterStatusReads(() => {
+        const previous = latestStatus();
+        const command = lastCommand.current;
+        if (
+          previous &&
+          (next.generation < previous.generation ||
+            (next.generation === previous.generation &&
+              command?.generation === next.generation &&
+              command.order > started.order))
+        ) {
+          return;
+        }
+
+        // A read can see the new directory before reconcile has projected it.
+        // In that case the command has the completed model compatibility.
+        if (reconciled && next.generation !== started.generation) {
+          lastRead.current = undefined;
+        }
+        const withClients = withRecentCompatibility(
+          next,
+          lastRead.current,
+          started.order,
+        );
+        const status = reconciled
+          ? withClients
+          : preserveSyncFailure(withClients, previous);
+        queryClient.setQueryData(statusKey, status);
+        lastCommand.current = {
+          order: started.order,
+          generation: status.generation,
+        };
+        return status;
+      });
+      if (published) await refreshProviders(published, reconciled);
+      void refreshStatus().catch(() => {});
     },
-    [queryClient, refreshProviders],
+    [
+      afterStatusReads,
+      latestStatus,
+      queryClient,
+      refreshProviders,
+      refreshStatus,
+    ],
   );
   useEffect(() => {
     if (status) void refreshProviders(status);
   }, [refreshProviders, status]);
 
   const sync = useMutation({
-    mutationFn: cloudRelayApi.sync,
-    onSuccess: publish,
+    mutationFn: (_command: StatusCommand) => cloudRelayApi.sync(),
+    onSuccess: (next, command) => publish(next, command, true),
   });
 
   useEffect(() => {
     let disposed = false;
     const unlisten = listen("cloudrelay-status-changed", () => {
       if (disposed) return;
-      void cloudRelayApi
-        .status()
-        .then((next) => {
-          if (!disposed) return publish(next);
-        })
+      void refreshStatus().catch(() => {});
+      // Browser login emits after projection, even if a read already observed
+      // the same catalog generation while the rows were still being built.
+      void queryClient
+        .invalidateQueries({ queryKey: providersKey })
         .catch(() => {});
     });
     // Capture any update that happened before registration completed.
     void unlisten
       .then(() => {
-        if (!disposed)
-          return queryClient.invalidateQueries(
-            { queryKey: statusKey },
-            { cancelRefetch: false },
-          );
+        if (!disposed) return refreshStatus();
       })
       .catch(() => {});
     return () => {
       disposed = true;
       void unlisten.then((stop) => stop()).catch(() => {});
     };
-  }, [publish, queryClient]);
+  }, [queryClient, refreshStatus]);
 
-  const run = async (command: () => Promise<CloudRelayStatus>) =>
-    publish(await command());
+  const run = async (
+    command: () => Promise<CloudRelayStatus>,
+    reconciles: (next: CloudRelayStatus) => boolean = () => false,
+  ) => {
+    const started = beginCommand();
+    const next = await command();
+    await publish(next, started, reconciles(next));
+  };
 
   return {
     status: status && sync.isPending ? { ...status, syncing: true } : status,
     statusError,
-    refreshStatus: refetch,
+    refreshStatus,
     acknowledge: async () => {
       await cloudRelayApi.acknowledgeStartupPrompt();
-      queryClient.setQueryData<CloudRelayStatus>(
-        statusKey,
-        (current) => current && { ...current, noticePending: false },
-      );
+      await afterStatusReads(() => {
+        const read = lastRead.current;
+        if (read) {
+          lastRead.current = {
+            ...read,
+            status: { ...read.status, noticePending: false },
+          };
+        }
+        const previous = latestStatus();
+        if (previous) {
+          queryClient.setQueryData(statusKey, {
+            ...previous,
+            noticePending: false,
+          });
+        }
+      });
     },
     loginPassword: (email: string, password: string) =>
-      run(() => cloudRelayApi.password(email, password)),
-    verifyTotp: (code: string) => run(() => cloudRelayApi.verifyTotp(code)),
+      run(
+        () => cloudRelayApi.password(email, password),
+        (next) => Boolean(next.account),
+      ),
+    verifyTotp: (code: string) =>
+      run(
+        () => cloudRelayApi.verifyTotp(code),
+        () => true,
+      ),
     loginBrowser: async () => {
       try {
         await run(cloudRelayApi.browser);
       } catch (error) {
-        void refetch();
+        void refreshStatus().catch(() => {});
         throw error;
       }
     },
     cancelLogin: () => run(cloudRelayApi.cancel),
-    synchronize: sync.mutateAsync,
-    logout: () => run(cloudRelayApi.logout),
+    synchronize: () => sync.mutateAsync(beginCommand()),
+    logout: () => run(cloudRelayApi.logout, () => true),
     copy: cloudRelayApi.copy,
   };
 }

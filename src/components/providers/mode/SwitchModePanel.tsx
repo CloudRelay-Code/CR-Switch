@@ -88,6 +88,8 @@ interface SwitchModePanelProps extends ListCallbacks {
   onNeedsRouteHandled?: () => void;
   /** 正在看的那格变了：新增 / 编辑供应商按它选表单布局。需要是稳定的回调 */
   onViewChange?: (app: AppIdWith<"routeMode">, view: AppMode) => void;
+  recommendedProviderIds?: ReadonlySet<string>;
+  onCloudRelayModeChange?: () => Promise<unknown>;
 }
 
 /** Gemini CLI、Grok Build、Claude Desktop 没有聚合模式（Q6）：那一格隐藏，前两格位置不变。 */
@@ -112,6 +114,8 @@ export function SwitchModePanel({
   needsRouteRequest,
   onNeedsRouteHandled,
   onViewChange,
+  recommendedProviderIds,
+  onCloudRelayModeChange,
   ...listCallbacks
 }: SwitchModePanelProps) {
   const { t } = useTranslation();
@@ -119,7 +123,13 @@ export function SwitchModePanel({
   const appName = APP_DISPLAY_NAME[app];
   const modes = modesFor(app);
 
-  const { data: modeView } = useAppMode(app);
+  const { data: modeView, isPlaceholderData } = useAppMode(app);
+  const effectiveMode = isPlaceholderData ? undefined : modeView?.mode;
+  useEffect(() => {
+    if (effectiveMode) {
+      void onCloudRelayModeChange?.().catch(() => undefined);
+    }
+  }, [effectiveMode, onCloudRelayModeChange]);
   const active: AppMode =
     modeView && modes.includes(modeView.mode) ? modeView.mode : "direct";
   const directId = modeView?.directProviderId ?? null;
@@ -643,6 +653,7 @@ export function SwitchModePanel({
           providers={providers}
           currentProviderId={currentProviderId}
           appId={app}
+          recommendedProviderIds={recommendedProviderIds}
           isLoading={isLoading}
           onSwitch={(provider) => void onSwitch(provider)}
           switchMode={switchMode}

@@ -1,7 +1,7 @@
 import { neutralProviderLink } from "@/utils/providerLinks";
 import { resolveGeminiAuthKind } from "@/utils/providerMetaUtils";
 import { useMemo, useState, useEffect } from "react";
-import { GripVertical, ChevronDown, ChevronUp } from "lucide-react";
+import { GripVertical, ChevronDown, ChevronUp, Star } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { QueryKey } from "@tanstack/react-query";
 import type {
@@ -91,6 +91,7 @@ interface ProviderCardProps {
   presentation: CardPresentation;
   /** 用来决定官方订阅 / OAuth 额度是否自动查询 */
   isCurrent: boolean;
+  recommended?: boolean;
   onEdit: (provider: Provider) => void;
   onDelete: (provider: Provider) => void;
   onConfigureUsage: (provider: Provider) => void;
@@ -250,6 +251,7 @@ export function ProviderCard({
   appId,
   presentation,
   isCurrent,
+  recommended,
   onEdit,
   onDelete,
   onConfigureUsage,
@@ -574,6 +576,7 @@ export function ProviderCard({
         presentation.tone
           ? TONE_CLASS[presentation.tone]
           : "border-border bg-surface hover:border-border-strong hover:shadow-v7-sm",
+        recommended && "ring-2 ring-action",
         dragHandleProps?.isDragging && "cursor-grabbing shadow-v7-md",
       )}
     >
@@ -619,6 +622,12 @@ export function ProviderCard({
             >
               {cloudRelay && !cloudRelay.detached ? "CloudRelay" : providerName}
             </h3>
+            {recommended && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-caption font-semibold text-action-text">
+                <Star aria-hidden="true" className="size-3" />
+                {t("cloudrelay.recommended")}
+              </span>
+            )}
             {presentation.chips.map((chip) => (
               <CardChipBadge key={chip.key} chip={chip} />
             ))}

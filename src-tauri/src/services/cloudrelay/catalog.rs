@@ -17,6 +17,9 @@ pub struct CloudRelayAccount {
 #[serde(rename_all = "camelCase")]
 pub struct CloudRelayKey {
     pub id: String,
+    // 仅由公开状态填充，读取快照时忽略。
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub(crate) provider_id: Option<String>,
     pub name: String,
     pub group_name: Option<String>,
     pub platform: Option<String>,
@@ -119,6 +122,7 @@ impl WireKey {
         (
             CloudRelayKey {
                 id: id.to_string(),
+                provider_id: None,
                 name: self.name,
                 group_name: group.name,
                 platform: group.platform,

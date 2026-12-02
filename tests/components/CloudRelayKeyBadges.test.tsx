@@ -22,7 +22,11 @@ describe("CloudRelay key metadata", () => {
     expect(
       screen.getByText("OpenAI", { selector: "span" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("0×")).toBeInTheDocument();
+    const rateBadge = container.querySelector('[data-cloudrelay-badge="rate"]');
+    expect(rateBadge).toHaveTextContent("0×");
+    expect(
+      rateBadge?.querySelectorAll('svg.lucide-coins[aria-hidden="true"]'),
+    ).toHaveLength(1);
   });
 
   it("shows unavailable group information separately from a zero rate", () => {
