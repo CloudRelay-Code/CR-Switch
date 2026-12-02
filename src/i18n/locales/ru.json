@@ -133,6 +133,16 @@
     "retry": "Повторить",
     "required": "обязательно"
   },
+  "help": {
+    "title": "Помощь",
+    "description": "Если возникли вопросы по настройке или ошибки, найдите в WeChat указанный ниже ID.",
+    "contactTitle": "Связаться с автором CR-Switch",
+    "wechatId": "ID в WeChat",
+    "copyWechat": "Скопировать ID в WeChat",
+    "copied": "ID в WeChat скопирован",
+    "copyFailed": "Не удалось скопировать ID. Выделите его и скопируйте вручную.",
+    "contactHint": "Если нужна помощь, найдите в WeChat пользователя {{wechatId}}, чтобы связаться с автором CR-Switch."
+  },
   "firstRunNotice": {
     "title": "Добро пожаловать в CR-Switch",
     "bodyDefault": "CR-Switch позволяет переключаться между несколькими провайдерами Claude Code / Codex / Gemini CLI одним щелчком. Если у вас уже были настроены эти инструменты, CR-Switch сохранил текущую конфигурацию как провайдера с именем «default», чтобы ничего не потерялось.",

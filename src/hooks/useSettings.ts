@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@/lib/toast";
+import { authorContactToastOptions } from "@/lib/crSwitch";
 import { useQueryClient } from "@tanstack/react-query";
 import { providersApi, settingsApi } from "@/lib/api";
 import { syncCurrentProvidersLiveSafe } from "@/utils/postChangeSync";
@@ -164,6 +165,7 @@ export function useSettings(): UseSettingsResult {
             t("notifications.syncClaudePluginFailed", {
               defaultValue: "同步 Claude 插件失败",
             }),
+            authorContactToastOptions(t),
           );
         }
         return true;
@@ -176,6 +178,7 @@ export function useSettings(): UseSettingsResult {
           t("notifications.syncClaudePluginFailed", {
             defaultValue: "同步 Claude 插件失败",
           }),
+          authorContactToastOptions(t),
         );
         return false;
       }
@@ -296,6 +299,7 @@ export function useSettings(): UseSettingsResult {
             defaultValue: "保存设置失败: {{error}}",
             error: (error as Error)?.message ?? String(error),
           }),
+          authorContactToastOptions(t),
         );
         throw error;
       }
@@ -464,6 +468,7 @@ export function useSettings(): UseSettingsResult {
             defaultValue: "保存设置失败: {{error}}",
             error: (error as Error)?.message ?? String(error),
           }),
+          authorContactToastOptions(t),
         );
         throw error;
       }

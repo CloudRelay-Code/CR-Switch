@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, Github, Info, Loader2, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getVersion } from "@tauri-apps/api/app";
+import { AuthorContact } from "@/components/AuthorContact";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { settingsApi } from "@/lib/api";
@@ -122,6 +123,10 @@ export function AboutSection({ isPortable }: { isPortable: boolean }) {
             {t("whatsNew.recentTitle")}
           </Button>
         )}
+      </div>
+
+      <div className="px-5 py-4">
+        <AuthorContact />
       </div>
 
       <WhatsNewDialog

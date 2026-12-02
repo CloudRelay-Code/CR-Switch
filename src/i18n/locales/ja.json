@@ -133,6 +133,16 @@
     "retry": "再試行",
     "required": "必須"
   },
+  "help": {
+    "title": "ヘルプ",
+    "description": "設定についての質問やエラーがある場合は、WeChat で以下の ID を検索してください。",
+    "contactTitle": "CR-Switch の作者に連絡",
+    "wechatId": "WeChat ID",
+    "copyWechat": "WeChat ID をコピー",
+    "copied": "WeChat ID をコピーしました",
+    "copyFailed": "コピーできませんでした。WeChat ID を選択して手動でコピーしてください。",
+    "contactHint": "サポートが必要な場合は、WeChat で {{wechatId}} を検索して CR-Switch の作者に連絡してください。"
+  },
   "firstRunNotice": {
     "title": "CR-Switch へようこそ",
     "bodyDefault": "CR-Switch は Claude Code / Codex / Gemini CLI の複数プロバイダーをワンクリックで切り替えられるツールです。すでにこれらのツールを設定済みの場合、CR-Switch は現在の設定を「default」という名前のプロバイダーとして自動的に保存するので、既存の設定が失われることはありません。",

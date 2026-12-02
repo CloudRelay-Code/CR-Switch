@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
+import { authorContactHint } from "@/lib/crSwitch";
 import type { ImportStatus } from "@/hooks/useImportExport";
 
 interface ImportExportSectionProps {
@@ -191,6 +192,7 @@ function ImportStatusMessage({
             </p>
           ) : null}
           <p className="text-warning-text">{t("settings.importPartialHint")}</p>
+          <p>{authorContactHint(t)}</p>
         </div>
       </div>
     );
@@ -206,6 +208,7 @@ function ImportStatusMessage({
       <div className="space-y-1.5">
         <p className="font-semibold">{t("settings.importFailed")}</p>
         <p className="text-danger-text">{message}</p>
+        <p>{authorContactHint(t)}</p>
       </div>
     </div>
   );

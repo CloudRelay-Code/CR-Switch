@@ -81,4 +81,19 @@ describe("CloudRelay sign-in dialog", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(callbacks.onClose).toHaveBeenCalledOnce();
   });
+
+  it("shows the author's WeChat ID alongside a sign-in failure", async () => {
+    const callbacks = props();
+    callbacks.onBrowser.mockRejectedValueOnce("network");
+    render(<CloudRelayLoginDialog {...callbacks} />);
+    expect(screen.queryByText(/wyhh233/)).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "cloudrelay.signInBrowser" }),
+    );
+
+    const error = await screen.findByRole("alert");
+    expect(error).toHaveTextContent("cloudrelay.errors.network");
+    expect(error).toHaveTextContent("wyhh233");
+  });
 });

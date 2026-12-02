@@ -133,6 +133,16 @@
     "retry": "Yeniden dene",
     "required": "gerekli"
   },
+  "help": {
+    "title": "Yardım",
+    "description": "Yapılandırma sorunları veya hatalar için aşağıdaki WeChat kimliğini aratın.",
+    "contactTitle": "CR-Switch geliştiricisiyle iletişime geçin",
+    "wechatId": "WeChat kimliği",
+    "copyWechat": "WeChat kimliğini kopyala",
+    "copied": "WeChat kimliği kopyalandı",
+    "copyFailed": "Kopyalanamadı. WeChat kimliğini seçip elle kopyalayın.",
+    "contactHint": "Yardım için WeChat’te {{wechatId}} kimliğini aratarak CR-Switch geliştiricisiyle iletişime geçin."
+  },
   "firstRunNotice": {
     "title": "CR-Switch’e hoş geldiniz",
     "bodyDefault": "CR-Switch, tek bir tıklamayla birden fazla Claude Code / Codex / Gemini CLI sağlayıcısı arasında geçiş yapmanızı sağlar. Bu araçları zaten yapılandırdıysanız, CR-Switch mevcut kurulumunuzu \"varsayılan\" adlı bir sağlayıcı olarak kaydetmiştir, böylece önceki yapılandırmalarınızın hiçbiri kaybolmaz.",

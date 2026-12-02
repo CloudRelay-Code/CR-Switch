@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Layers } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { authorContactToastOptions } from "@/lib/crSwitch";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { UniversalProviderCard } from "./UniversalProviderCard";
 import { UniversalProviderFormModal } from "./UniversalProviderFormModal";
@@ -79,6 +80,7 @@ export function UniversalProviderPanel() {
           t("universalProvider.saveError", {
             defaultValue: "保存统一供应商失败",
           }),
+          authorContactToastOptions(t),
         );
       }
     },
@@ -104,6 +106,7 @@ export function UniversalProviderPanel() {
           t("universalProvider.saveAndSyncError", {
             defaultValue: "保存并同步失败",
           }),
+          authorContactToastOptions(t),
         );
       }
     },
@@ -147,6 +150,7 @@ export function UniversalProviderPanel() {
         t("universalProvider.syncError", {
           defaultValue: "同步统一供应商失败",
         }),
+        authorContactToastOptions(t),
       );
     } finally {
       setSyncConfirm({ open: false, id: "", name: "" });

@@ -8,6 +8,7 @@ import {
   ChartColumn,
   ChevronsLeft,
   ChevronsRight,
+  CircleHelp,
   Database,
   Folder,
   Globe,
@@ -42,6 +43,18 @@ import {
   type SidebarTodayItem,
 } from "@/components/usage/format";
 import { useSidebarStatus, type AppNavStatus } from "@/hooks/useSidebarStatus";
+import { AuthorContact } from "@/components/AuthorContact";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { DRAG_REGION_ATTR, DRAG_REGION_STYLE, isMac } from "@/lib/platform";
 import { cn } from "@/lib/utils";
@@ -68,7 +81,7 @@ interface SidebarProps {
 type DirectoryProps = SidebarProps & { collapsed: boolean };
 
 /**
- * 主导航（v7）：顶条 44 → 应用列表（唯一滚动的区域）→ 全局 6 项（贴底）→ 底栏「应用 · 设置」。
+ * 主导航（v7）：顶条 44 → 应用列表（唯一滚动的区域）→ 全局入口（贴底）→ 底栏「应用 · 设置」。
  * 进入设置后整条侧栏换成设置目录。收起时按界面密度收成紧凑 / 舒适图标轨（见 useSidebarCollapsed）；
  * 展开 / 收起时宽度一步到位，边缘的滑动由盖板的 transform 动画画出（见 useSidebarCollapsed），文字不换行、被裁掉而不是挤成两行。
  * 收起时各行只剩图标，名字由 HoverTip 从右侧报；展开时文字可见，不再挂提示。
@@ -345,6 +358,7 @@ function MainDirectory({
             onClick={() => onSelectPage(item.page)}
           />
         ))}
+        <HelpNavItem collapsed={collapsed} />
       </div>
 
       {/* 和上面那条分隔线同样缩进、上下各留 6px，选中的最后一项不会贴着线 */}
@@ -539,6 +553,7 @@ function NavItem({
   trailingLabel,
   alert,
   dot = false,
+  opensDialog = false,
   onClick,
 }: {
   collapsed: boolean;
@@ -556,8 +571,10 @@ function NavItem({
   alert?: string;
   /** 圆点：有更新 */
   dot?: boolean;
-  onClick: () => void;
+  opensDialog?: boolean;
+  onClick?: () => void;
 }) {
+  const NavButton = opensDialog ? DialogTrigger : "button";
   const ring = selected ? "border-selected" : "border-sidebar";
   const trailingLines =
     trailing == null ? [] : Array.isArray(trailing) ? trailing : [trailing];
@@ -599,7 +616,7 @@ function NavItem({
         side="right"
         disableHoverableContent
       >
-        <button
+        <NavButton
           type="button"
           onClick={onClick}
           aria-label={title ?? accessibleName}
@@ -610,7 +627,7 @@ function NavItem({
           )}
         >
           {glyph(20)}
-        </button>
+        </NavButton>
       </HoverTip>
     );
   }
@@ -629,7 +646,7 @@ function NavItem({
       side={compact ? "top" : "right"}
       disableHoverableContent
     >
-      <button
+      <NavButton
         type="button"
         onClick={onClick}
         aria-label={trailingLabel ? accessibleName : undefined}
@@ -673,8 +690,40 @@ function NavItem({
             className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger"
           />
         )}
-      </button>
+      </NavButton>
     </HoverTip>
+  );
+}
+
+function HelpNavItem({ collapsed }: { collapsed: boolean }) {
+  const { t } = useTranslation();
+
+  return (
+    <Dialog>
+      <NavItem
+        collapsed={collapsed}
+        selected={false}
+        opensDialog
+        icon={CircleHelp}
+        label={t("help.title")}
+      />
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{t("help.title")}</DialogTitle>
+          <DialogDescription>{t("help.description")}</DialogDescription>
+        </DialogHeader>
+        <div className="px-6 pb-2">
+          <AuthorContact />
+        </div>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="outline">
+              {t("common.close")}
+            </Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -742,6 +791,7 @@ function SettingsDirectory({
             onClick={() => onSelectSettingsSection(section)}
           />
         ))}
+        <HelpNavItem collapsed={collapsed} />
       </div>
       {!collapsed && version && (
         <div className="shrink-0 px-4 pb-4 text-caption text-fg-3">

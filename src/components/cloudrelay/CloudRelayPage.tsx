@@ -9,6 +9,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { authorContactHint } from "@/lib/crSwitch";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -118,26 +119,32 @@ export function CloudRelayPage({
         </header>
 
         <div aria-live="polite" className="space-y-1 text-sm">
-          {statusUnavailable ? (
-            <div className="space-y-1">
-              <p role="alert" className="text-danger-text">
-                {t("cloudrelay.errors.generic")}
-              </p>
-              <Button variant="outline" size="sm" onClick={onRetryStatus}>
-                {t("cloudrelay.sync")}
-              </Button>
-            </div>
-          ) : (
-            checking && (
-              <p role="status" className="text-fg-2">
-                {t("cloudrelay.checking")}
-              </p>
-            )
-          )}
-          {status?.error && (
-            <p role="alert" className="text-danger-text">
-              {t(cloudRelayErrorKey(status.error))}
+          {!statusUnavailable && checking && (
+            <p role="status" className="text-fg-2">
+              {t("cloudrelay.checking")}
             </p>
+          )}
+          {(statusUnavailable || status?.error) && (
+            <div className="space-y-1">
+              <div role="alert" className="space-y-1">
+                {statusUnavailable && (
+                  <p className="text-danger-text">
+                    {t("cloudrelay.errors.generic")}
+                  </p>
+                )}
+                {status?.error && (
+                  <p className="text-danger-text">
+                    {t(cloudRelayErrorKey(status.error))}
+                  </p>
+                )}
+                <p className="text-fg-2">{authorContactHint(t)}</p>
+              </div>
+              {statusUnavailable && (
+                <Button variant="outline" size="sm" onClick={onRetryStatus}>
+                  {t("cloudrelay.sync")}
+                </Button>
+              )}
+            </div>
           )}
           {status?.account && !status.persistent && (
             <p className="text-fg-2">{t("cloudrelay.memoryOnly")}</p>

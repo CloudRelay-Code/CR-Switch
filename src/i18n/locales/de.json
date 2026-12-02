@@ -133,6 +133,16 @@
     "retry": "Erneut versuchen",
     "required": "erforderlich"
   },
+  "help": {
+    "title": "Hilfe",
+    "description": "Suchen Sie bei Konfigurationsfragen oder Fehlern in WeChat nach der unten stehenden ID.",
+    "contactTitle": "Den Autor von CR-Switch kontaktieren",
+    "wechatId": "WeChat-ID",
+    "copyWechat": "WeChat-ID kopieren",
+    "copied": "WeChat-ID kopiert",
+    "copyFailed": "Kopieren fehlgeschlagen. Wählen Sie die WeChat-ID aus und kopieren Sie sie manuell.",
+    "contactHint": "Wenn Sie Hilfe brauchen, suchen Sie in WeChat nach {{wechatId}}, um den Autor von CR-Switch zu kontaktieren."
+  },
   "firstRunNotice": {
     "title": "Willkommen bei CR-Switch",
     "bodyDefault": "Mit CR-Switch wechseln Sie mit einem Klick zwischen mehreren Anbietern für Claude Code / Codex / Gemini CLI. Wenn Sie diese Tools bereits konfiguriert hatten, hat CR-Switch Ihre bestehende Einrichtung als Anbieter mit dem Namen „default“ gespeichert, sodass keine Ihrer bisherigen Konfigurationen verloren geht.",

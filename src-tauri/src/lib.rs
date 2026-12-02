@@ -112,6 +112,7 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 pub(crate) const REPOSITORY_URL: &str = include_str!("../../src/config/crSwitchRepository.txt");
+const AUTHOR_WECHAT_ID: &str = include_str!("../../src/config/crSwitchAuthorWechat.txt");
 
 #[cfg(target_os = "windows")]
 fn set_windows_app_user_model_id(app: &tauri::AppHandle) {
@@ -2263,6 +2264,15 @@ fn is_chinese_locale() -> bool {
         .unwrap_or(false)
 }
 
+fn startup_author_contact() -> String {
+    let wechat_id = AUTHOR_WECHAT_ID.trim();
+    if is_chinese_locale() {
+        format!("如需帮助，请在微信搜索 {wechat_id} 联系 CR-Switch 作者。")
+    } else {
+        format!("For help, search for {wechat_id} in WeChat to contact the CR-Switch author.")
+    }
+}
+
 /// 显示迁移错误对话框
 /// 返回 true 表示用户选择重试，false 表示用户选择退出
 fn show_migration_error_dialog(app: &tauri::AppHandle, error: &str) -> bool {
@@ -2303,8 +2313,9 @@ fn show_migration_error_dialog(app: &tauri::AppHandle, error: &str) -> bool {
 
     // 使用 blocking_show 同步等待用户响应
     // OkCancelCustom: 第一个按钮（重试）返回 true，第二个按钮（退出）返回 false
+    let contact = startup_author_contact();
     app.dialog()
-        .message(&message)
+        .message(format!("{message}\n\n{contact}"))
         .title(title)
         .kind(MessageDialogKind::Error)
         .buttons(MessageDialogButtons::OkCancelCustom(
@@ -2369,8 +2380,9 @@ fn show_database_init_error_dialog(
         "Exit"
     };
 
+    let contact = startup_author_contact();
     app.dialog()
-        .message(&message)
+        .message(format!("{message}\n\n{contact}"))
         .title(title)
         .kind(MessageDialogKind::Error)
         .buttons(MessageDialogButtons::OkCancelCustom(

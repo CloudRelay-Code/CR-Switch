@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "@/lib/toast";
+import { authorContactToastOptions } from "@/lib/crSwitch";
 import { providersApi, sessionsApi, settingsApi, type AppId } from "@/lib/api";
 import type { DeleteSessionOptions } from "@/lib/api/sessions";
 import type { ProviderEditorSave, SwitchResult } from "@/lib/api/providers";
@@ -187,6 +188,7 @@ export const useAddProviderMutation = (appId: AppId) => {
           defaultValue: "添加供应商失败: {{error}}",
           error: detail,
         }),
+        authorContactToastOptions(t),
       );
     },
     onSettled: async () => {
@@ -262,6 +264,7 @@ export const useUpdateProviderMutation = (appId: AppId) => {
           defaultValue: "更新供应商失败: {{error}}",
           error: detail,
         }),
+        authorContactToastOptions(t),
       );
     },
     onSettled: async () => {
@@ -439,11 +442,13 @@ export const useSwitchProviderMutation = (appId: AppId) => {
       toast.error(
         t("notifications.switchFailedTitle", { defaultValue: "切换失败" }),
         {
-          description: t("notifications.switchFailed", {
-            defaultValue: "切换失败：{{error}}",
-            error: detail,
-          }),
-          duration: 6000,
+          ...authorContactToastOptions(
+            t,
+            t("notifications.switchFailed", {
+              defaultValue: "切换失败：{{error}}",
+              error: detail,
+            }),
+          ),
           action: {
             label: t("common.copy", { defaultValue: "复制" }),
             onClick: () => {

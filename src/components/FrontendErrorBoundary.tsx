@@ -1,6 +1,7 @@
 import React from "react";
 import { RefreshCw, TriangleAlert } from "lucide-react";
 import i18n from "i18next";
+import { AuthorContact } from "@/components/AuthorContact";
 import { reportFrontendError } from "@/lib/frontendLogger";
 import { Button } from "@/components/ui/button";
 
@@ -53,6 +54,7 @@ export class FrontendErrorBoundary extends React.Component<
               </p>
             </div>
           </div>
+          <AuthorContact />
           <Button className="w-full" onClick={() => window.location.reload()}>
             <RefreshCw className="mr-2 size-4" />
             {i18n.t("errors.reloadInterface", {

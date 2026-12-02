@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
+import { authorContactToastOptions } from "@/lib/crSwitch";
 import { useTranslation } from "react-i18next";
 import {
   piApi,
@@ -75,7 +76,7 @@ export function useProviderActions(
           t("notifications.syncClaudePluginFailed", {
             defaultValue: "同步 Claude 插件失败",
           });
-        toast.error(detail, { duration: 4200 });
+        toast.error(detail, authorContactToastOptions(t));
       }
     },
     [activeApp, t],
@@ -423,6 +424,7 @@ export function useProviderActions(
             t("notifications.openclawDefaultModelSetFailed", {
               defaultValue: "设置默认模型失败",
             }),
+          authorContactToastOptions(t),
         );
       }
     },
@@ -490,7 +492,7 @@ export function useProviderActions(
           t("notifications.openclawDefaultModelSetFailed", {
             defaultValue: "设置默认模型失败",
           });
-        toast.error(detail);
+        toast.error(detail, authorContactToastOptions(t));
       }
     },
     [activeApp, queryClient, setOpenCodeDefaultModel, t],

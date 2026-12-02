@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { exit } from "@tauri-apps/plugin-process";
 import { Database, ExternalLink, FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { AuthorContact } from "@/components/AuthorContact";
 import { Button } from "@/components/ui/button";
 import { RELEASES_URL } from "@/lib/crSwitch";
 
@@ -52,6 +53,7 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
             )}
           </div>
         )}
+        <AuthorContact />
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"

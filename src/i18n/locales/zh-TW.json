@@ -133,6 +133,16 @@
     "retry": "重試",
     "required": "必填"
   },
+  "help": {
+    "title": "說明",
+    "description": "遇到設定問題或錯誤時，可以在 WeChat 搜尋下方的帳號。",
+    "contactTitle": "聯絡 CR-Switch 作者",
+    "wechatId": "WeChat 帳號",
+    "copyWechat": "複製 WeChat 帳號",
+    "copied": "已複製 WeChat 帳號",
+    "copyFailed": "複製失敗，請手動選取並複製帳號。",
+    "contactHint": "如需協助，請在 WeChat 搜尋 {{wechatId}} 聯絡 CR-Switch 作者。"
+  },
   "firstRunNotice": {
     "title": "歡迎使用 CR-Switch",
     "bodyDefault": "CR-Switch 可以協助您在 Claude Code / Codex / Gemini CLI 的多個供應商之間一鍵切換。如果您之前已經設定過這些工具，CR-Switch 會自動將現有設定儲存為名為 default 的供應商，確保您的設定不會遺失。",

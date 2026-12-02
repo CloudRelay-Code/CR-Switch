@@ -274,6 +274,71 @@ describe("App integration with MSW", () => {
     localStorage.removeItem("cc-switch-last-app");
   });
 
+  it("opens Help without leaving the provider page and copies the author's WeChat ID", async () => {
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    const copy = vi.fn();
+    server.use(
+      http.post(
+        "http://tauri.local/copy_text_to_clipboard",
+        async ({ request }) => {
+          copy(await request.json());
+          return HttpResponse.json(null);
+        },
+      ),
+    );
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    expect(await screen.findByTestId("provider-list")).toBeVisible();
+
+    const navigation = within(
+      screen.getByRole("navigation", { name: "nav.mainLabel" }),
+    );
+    const help = navigation.getByRole("button", { name: "help.title" });
+    fireEvent.click(help);
+    const dialog = await screen.findByRole("dialog", { name: "help.title" });
+    expect(within(dialog).getByText("wyhh233")).toBeVisible();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "help.copyWechat" }),
+    );
+    await waitFor(() => expect(copy).toHaveBeenCalledWith({ text: "wyhh233" }));
+    expect(await within(dialog).findByText("help.copied")).toBeVisible();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "common.close" }),
+    );
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(help).toHaveFocus();
+    expect(await screen.findByTestId("provider-list")).toBeVisible();
+
+    fireEvent.click(navigation.getByRole("button", { name: "nav.settings" }));
+    fireEvent.click(navigation.getByRole("button", { name: "help.title" }));
+    expect(
+      await screen.findByRole("dialog", { name: "help.title" }),
+    ).toBeVisible();
+  });
+
+  it("keeps the provider switch error and offers the author's WeChat ID", async () => {
+    server.use(
+      http.post("http://tauri.local/switch_provider", () =>
+        HttpResponse.text("cannot write client config", { status: 500 }),
+      ),
+    );
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    fireEvent.click(await screen.findByText("switch"));
+
+    await waitFor(() => {
+      const [title, options] = toastErrorMock.mock.lastCall ?? [];
+      expect(title).toBe("切换失败");
+      expect(options.description).toContain("cannot write client config");
+      expect(options.description).toContain("wyhh233");
+      expect(options.action.label).toBe("复制");
+    });
+  });
+
   it("covers basic provider flows via real hooks", async () => {
     const { default: App } = await import("@/App");
     renderApp(App);
@@ -1265,7 +1330,9 @@ describe("App integration with MSW", () => {
       expect(toastErrorMock).toHaveBeenCalledWith(
         "notifications.removeFromConfigFailed",
         expect.objectContaining({
-          description: "kimi.error.defaultModelInUse",
+          description: expect.stringMatching(
+            /^kimi\.error\.defaultModelInUse\s+.*wyhh233/,
+          ),
         }),
       ),
     );

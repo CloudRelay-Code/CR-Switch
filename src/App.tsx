@@ -33,6 +33,7 @@ import { piApi } from "@/lib/api/pi";
 import { providersApi } from "@/lib/api/providers";
 import { settingsApi } from "@/lib/api/settings";
 import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
+import { authorContactToastOptions } from "@/lib/crSwitch";
 import { isCloudRelayKeyRecommended } from "@/lib/cloudrelay/recommendations";
 import type { AppId, ProviderSwitchEvent } from "@/lib/api";
 import { checkAllEnvConflicts, checkEnvConflicts } from "@/lib/api/env";
@@ -1201,10 +1202,10 @@ function App() {
               : "") || detail;
         // 默认模型可能在客户端里改过、页面还是旧的：失败了也重读，让「默认」和移除按钮跟上
         void refreshAdditiveLiveState(activeApp).catch(() => undefined);
-        toast.error(t("notifications.removeFromConfigFailed"), {
-          description: description || t("common.unknown"),
-          closeButton: true,
-        });
+        toast.error(
+          t("notifications.removeFromConfigFailed"),
+          authorContactToastOptions(t, description || t("common.unknown")),
+        );
         return;
       }
       await refreshAdditiveLiveState(activeApp);
@@ -1494,7 +1495,7 @@ function App() {
     } catch (error) {
       toast.error(
         t("settings.saveFailedGeneric", { defaultValue: "保存失败，请重试" }),
-        { description: extractErrorMessage(error) || undefined },
+        authorContactToastOptions(t, extractErrorMessage(error)),
       );
     }
   };
@@ -1860,7 +1861,10 @@ function App() {
     switch (currentView) {
       case "cloudrelay": {
         const showError = (error: unknown) => {
-          toast.error(t(cloudRelayErrorKey(error)));
+          toast.error(
+            t(cloudRelayErrorKey(error)),
+            authorContactToastOptions(t),
+          );
         };
         return (
           <CloudRelayPage

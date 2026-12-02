@@ -6,6 +6,8 @@
 
 CR-Switch is an open-source project maintained by volunteers. We're happy to help, but please use the right channel so we can respond efficiently.
 
+For configuration questions or errors, search for **wyhh233** in WeChat to contact the CR-Switch author.
+
 ### Before Asking
 
 1. **Read the [FAQ](https://github.com/CloudRelay-Code/CR-Switch#faq)** — most common questions are answered there.
@@ -36,6 +38,8 @@ CR-Switch is an open-source project maintained by volunteers. We're happy to hel
 ## 如何获取帮助
 
 CR-Switch 是一个由志愿者维护的开源项目。我们很乐意提供帮助，但请使用合适的渠道，以便我们高效响应。
+
+遇到配置问题或报错时，可以在微信搜索 **wyhh233** 联系 CR-Switch 作者。
 
 ### 提问之前
 
