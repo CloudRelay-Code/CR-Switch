@@ -1031,8 +1031,36 @@ git add docs/plans/2026-12-02-cloudrelay-provider-editing.md
 git commit -m "docs(cloudrelay): record editable provider verification"
 ```
 
-## 计划交付记录
+## 实施与验证记录
 
-- 需求已经用户最终确认。
-- 本文档给出存储、字段合并、保存入口、active 写回和 UI 验收任务。
-- 实施阶段按上述任务产生代码与回归证据。
+2026 年 12 月 2 日在 `cr/cloudrelay-provider-editing` 完成实现，功能提交为 `3817167d`。
+
+| 检查                                                                                                                                                                    | 结果                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `pnpm test:unit`                                                                                                                                                        | 365 个文件，4,844 项通过          |
+| `cargo nextest run --locked --manifest-path src-tauri/Cargo.toml --profile ci`                                                                                          | 5,477 项通过，12 项按仓库配置跳过 |
+| `pnpm typecheck`、`pnpm knip`、修改文件的 Prettier 检查                                                                                                                 | 通过                              |
+| `cargo fmt --check --manifest-path src-tauri/Cargo.toml`、`cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`git diff --check` | 通过                              |
+
+自动化覆盖 18 个客户端的受管编辑入口和原生配置投影。Codex 直连注入文件发布、数据库保存和启用记录写入失败，恢复后核对原生配置、本地覆盖和原凭据引用。Route 和 Stack 回归核对保存后的模型目录发布。
+
+### 配置行为
+
+- 逐字段覆盖由客户端和 CloudRelay 条目共同定位。同步刷新条目中的站点字段，重新启用时应用最新有效配置。账号连接与协议更新继续沿用已有启用规则。
+- WorkBuddy 的 CloudRelay 条目对应一个原生模型槽位，模型选择和手填都会更新该槽位。
+- OpenCode 只填写一项模型上限且另一项为空时补齐缺失字段。上下文默认 65,536，输出默认 8,192。
+
+### Linux 隔离桌面验收
+
+使用回环 HTTPS 模拟网关、临时系统凭据存储和客户端配置目录。通过实际桌面界面打开 OpenCode 卡片，修改模型 ID、显示名称、上下文、推理和图片输入。保存未启用条目后，首次启用写入修改值，再次保存立即更新原生配置。随后的重启、同步和重新启用保留本地修改，并在重新启用时写入站点新增的模型。目录暂空时，手填模型仍能发出请求。
+
+| 验收对象                           | 请求来源和结果                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| OpenCode 1.19.6、Codex CLI 0.159.2 | 客户端进程读取修改后的配置，通过 `/v1/responses` 收到 HTTP 200                         |
+| Pi、CodeBuddy                      | 使用生成的原生配置分别通过 `/v1/responses`、`/v1/chat/completions` 收到 HTTP 200       |
+| WorkBuddy 内嵌引擎 2.176.0         | 内嵌引擎使用修改后的模型 ID，通过 `/v1/chat/completions` 收到 HTTP 200                 |
+| Claude Route 和 Stack              | CR-Switch 本机代理将修改后的模型转发到 `/v1/chat/completions`，两种模式均收到 HTTP 200 |
+
+共 20 项桌面检查通过，包含 9 次 HTTP 200。WorkBuddy 和 CodeBuddy 更新模型选择引用，并在重启和重新启用后保留新模型 ID。原生配置回读、SQL 导出、SQLite 及其 WAL 和 16 个应用数据文件中均未检出合成 Key。
+
+验收构建使用 `pnpm tauri build --debug --no-bundle --features test-hooks`，编译时将 `CR_SWITCH_CLOUDRELAY_TEST_ORIGIN` 指向回环夹具。验收二进制的 SHA-256 为 `8af16645502eefd2d43e9849a7b1b782b569920b9ac0e54af4fff74767485db7`。本机记录位于 `/tmp/cr-switch-edit-desktop-smoke-final.log`。桌面运行验证在 Linux x86_64 上完成。
