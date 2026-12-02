@@ -673,6 +673,7 @@ export function RequestLogTable({
                 const pin = pinFor(id, "head");
                 return (
                   <th
+                    scope="col"
                     key={id}
                     ref={index === 0 ? firstHeadRef : undefined}
                     className={cn(

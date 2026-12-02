@@ -28,8 +28,7 @@ interface UsageHeroProps {
   providerName?: string;
   model?: string;
   refreshIntervalMs: number;
-  /** 窄容器下指标排成两列 */
-  compact?: boolean;
+  showCacheHitRate?: boolean;
   /** 选中的指标就是下方趋势图 / 热力图画的指标 */
   metric: UsageMetric;
   onMetricChange: (metric: UsageMetric) => void;
@@ -89,7 +88,7 @@ function pickSummary(
 
 /**
  * 指标格：整格是一个按下态按钮（铺满整格、放在内容底下），内容层不接指针事件，
- * 只有「?」接——按钮里不能再套按钮。选中的格子是实心底色，其余透明。
+ * 只有「?」和数值提示接指针事件，避免在按钮里嵌套帮助按钮。
  */
 function MetricCell({
   label,
@@ -107,27 +106,20 @@ function MetricCell({
   onSelect: () => void;
 }) {
   return (
-    <div className="group relative min-w-0 px-4 pb-3.5 pt-2.5">
+    <div className="usage-metric group relative min-w-0">
       <button
         type="button"
         aria-pressed={selected}
         aria-label={`${label} ${value}`}
         onClick={onSelect}
-        className={cn(
-          "absolute inset-0 transition-[background-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          // 选中：底边一道 2px 正文色线，下半像素压住分隔线，和它在同一水平线上；不再用底色
-          // 悬停用 group：鼠标在数字上（数字接指针事件、显示完整值）时整格也要变色
-          selected
-            ? "shadow-[inset_0_-1px_0_var(--text-1),0_1px_0_var(--text-1)]"
-            : "group-hover:bg-sidebar",
-        )}
+        className="usage-metric-button absolute inset-0 rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
       />
-      <div className="pointer-events-none relative flex min-w-0 flex-col gap-0.5">
-        <div className="flex h-[18px] min-w-0 items-center gap-0.5">
+      <div className="usage-metric-content pointer-events-none relative">
+        <div className="flex min-w-0 items-center gap-0.5">
           <span
             className={cn(
-              "truncate text-caption",
-              selected ? "text-fg-1" : "text-fg-2",
+              "text-body",
+              selected ? "font-semibold text-fg-1" : "text-fg-2",
             )}
           >
             {label}
@@ -148,9 +140,8 @@ function MetricCell({
             aria-hidden="true"
             onClick={onSelect}
             className={cn(
-              "max-w-full self-start truncate text-metric leading-7 tabular-nums",
+              "usage-metric-value min-w-0 truncate font-mono tabular-nums",
               title && "pointer-events-auto",
-              selected ? "text-fg-1" : "text-fg-2",
             )}
           >
             {value}
@@ -162,9 +153,7 @@ function MetricCell({
 }
 
 /**
- * Tokens 的一个组成部分：展开行里的一格，和上面的指标格同列、同内边距；
- * 标签在上、数值在下，「?」跟在标签后面。数值不截断。
- * 不加底色：灰底已经表示「选中」，这一行只靠更小的字号和灰字表示是二级指标。
+ * Tokens 的一个组成部分，悬停可读完整数值。
  */
 function SubMetric({
   label,
@@ -180,8 +169,8 @@ function SubMetric({
   help?: { title: string; body: string };
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 px-4 py-2.5">
-      <span className="flex h-[18px] items-center gap-0.5 whitespace-nowrap text-caption text-fg-3">
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="flex items-center gap-0.5 text-caption text-fg-3">
         {label}
         {help && <HelpTip title={help.title}>{help.body}</HelpTip>}
       </span>
@@ -200,9 +189,7 @@ function SubMetric({
 }
 
 /**
- * 指标条（概览面板顶部）：总成本、总请求数、真实消耗 Tokens、缓存命中率 4 格等宽，
- * 点一格切换下方图表的指标。Tokens 的 4 个组成部分（新增输入、输出、缓存写入、缓存命中）
- * 是可选的展示项：默认收起，点分隔线正中的箭头展开成第二行，和上面 4 列对齐。
+ * 选择指标会切换同一范围的图表，Tokens 可以展开看四项用量的构成。
  */
 export function UsageHero({
   range,
@@ -210,7 +197,7 @@ export function UsageHero({
   providerName,
   model,
   refreshIntervalMs,
-  compact = false,
+  showCacheHitRate = false,
   metric,
   onMetricChange,
 }: UsageHeroProps) {
@@ -255,7 +242,6 @@ export function UsageHero({
   const tokens = (value: number) => formatTokensCompact(value, locale);
   // 悬停看完整数字；加载中、没有数据时格子里是「…」「—」，不提示
   const exact = (text: string | undefined) => (placeholder ? undefined : text);
-  const columns = compact ? "grid-cols-2" : "grid-cols-4";
 
   const cacheWriteHelp =
     cacheWriteState === "na"
@@ -267,9 +253,9 @@ export function UsageHero({
   return (
     <section
       aria-label={t("usage.metrics.label")}
-      className="relative z-10 border-b border-border"
+      className="usage-panel usage-summary"
     >
-      <div className={cn("grid", columns)}>
+      <div className="usage-metric-list">
         <MetricCell
           label={t("usage.totalCost")}
           value={placeholder ?? (totalCost == null ? "—" : money(totalCost, 2))}
@@ -296,20 +282,39 @@ export function UsageHero({
           selected={metric === "tokens"}
           onSelect={() => onMetricChange("tokens")}
         />
-        <MetricCell
-          label={t("usage.cacheHitRate")}
-          help={{
-            title: t("usage.metrics.hitRateHelpTitle"),
-            body: t("usage.metrics.hitRateHelp"),
-          }}
-          value={
-            placeholder ?? (hitRateKnown ? formatHitRatePercent(hitRate) : "—")
-          }
-          selected={metric === "hitRate"}
-          onSelect={() => onMetricChange("hitRate")}
-        />
+        {showCacheHitRate && (
+          <MetricCell
+            label={t("usage.cacheHitRate")}
+            help={{
+              title: t("usage.metrics.hitRateHelpTitle"),
+              body: t("usage.metrics.hitRateHelp"),
+            }}
+            value={
+              placeholder ??
+              (hitRateKnown ? formatHitRatePercent(hitRate) : "—")
+            }
+            selected={metric === "hitRate"}
+            onSelect={() => onMetricChange("hitRate")}
+          />
+        )}
       </div>
 
+      <button
+        type="button"
+        aria-expanded={moreOpen}
+        aria-controls={moreId}
+        onClick={() => setMoreOpen((open) => !open)}
+        className="usage-breakdown-trigger flex w-full items-center justify-between gap-2 rounded-control px-3 py-2 text-caption font-medium text-fg-2 hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        {t("usage.metrics.more")}
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            "h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none",
+            moreOpen && "rotate-180",
+          )}
+        />
+      </button>
       {/* 展开 / 收起：0fr ↔ 1fr 过渡高度；收起时整行 inert，里面的「?」不进 Tab 顺序 */}
       <div
         id={moreId}
@@ -320,7 +325,7 @@ export function UsageHero({
         {...(moreOpen ? {} : { inert: "" })}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className={cn("grid border-t border-border", columns)}>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 border-t border-border px-3 py-3">
             <SubMetric
               label={t("usage.freshInput")}
               value={placeholder ?? tokens(input)}
@@ -361,27 +366,6 @@ export function UsageHero({
           </div>
         </div>
       </div>
-
-      {/* 展开按钮压在面板分隔线正中（24 见方的圆，上下各占 12）：上面的指标格底部留 14、下面的图表顶部留 20，都盖得住它；展开时子指标行不另留。
-          只有箭头，名字放 aria-label 和悬停提示 */}
-      <HoverTip content={t("usage.metrics.more")}>
-        <button
-          type="button"
-          aria-label={t("usage.metrics.more")}
-          aria-expanded={moreOpen}
-          aria-controls={moreId}
-          onClick={() => setMoreOpen((open) => !open)}
-          className="absolute bottom-0 left-1/2 inline-flex h-6 w-6 -translate-x-1/2 translate-y-1/2 items-center justify-center rounded-full border border-border bg-surface text-fg-2 transition-colors hover:bg-subtle hover:text-fg-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              "h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none",
-              moreOpen && "rotate-180",
-            )}
-          />
-        </button>
-      </HoverTip>
     </section>
   );
 }

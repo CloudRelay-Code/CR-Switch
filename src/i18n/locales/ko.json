@@ -2499,6 +2499,7 @@
     "preset14d": "지난 14일",
     "preset30d": "지난 30일",
     "presetAll": "모두",
+    "overview": "사용량 개요",
     "totalRequests": "총 요청 수",
     "totalCost": "총 비용",
     "cost": "비용",
@@ -2746,6 +2747,7 @@
       },
       "sidebarTodayLimit": "최대 {{count}}개 선택",
       "logColumns": "요청 로그 열",
+      "hitRateScope": "개요, 차트, 공급자 및 모델 통계, 트레이 사용량에 표시합니다. 요청 로그의 열은 별도로 설정할 수 있습니다.",
       "trendChartType": "추세 차트",
       "trendChartTypes": {
         "bar": "막대",
@@ -2763,7 +2765,7 @@
     },
     "metrics": {
       "label": "측정항목",
-      "more": "더 많은 지표",
+      "more": "토큰 내역",
       "realTotalHelpTitle": "총 토큰 계산 방법",
       "realTotalHelp": "새로운 입력 + 출력 + 캐시 쓰기 + 캐시 적중. 새로운 입력에는 캐시가 제외됩니다. 일부 프로토콜(예: Gemini)은 캐시 쓰기를 보고하지 않으므로 해당 부분이 낮을 수 있습니다.",
       "hitRateHelpTitle": "캐시 적중률 계산 방법",

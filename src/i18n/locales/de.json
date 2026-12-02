@@ -2499,6 +2499,7 @@
     "preset14d": "Letzte 14 Tage",
     "preset30d": "Letzte 30 Tage",
     "presetAll": "Alle",
+    "overview": "Nutzungsübersicht",
     "totalRequests": "Anfragen gesamt",
     "totalCost": "Gesamtkosten",
     "cost": "Kosten",
@@ -2751,6 +2752,7 @@
       },
       "sidebarTodayLimit": "Bis zu {{count}} auswählen",
       "logColumns": "Spalten des Anfrageprotokolls",
+      "hitRateScope": "In der Übersicht, in Diagrammen, Anbieter- und Modellstatistiken sowie im Infobereich anzeigen. Die Spalte im Anfrageprotokoll lässt sich separat einstellen.",
       "trendChartType": "Trenddiagramm",
       "trendChartTypes": {
         "bar": "Balken",
@@ -2768,7 +2770,7 @@
     },
     "metrics": {
       "label": "Kennzahlen",
-      "more": "Weitere Kennzahlen",
+      "more": "Token-Aufschlüsselung",
       "realTotalHelpTitle": "Wie die Token-Gesamtzahl berechnet wird",
       "realTotalHelp": "Neue Eingabe + Ausgabe + Cache-Schreibvorgänge + Cache-Treffer. Die neue Eingabe schließt den Cache aus; einige Protokolle (etwa Gemini) melden keine Cache-Schreibvorgänge, daher kann dieser Anteil zu niedrig ausfallen.",
       "hitRateHelpTitle": "Wie die Cache-Trefferquote berechnet wird",

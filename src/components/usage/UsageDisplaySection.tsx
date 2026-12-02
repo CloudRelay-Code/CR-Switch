@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -218,8 +219,30 @@ export function UsageDisplaySection({
       </h3>
       {/* 和数据来源、定价同一种卡片（描边、无底色），不再用灰底块 */}
       <div className={cn(settingsCardClass, "gap-0")}>
+        <div className="mb-3 flex items-center justify-between gap-4 border-b border-border pb-3">
+          <div className="min-w-0">
+            <label
+              htmlFor={`${rateId}-hit-rate`}
+              className="cursor-pointer text-body font-medium text-fg-1"
+            >
+              {t("usage.cacheHitRate")}
+            </label>
+            <p
+              id={`${rateId}-hit-rate-help`}
+              className="mt-0.5 text-caption text-fg-2"
+            >
+              {t("usage.display.hitRateScope")}
+            </p>
+          </div>
+          <Switch
+            id={`${rateId}-hit-rate`}
+            aria-describedby={`${rateId}-hit-rate-help`}
+            checked={value?.showCacheHitRate === true}
+            onCheckedChange={(next) => void save({ showCacheHitRate: next })}
+          />
+        </div>
         {/* 两列「标签 + 控件」：标签列取各自最宽的标签，控件一律同宽，上下左右都对齐 */}
-        <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+        <div className="grid grid-cols-[fit-content(46%)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
           <span className="text-body text-fg-2">
             {t("usage.display.currency")}
           </span>

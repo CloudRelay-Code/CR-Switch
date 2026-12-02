@@ -2499,6 +2499,7 @@
     "preset14d": "Last 14 days",
     "preset30d": "Last 30 days",
     "presetAll": "All",
+    "overview": "Usage overview",
     "totalRequests": "Total Requests",
     "totalCost": "Total Cost",
     "cost": "Cost",
@@ -2751,6 +2752,7 @@
       },
       "sidebarTodayLimit": "Pick up to {{count}}",
       "logColumns": "Request log columns",
+      "hitRateScope": "Show in the overview, charts, provider and model tables, and tray. The request log has its own column setting.",
       "trendChartType": "Trend chart",
       "trendChartTypes": {
         "bar": "Bar",
@@ -2768,7 +2770,7 @@
     },
     "metrics": {
       "label": "Metrics",
-      "more": "More metrics",
+      "more": "Token breakdown",
       "realTotalHelpTitle": "How total tokens are counted",
       "realTotalHelp": "Fresh input + output + cache writes + cache hits. Fresh input excludes cache; some protocols (such as Gemini) don't report cache writes, so that part may be low.",
       "hitRateHelpTitle": "How the cache hit rate is calculated",

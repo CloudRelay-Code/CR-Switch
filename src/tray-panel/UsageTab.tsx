@@ -143,7 +143,7 @@ function Segmented<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="flex rounded-lg bg-black/[0.06] p-0.5 dark:bg-white/[0.08]"
+      className="flex rounded-control border border-border bg-subtle p-0.5"
     >
       {options.map((option) => (
         <button
@@ -156,7 +156,7 @@ function Segmented<T extends string>({
             "flex-1 whitespace-nowrap rounded-md font-medium transition-colors",
             size === "sm" ? "px-2 py-0.5 text-[11px]" : "px-2 py-1 text-xs",
             option.value === value
-              ? "bg-white text-foreground shadow-sm dark:bg-white/[0.16]"
+              ? "bg-action text-action-fg shadow-v7-sm"
               : "text-muted-foreground hover:text-foreground",
           )}
         >
@@ -171,14 +171,21 @@ function Stat({
   label,
   value,
   detail,
+  className,
 }: {
   label: string;
   value: string;
   /** 数值下面的一行小字（细分） */
   detail?: string;
+  className?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-lg bg-black/[0.04] px-2.5 py-1.5 dark:bg-white/[0.06]">
+    <div
+      className={cn(
+        "min-w-0 rounded-control border border-border bg-surface px-2.5 py-1.5",
+        className,
+      )}
+    >
       <div className="truncate text-[11px] text-muted-foreground">{label}</div>
       <div className="truncate text-[17px] font-semibold leading-6 tabular-nums">
         {value}
@@ -205,6 +212,7 @@ export function UsageTab({
   // 柱形图 / 曲线面积图跟主窗口用量「设置」里选的一样
   const { data: settings } = useSettingsQuery();
   const chartType = resolveTrendChartType(settings?.usageDisplay);
+  const showCacheHitRate = settings?.usageDisplay?.showCacheHitRate === true;
   const Chart = chartType === "bar" ? BarChart : AreaChart;
   const [range, setRange] = useState<Range>(() =>
     remembered(RANGE_KEY, RANGES, "today"),
@@ -285,7 +293,6 @@ export function UsageTab({
         </div>
       ) : (
         <>
-          {/* 上半：汇总四格，Tokens 的细分用小字写在格子里 */}
           <div className="grid grid-cols-2 gap-1.5">
             <Stat
               label={t("usage.totalCost")}
@@ -297,17 +304,20 @@ export function UsageTab({
             />
             <Stat
               label={t("usage.realTotal")}
+              className={showCacheHitRate ? undefined : "col-span-2"}
               value={formatTokensCompact(summary.realTotalTokens, locale)}
               detail={`${t("usage.inputTokens")} ${formatTokensCompact(summary.totalInputTokens, locale)} · ${t("usage.outputTokens")} ${formatTokensCompact(summary.totalOutputTokens, locale)}`}
             />
-            <Stat
-              label={t("usage.cacheHitRate")}
-              value={formatHitRatePercent(summary.cacheHitRate)}
-              detail={`${t("usage.cacheWrite")} ${formatTokensCompact(summary.totalCacheCreationTokens, locale)} · ${t("usage.cacheRead")} ${formatTokensCompact(summary.totalCacheReadTokens, locale)}`}
-            />
+            {showCacheHitRate && (
+              <Stat
+                label={t("usage.cacheHitRate")}
+                value={formatHitRatePercent(summary.cacheHitRate)}
+                detail={`${t("usage.cacheWrite")} ${formatTokensCompact(summary.totalCacheCreationTokens, locale)} · ${t("usage.cacheRead")} ${formatTokensCompact(summary.totalCacheReadTokens, locale)}`}
+              />
+            )}
           </div>
           {/* 下半：按时间的明细 */}
-          <div className="rounded-lg bg-black/[0.04] px-2 pb-1 pt-2 dark:bg-white/[0.06]">
+          <div className="rounded-control border border-border bg-surface px-2 pb-1 pt-2">
             <div className="mb-1 flex items-center gap-2 px-1">
               <span className="truncate text-[11px] font-medium text-muted-foreground">
                 {t("usage.trend.title", { range: rangeLabel })}
@@ -388,7 +398,7 @@ export function UsageTab({
                   {chartType === "bar" ? (
                     <Bar
                       dataKey={dataKey}
-                      fill="#38bdf8"
+                      fill="var(--chart-usage)"
                       radius={[3, 3, 0, 0]}
                       maxBarSize={18}
                       isAnimationActive={false}
@@ -397,9 +407,9 @@ export function UsageTab({
                     <Area
                       type="monotone"
                       dataKey={dataKey}
-                      stroke="#38bdf8"
+                      stroke="var(--chart-usage)"
                       strokeWidth={2}
-                      fill="#38bdf8"
+                      fill="var(--chart-usage)"
                       fillOpacity={0.16}
                       dot={chartData.length === 1 ? { r: 3 } : false}
                       activeDot={{ r: 3 }}

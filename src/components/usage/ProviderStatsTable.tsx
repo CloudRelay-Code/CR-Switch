@@ -27,6 +27,7 @@ interface ProviderStatsTableProps {
   providerName?: string;
   model?: string;
   refreshIntervalMs: number;
+  showCacheHitRate?: boolean;
 }
 
 export function ProviderStatsTable({
@@ -35,6 +36,7 @@ export function ProviderStatsTable({
   providerName,
   model,
   refreshIntervalMs,
+  showCacheHitRate = false,
 }: ProviderStatsTableProps) {
   const { t, i18n } = useTranslation();
   const { money, moneyTitle } = useMoneyFormat();
@@ -71,9 +73,11 @@ export function ProviderStatsTable({
         >
           <thead>
             <tr className={usageTable.headRow}>
-              <th className={usageTable.th}>{t("usage.provider")}</th>
+              <th scope="col" className={usageTable.th}>
+                {t("usage.provider")}
+              </th>
               {/* 按请求数从多到少排：箭头就是排序说明，不另写文字 */}
-              <th className={usageTable.th} aria-sort="descending">
+              <th scope="col" className={usageTable.th} aria-sort="descending">
                 <span className="inline-flex items-center gap-1">
                   {t("usage.requests")}
                   <ArrowDown
@@ -83,20 +87,29 @@ export function ProviderStatsTable({
                   />
                 </span>
               </th>
-              <th className={cn(usageTable.th, usageTable.groupGap)}>
+              <th
+                scope="col"
+                className={cn(usageTable.th, usageTable.groupGap)}
+              >
                 {t("usage.cost")}
               </th>
-              <th className={cn(usageTable.th, usageTable.groupGap)}>
+              <th
+                scope="col"
+                className={cn(usageTable.th, usageTable.groupGap)}
+              >
                 {t("usage.tokens")}
               </th>
-              <CacheHitRateHeader />
+              {showCacheHitRate && <CacheHitRateHeader />}
               <PerformanceHeaders />
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={8} className={usageTable.empty}>
+                <td
+                  colSpan={showCacheHitRate ? 8 : 7}
+                  className={usageTable.empty}
+                >
                   {t("usage.noData")}
                 </td>
               </tr>
@@ -132,7 +145,9 @@ export function ProviderStatsTable({
                     >
                       {formatTokensCompact(stat.totalTokens, locale)}
                     </td>
-                    <CacheHitRateCell stat={stat} locale={locale} />
+                    {showCacheHitRate && (
+                      <CacheHitRateCell stat={stat} locale={locale} />
+                    )}
                     <PerformanceCells stat={stat} />
                   </tr>
                 );

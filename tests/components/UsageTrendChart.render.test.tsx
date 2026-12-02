@@ -34,7 +34,7 @@ vi.mock("recharts", async (importOriginal) => {
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { metric?: string }) => options?.metric ?? key,
     i18n: { resolvedLanguage: "en", language: "en" },
   }),
 }));
@@ -67,8 +67,8 @@ describe("UsageTrendChart (single metric)", () => {
     );
     // 图表自己不再有指标切换和单系列图例：指标由上方指标条选
     expect(
-      screen.getByRole("heading", { name: "usage.trend.titleMetric" }),
-    ).toBeInTheDocument();
+      screen.getByRole("region", { name: "usage.trends" }),
+    ).toHaveAccessibleDescription("usage.trend.tokens");
     expect(screen.queryByTestId("usage-trend-legend")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "usage.trend.cost" }),
@@ -82,8 +82,8 @@ describe("UsageTrendChart (single metric)", () => {
       />,
     );
     expect(
-      screen.getByRole("heading", { name: "usage.trend.titleMetric" }),
-    ).toBeInTheDocument();
+      screen.getByRole("region", { name: "usage.trends" }),
+    ).toHaveAccessibleDescription("usage.cacheHitRate");
   });
 });
 

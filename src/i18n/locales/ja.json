@@ -2499,6 +2499,7 @@
     "preset14d": "過去 14 日間",
     "preset30d": "過去 30 日間",
     "presetAll": "すべて",
+    "overview": "使用量の概要",
     "totalRequests": "総リクエスト数",
     "totalCost": "総コスト",
     "cost": "コスト",
@@ -2751,6 +2752,7 @@
       },
       "sidebarTodayLimit": "最大 {{count}} 項目まで",
       "logColumns": "リクエストログの列",
+      "hitRateScope": "概要、グラフ、プロバイダー別・モデル別の統計、トレイの使用量に表示します。リクエストログの列は個別に設定できます。",
       "trendChartType": "トレンドグラフの種類",
       "trendChartTypes": {
         "bar": "棒グラフ",
@@ -2768,7 +2770,7 @@
     },
     "metrics": {
       "label": "指標",
-      "more": "その他の指標",
+      "more": "トークンの内訳",
       "realTotalHelpTitle": "実消費 Tokens の計算方法",
       "realTotalHelp": "新規入力 + 出力 + キャッシュ書き込み + キャッシュヒット。新規入力にキャッシュは含みません。一部のプロトコル（Gemini など）はキャッシュ書き込みを報告しないため、その分が少なく出ることがあります。",
       "hitRateHelpTitle": "キャッシュヒット率の計算方法",

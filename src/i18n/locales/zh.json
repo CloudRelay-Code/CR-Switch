@@ -2499,6 +2499,7 @@
     "preset14d": "近 14 天",
     "preset30d": "近 30 天",
     "presetAll": "全部",
+    "overview": "用量概览",
     "totalRequests": "总请求数",
     "totalCost": "总成本",
     "cost": "成本",
@@ -2751,6 +2752,7 @@
       },
       "sidebarTodayLimit": "最多选 {{count}} 项",
       "logColumns": "请求日志的列",
+      "hitRateScope": "显示在概览、图表、供应商和模型统计，以及托盘用量中。请求日志可在列菜单中单独设置。",
       "trendChartType": "趋势图样式",
       "trendChartTypes": {
         "bar": "柱形图",
@@ -2768,7 +2770,7 @@
     },
     "metrics": {
       "label": "指标",
-      "more": "更多指标",
+      "more": "Token 明细",
       "realTotalHelpTitle": "真实消耗 Tokens 怎么算",
       "realTotalHelp": "新增输入 + 输出 + 缓存写入 + 缓存命中。新增输入不含缓存；部分协议（如 Gemini）不上报缓存写入，这一项可能偏低。",
       "hitRateHelpTitle": "缓存命中率怎么算",

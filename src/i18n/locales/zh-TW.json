@@ -2499,6 +2499,7 @@
     "preset14d": "近 14 天",
     "preset30d": "近 30 天",
     "presetAll": "全部",
+    "overview": "用量概覽",
     "totalRequests": "總請求數",
     "totalCost": "總成本",
     "cost": "成本",
@@ -2751,6 +2752,7 @@
       },
       "sidebarTodayLimit": "最多選 {{count}} 項",
       "logColumns": "請求日誌的欄位",
+      "hitRateScope": "顯示於概覽、圖表、供應商與模型統計，以及系統匣用量中。請求日誌可在欄位選單中單獨設定。",
       "trendChartType": "趨勢圖樣式",
       "trendChartTypes": {
         "bar": "長條圖",
@@ -2768,7 +2770,7 @@
     },
     "metrics": {
       "label": "指標",
-      "more": "更多指標",
+      "more": "Token 明細",
       "realTotalHelpTitle": "真實消耗 Tokens 怎麼算",
       "realTotalHelp": "新增輸入 + 輸出 + 快取寫入 + 快取命中。新增輸入不含快取；部分協定（如 Gemini）不上報快取寫入，這一項可能偏低。",
       "hitRateHelpTitle": "快取命中率怎麼算",

@@ -21,6 +21,13 @@ export type LogPageSize = (typeof LOG_PAGE_SIZES)[number];
 export const USAGE_METRICS = ["cost", "requests", "tokens", "hitRate"] as const;
 export type UsageMetric = (typeof USAGE_METRICS)[number];
 
+export const USAGE_METRIC_LABELS: Record<UsageMetric, string> = {
+  cost: "usage.trend.cost",
+  requests: "usage.trend.requestsLegend",
+  tokens: "usage.trend.tokens",
+  hitRate: "usage.cacheHitRate",
+};
+
 export function readRememberedChoice<T extends string>(
   key: string,
   allowed: readonly T[],

@@ -2428,6 +2428,7 @@
     "preset14d": "Son 14 gün",
     "preset30d": "Son 30 gün",
     "presetAll": "Tümü",
+    "overview": "Kullanım özeti",
     "totalRequests": "Toplam istek sayısı",
     "totalCost": "Toplam Maliyet",
     "cost": "Maliyet",
@@ -2680,6 +2681,7 @@
       },
       "sidebarTodayLimit": "En fazla {{count}} öğe seçin",
       "logColumns": "İstek günlüğü sütunları",
+      "hitRateScope": "Genel bakışta, grafiklerde, sağlayıcı ve model istatistiklerinde ve sistem tepsisinde gösterilir. İstek günlüğündeki sütun ayrı olarak ayarlanır.",
       "trendChartType": "Trend grafiği",
       "trendChartTypes": {
         "bar": "Çubuk",
@@ -2697,7 +2699,7 @@
     },
     "metrics": {
       "label": "Metrikler",
-      "more": "Daha fazla metrik",
+      "more": "Token dağılımı",
       "realTotalHelpTitle": "Toplam tokenlar nasıl sayılır?",
       "realTotalHelp": "Yeni giriş + çıkış + önbellek yazma + önbellek isabetleri. Yeni giriş önbelleği hariç tutar; bazı protokoller (Gemini gibi) önbellek yazma işlemlerini raporlamaz, dolayısıyla bu kısım düşük olabilir.",
       "hitRateHelpTitle": "Önbellek isabet oranı nasıl hesaplanır?",

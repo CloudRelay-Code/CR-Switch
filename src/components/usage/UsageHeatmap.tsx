@@ -13,7 +13,7 @@ import {
 import { hitRateOf, type UsageTrendStatLike } from "./UsageTrendChart";
 import { UsageTooltipCard } from "./UsageTooltipCard";
 import { useMoneyFormat } from "@/hooks/useMoneyFormat";
-import type { UsageMetric } from "./rememberedChoice";
+import { USAGE_METRIC_LABELS, type UsageMetric } from "./rememberedChoice";
 
 const WEEKS = 53;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -332,19 +332,23 @@ export function UsageHeatmap({
     <section
       ref={sectionRef}
       aria-labelledby="usage-heatmap-title"
-      className="relative px-4 pb-3 pt-5"
+      aria-describedby="usage-heatmap-metric"
+      className="usage-panel usage-chart relative"
     >
-      <div>
-        <h2
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3
           id="usage-heatmap-title"
-          className="m-0 text-body font-semibold text-fg-1"
+          className="m-0 text-section font-semibold text-fg-1"
         >
           {t("usage.heatmap.title")}
-        </h2>
-        <p className="m-0 text-caption text-fg-3">
-          {t("usage.heatmap.subtitle")}
-        </p>
+        </h3>
+        <span id="usage-heatmap-metric" className="text-caption text-fg-2">
+          {t(USAGE_METRIC_LABELS[metric])}
+        </span>
       </div>
+      <p className="m-0 text-caption text-fg-3">
+        {t("usage.heatmap.subtitle")}
+      </p>
 
       {isLoading ? (
         <div className="flex h-[150px] items-center justify-center">
@@ -357,9 +361,9 @@ export function UsageHeatmap({
             className={index === 0 ? "mt-3" : "mt-4"}
           >
             <div className="flex flex-wrap items-baseline gap-x-2">
-              <h3 className="m-0 text-body font-semibold tabular-nums text-fg-1">
+              <h4 className="m-0 text-body font-semibold tabular-nums text-fg-1">
                 {`${formatDay(span.start)} – ${formatDay(span.end)}`}
-              </h3>
+              </h4>
               <span className="text-caption tabular-nums text-fg-3">
                 {t("usage.heatmap.spanSummary", {
                   tokens: formatTokensShort(span.totals.tokens, language),
@@ -369,53 +373,64 @@ export function UsageHeatmap({
               </span>
             </div>
             <div
-              className="mt-1.5 grid items-center gap-[3px]"
-              style={{
-                gridTemplateColumns: `max-content repeat(${WEEKS}, minmax(0, 1fr))`,
-              }}
+              role="region"
+              aria-label={`${formatDay(span.start)} – ${formatDay(span.end)}`}
+              tabIndex={0}
+              dir="rtl"
+              className="mt-1.5 overflow-x-auto rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+              onScroll={() => setHover(null)}
             >
-              <span />
-              {span.weeks.map((_, w) => (
-                <span
-                  key={`m${w}`}
-                  className="h-4 overflow-visible whitespace-nowrap text-badge leading-4 text-fg-3"
-                >
-                  {span.monthLabels[w] != null
-                    ? new Date(
-                        2024,
-                        span.monthLabels[w]! - 1,
-                        1,
-                      ).toLocaleDateString(locale, { month: "short" })
-                    : ""}
-                </span>
-              ))}
-              {weekdayLabels.map((label, d) => (
-                <Fragment key={`r${d}`}>
-                  <span className="pe-1.5 text-badge leading-none text-fg-3">
-                    {d % 2 === 0 ? label : ""}
+              <div
+                dir="ltr"
+                className="grid min-w-[35rem] items-center gap-[3px] pe-4"
+                style={{
+                  gridTemplateColumns: `max-content repeat(${WEEKS}, minmax(0, 1fr))`,
+                }}
+              >
+                <span />
+                {span.weeks.map((_, w) => (
+                  <span
+                    key={`m${w}`}
+                    className="h-4 overflow-visible whitespace-nowrap text-badge leading-4 text-fg-3"
+                  >
+                    {span.monthLabels[w] != null
+                      ? new Date(
+                          2024,
+                          span.monthLabels[w]! - 1,
+                          1,
+                        ).toLocaleDateString(locale, { month: "short" })
+                      : ""}
                   </span>
-                  {span.weeks.map((column) => {
-                    const cell = column[d];
-                    const level = levelOf(cell.value, heat.thresholds);
-                    return (
-                      <div
-                        key={cell.key}
-                        onMouseEnter={
-                          cell.future
-                            ? undefined
-                            : (event) => showTooltip(cell, event.currentTarget)
-                        }
-                        onMouseLeave={() => setHover(null)}
-                        className={cn(
-                          "aspect-square w-full rounded-[3px]",
-                          !cell.future && level === 0 && "bg-subtle",
-                        )}
-                        style={cell.future ? undefined : cellStyle(level)}
-                      />
-                    );
-                  })}
-                </Fragment>
-              ))}
+                ))}
+                {weekdayLabels.map((label, d) => (
+                  <Fragment key={`r${d}`}>
+                    <span className="pe-1.5 text-badge leading-none text-fg-3">
+                      {d % 2 === 0 ? label : ""}
+                    </span>
+                    {span.weeks.map((column) => {
+                      const cell = column[d];
+                      const level = levelOf(cell.value, heat.thresholds);
+                      return (
+                        <div
+                          key={cell.key}
+                          onMouseEnter={
+                            cell.future
+                              ? undefined
+                              : (event) =>
+                                  showTooltip(cell, event.currentTarget)
+                          }
+                          onMouseLeave={() => setHover(null)}
+                          className={cn(
+                            "aspect-square w-full rounded-[3px]",
+                            !cell.future && level === 0 && "bg-subtle",
+                          )}
+                          style={cell.future ? undefined : cellStyle(level)}
+                        />
+                      );
+                    })}
+                  </Fragment>
+                ))}
+              </div>
             </div>
           </div>
         ))

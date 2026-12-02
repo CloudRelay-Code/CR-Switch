@@ -383,6 +383,8 @@ export interface UsageDisplaySettings {
   exchangeRates?: Record<string, number>;
   /** 侧栏「今日」显示哪几项（见 `SIDEBAR_TODAY_ITEMS`），缺省只显示金额；空列表＝不显示 */
   sidebarTodayItems?: string[];
+  /** 概览、统计表和托盘用量中的缓存命中率；仅显式开启时显示 */
+  showCacheHitRate?: boolean;
   /** 请求日志列显隐：只存用户改过的列（列 id → 是否显示） */
   requestLogColumns?: Record<string, boolean>;
   /** 用量趋势图的样式（见 `TREND_CHART_TYPES`），缺省为柱形图 */

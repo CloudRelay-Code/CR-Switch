@@ -81,7 +81,7 @@ import {
 } from "./rememberedChoice";
 import { fmtInt, formatRelativeTime, getLocaleFromLanguage } from "./format";
 import { getUsageProviderLabel, usageProviderTitle } from "./providerLabel";
-import { useElementWidth } from "./usageTable";
+import "./usage-workspace.css";
 
 // 用量页打开时扫描会话日志的间隔；旧版存过的「关」(0) 等无效值回落到默认
 const DEFAULT_REFRESH_INTERVAL_MS = 60000;
@@ -284,7 +284,7 @@ export function UsageDashboard({
   const [model, setModel] = useState<string | undefined>(undefined);
   const [statusCode, setStatusCode] = useState<number | undefined>(undefined);
 
-  // 请求日志显示哪些列在「设置」页签里改，这里只按设置画
+  // 请求日志有独立的列菜单，保留已有的逐列选择。
   const logColumns = resolveRequestLogColumns(usageDisplay?.requestLogColumns);
   const [tab, setTab] = useRememberedChoice<UsageTab>(
     USAGE_CHOICE_KEYS.tab,
@@ -292,11 +292,15 @@ export function UsageDashboard({
     "logs",
   );
   // 指标条选中的指标，也是趋势图 / 热力图画的指标
-  const [metric, setMetric] = useRememberedChoice<UsageMetric>(
+  const [savedMetric, setMetric] = useRememberedChoice<UsageMetric>(
     USAGE_CHOICE_KEYS.trendMetric,
     USAGE_METRICS,
     "tokens",
   );
+  const showCacheHitRate = usageDisplay?.showCacheHitRate === true;
+  // 即使旧版记住了命中率，关闭时也只画 Tokens；重新开启能找回原来的选择。
+  const metric =
+    savedMetric === "hitRate" && !showCacheHitRate ? "tokens" : savedMetric;
   // 请求日志每页几条：记在本机；页签计数的查询也用它，和表格合并成一次请求
   const [logPageSizeChoice, setLogPageSizeChoice] =
     useRememberedChoice<LogPageSize>(
@@ -329,12 +333,7 @@ export function UsageDashboard({
     rollingRange: range.preset !== "custom" || !!range.liveEndTime,
   });
   const lastSyncAt = Math.max(lastManualSyncAt ?? 0, lastScanAt ?? 0) || null;
-  const [containerRef, measuredWidth] = useElementWidth<HTMLDivElement>();
   const now = useMinuteTicker();
-
-  // 测量不到（测试环境）按宽窗口排
-  const width = measuredWidth || 1000;
-  const compact = width < 720;
 
   useEffect(() => {
     setRefreshIntervalMs(normalizeRefreshInterval(savedRefreshIntervalMs));
@@ -530,6 +529,7 @@ export function UsageDashboard({
       >
         <button
           type="button"
+          aria-label={syncButtonLabel}
           className="inline-flex items-center gap-1.5 whitespace-nowrap pe-3 ps-2.5 text-body font-medium tabular-nums text-fg-1 transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:text-fg-2"
           disabled={syncingSession}
           onClick={() => void runManualSessionSync()}
@@ -541,7 +541,7 @@ export function UsageDashboard({
               syncingSession && "motion-safe:animate-spin",
             )}
           />
-          {syncButtonLabel}
+          <span className="usage-sync-label">{syncButtonLabel}</span>
         </button>
       </HoverTip>
       <HoverTip content={t("usage.settings.title")}>
@@ -601,56 +601,12 @@ export function UsageDashboard({
 
   // 范围栏：决定下面所有数据的四个条件放一组、左对齐；时间排第一，图表和指标都跟着它
   const filterRow = (
-    <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-6 py-2">
+    <div className="usage-filters">
       <UsageDateRangePicker
         selection={range}
         triggerLabel={rangeLabel}
         onApply={applyRange}
       />
-      <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
-      <div
-        ref={appFilterIndicator.ref}
-        role="group"
-        aria-label={t("usage.appFilter.label")}
-        className="relative flex h-8 shrink-0 items-center gap-0.5 rounded-[8px] border border-border-strong bg-surface p-[2px]"
-      >
-        <SegmentThumb
-          rect={appFilterIndicator.rect}
-          animate={appFilterIndicator.animate}
-          // 和旁边的按钮同一套（卡片底 + 描边），选中项是按钮里凹下去的一块；
-          // 不用共用的 bg-subtle 底槽：暗色下它比页面亮、比按钮暗，成了第三种亮度
-          className="rounded-[5px] bg-subtle shadow-none"
-        />
-        <button
-          type="button"
-          aria-pressed={appType === "all"}
-          className={chipClass(appType === "all")}
-          onClick={() => changeAppType("all")}
-        >
-          {t("usage.appFilter.all")}
-        </button>
-        {/* 应用只露图标，名字放悬停提示和 aria-label */}
-        {filterApps.map((app) => (
-          <HoverTip key={app} content={APP_DISPLAY_NAME[app]}>
-            <button
-              type="button"
-              aria-pressed={appType === app}
-              aria-label={APP_DISPLAY_NAME[app]}
-              className={cn(
-                chipClass(appType === app),
-                "w-[30px] justify-center px-0",
-              )}
-              onClick={() => changeAppType(app)}
-            >
-              <AppGlyph
-                app={app}
-                size={16}
-                badgeClassName={appType === app ? "bg-subtle" : "bg-surface"}
-              />
-            </button>
-          </HoverTip>
-        ))}
-      </div>
       {/* 供应商 / 模型是上下级：级联菜单，悬停供应商展开它名下的模型；
           点供应商本身＝只按供应商筛（全部模型） */}
       <DropdownMenu open={scopeMenuOpen} onOpenChange={setScopeMenuOpen}>
@@ -727,6 +683,47 @@ export function UsageDashboard({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      <div
+        ref={appFilterIndicator.ref}
+        role="group"
+        aria-label={t("usage.appFilter.label")}
+        className="usage-app-filter relative flex min-w-0 max-w-full flex-wrap items-center gap-0.5 rounded-control border border-border-strong bg-surface p-[2px]"
+      >
+        <SegmentThumb
+          rect={appFilterIndicator.rect}
+          animate={appFilterIndicator.animate}
+          className="rounded-[5px] bg-selected shadow-none"
+        />
+        <button
+          type="button"
+          aria-pressed={appType === "all"}
+          className={chipClass(appType === "all")}
+          onClick={() => changeAppType("all")}
+        >
+          {t("usage.appFilter.all")}
+        </button>
+        {/* 应用只露图标，名字放悬停提示和 aria-label */}
+        {filterApps.map((app) => (
+          <HoverTip key={app} content={APP_DISPLAY_NAME[app]}>
+            <button
+              type="button"
+              aria-pressed={appType === app}
+              aria-label={APP_DISPLAY_NAME[app]}
+              className={cn(
+                chipClass(appType === app),
+                "w-[30px] justify-center px-0",
+              )}
+              onClick={() => changeAppType(app)}
+            >
+              <AppGlyph
+                app={app}
+                size={16}
+                badgeClassName={appType === app ? "bg-subtle" : "bg-surface"}
+              />
+            </button>
+          </HoverTip>
+        ))}
+      </div>
     </div>
   );
 
@@ -830,86 +827,89 @@ export function UsageDashboard({
     ) : null;
 
   const detailPanel = (
-    <section
-      aria-label={t("usage.tabs.label")}
-      className="flex shrink-0 flex-col overflow-hidden rounded-panel border border-border bg-surface"
-    >
-      <PageTabs<UsageTab>
-        aria-label={t("usage.tabs.label")}
-        className="h-11 pe-2 ps-4"
-        items={TABS.map((id) => ({
-          value: id,
-          label: (
-            <span className="inline-flex items-center gap-1.5">
-              {tabLabel[id]}
-              {tabCount[id] != null && (
-                <span className="rounded-[4px] bg-subtle px-1.5 text-caption font-medium tabular-nums text-fg-3">
-                  {fmtInt(tabCount[id], locale)}
-                </span>
-              )}
-            </span>
-          ),
-        }))}
-        value={tab}
-        onValueChange={setTab}
-        idPrefix="usage-tab"
-        controls="usage-tabpanel"
-        trailing={tabTrailing}
-      />
-      <div
-        role="tabpanel"
-        id="usage-tabpanel"
-        aria-labelledby={`usage-tab-${tab}`}
-      >
-        {tab === "logs" && (
-          <RequestLogTable
-            range={range}
-            appType={appType}
-            providerName={providerName}
-            model={model}
-            statusCode={statusCode}
-            refreshIntervalMs={0}
-            onOpenDetail={setDetailRequestId}
-            columns={logColumns}
-            pageSize={logPageSize}
-            pageSizeOptions={LOG_PAGE_SIZE_OPTIONS}
-            onPageSizeChange={(size) =>
-              setLogPageSizeChoice(String(size) as LogPageSize)
-            }
-          />
-        )}
-        {tab === "providers" && (
-          <ProviderStatsTable
-            range={range}
-            appType={appType}
-            providerName={providerName}
-            model={model}
-            refreshIntervalMs={0}
-          />
-        )}
-        {tab === "models" && (
-          <ModelStatsTable
-            range={range}
-            appType={appType}
-            providerName={providerName}
-            model={model}
-            refreshIntervalMs={0}
-          />
-        )}
+    <section aria-labelledby="usage-details-title" className="min-w-0">
+      <div className="usage-section-heading">
+        <h2 id="usage-details-title">{t("usage.tabs.label")}</h2>
+        {tabTrailing}
+      </div>
+      <div className="usage-panel overflow-hidden">
+        <PageTabs<UsageTab>
+          aria-label={t("usage.tabs.label")}
+          className="h-11 overflow-x-auto px-4"
+          items={TABS.map((id) => ({
+            value: id,
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                {tabLabel[id]}
+                {tabCount[id] != null && (
+                  <span className="rounded-[4px] bg-subtle px-1.5 text-caption font-medium tabular-nums text-fg-3">
+                    {fmtInt(tabCount[id], locale)}
+                  </span>
+                )}
+              </span>
+            ),
+          }))}
+          value={tab}
+          onValueChange={setTab}
+          idPrefix="usage-tab"
+          controls="usage-tabpanel"
+        />
+        <div
+          role="tabpanel"
+          id="usage-tabpanel"
+          aria-labelledby={`usage-tab-${tab}`}
+        >
+          {tab === "logs" && (
+            <RequestLogTable
+              range={range}
+              appType={appType}
+              providerName={providerName}
+              model={model}
+              statusCode={statusCode}
+              refreshIntervalMs={0}
+              onOpenDetail={setDetailRequestId}
+              columns={logColumns}
+              pageSize={logPageSize}
+              pageSizeOptions={LOG_PAGE_SIZE_OPTIONS}
+              onPageSizeChange={(size) =>
+                setLogPageSizeChoice(String(size) as LogPageSize)
+              }
+            />
+          )}
+          {tab === "providers" && (
+            <ProviderStatsTable
+              range={range}
+              appType={appType}
+              providerName={providerName}
+              model={model}
+              refreshIntervalMs={0}
+              showCacheHitRate={showCacheHitRate}
+            />
+          )}
+          {tab === "models" && (
+            <ModelStatsTable
+              range={range}
+              appType={appType}
+              providerName={providerName}
+              model={model}
+              refreshIntervalMs={0}
+              showCacheHitRate={showCacheHitRate}
+            />
+          )}
+        </div>
       </div>
     </section>
   );
 
-  // 概览面板：指标条和图表是同一块面，点指标换图表画的指标
   const overviewPanel = (
-    <section className="shrink-0 overflow-hidden rounded-panel border border-border bg-surface">
+    <div className="usage-overview-grid">
       <UsageHero
         range={range}
         appType={scopedAppType}
         providerName={providerName}
         model={model}
         refreshIntervalMs={0}
-        compact={compact}
+        showCacheHitRate={showCacheHitRate}
         metric={metric}
         onMetricChange={setMetric}
       />
@@ -932,55 +932,49 @@ export function UsageDashboard({
           refreshIntervalMs={0}
         />
       )}
-    </section>
+    </div>
   );
 
-  const body = isEmpty ? (
-    <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto scroll-stable px-6 pb-6">
-      <div className="mt-16 flex max-w-[440px] flex-col items-center gap-3 text-center">
-        <span
-          aria-hidden="true"
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-subtle text-fg-2"
-        >
-          <ChartColumn className="h-5 w-5" strokeWidth={1.5} />
-        </span>
-        <div className="flex flex-col gap-1">
-          <p className="m-0 text-section text-fg-1">{t("usage.empty.title")}</p>
-          <p className="m-0 text-body text-fg-2">{t("usage.empty.body")}</p>
-        </div>
-        <Button
-          type="button"
-          variant="neutral"
-          size="regular"
-          disabled={syncingSession}
-          onClick={() => void runManualSessionSync()}
-        >
-          {syncingSession && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          {t("usage.sessionSync.syncNow")}
-        </Button>
-        <Button
-          type="button"
-          variant="quiet"
-          size="regular"
-          onClick={() => setPricingOpen(true)}
-        >
-          {t("usage.empty.configurePricing")}
-        </Button>
+  const emptyState = (
+    <div className="usage-panel flex flex-col items-center gap-3 px-4 py-10 text-center">
+      <span
+        aria-hidden="true"
+        className="flex h-11 w-11 items-center justify-center rounded-full bg-subtle text-fg-2"
+      >
+        <ChartColumn className="h-5 w-5" strokeWidth={1.5} />
+      </span>
+      <div className="flex flex-col gap-1">
+        <p className="m-0 text-section text-fg-1">{t("usage.empty.title")}</p>
+        <p className="m-0 max-w-md text-body text-fg-2">
+          {t("usage.empty.body")}
+        </p>
       </div>
-    </div>
-  ) : (
-    <div
-      id="main-content"
-      className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto scroll-stable px-6 pb-6 pt-1"
-    >
-      {overviewPanel}
-      {detailPanel}
+      <Button
+        type="button"
+        variant="neutral"
+        size="regular"
+        disabled={syncingSession}
+        onClick={() => void runManualSessionSync()}
+      >
+        {syncingSession && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {t("usage.sessionSync.syncNow")}
+      </Button>
+      <Button
+        type="button"
+        variant="quiet"
+        size="regular"
+        onClick={() => setPricingOpen(true)}
+      >
+        {t("usage.empty.configurePricing")}
+      </Button>
     </div>
   );
 
   return (
-    <div ref={containerRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="usage-workspace flex min-h-0 min-w-0 flex-1 flex-col">
       <AppPageHeader
+        className="usage-page-header"
+        truncateTitle
         icon={<ChartColumn className="h-5 w-5" strokeWidth={1.5} />}
         title={t("nav.usage")}
         titleExtra={
@@ -988,8 +982,21 @@ export function UsageDashboard({
         }
         actions={headerActions}
       />
-      {filterRow}
-      {body}
+      <div
+        id="main-content"
+        className="min-h-0 min-w-0 flex-1 overflow-y-auto scroll-stable"
+      >
+        <div className="usage-content">
+          <section aria-labelledby="usage-overview-title">
+            <div className="usage-section-heading">
+              <h2 id="usage-overview-title">{t("usage.overview")}</h2>
+              {filterRow}
+            </div>
+            {isEmpty ? emptyState : overviewPanel}
+          </section>
+          {!isEmpty && detailPanel}
+        </div>
+      </div>
 
       <RequestDetailPanel
         requestId={detailRequestId}

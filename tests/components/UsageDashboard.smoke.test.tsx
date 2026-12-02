@@ -1,8 +1,18 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UsageDashboard } from "@/components/usage/UsageDashboard";
+import { UsagePage } from "@/components/usage/UsagePage";
+import { USAGE_CHOICE_KEYS } from "@/components/usage/rememberedChoice";
+import { getSettings, setSettings } from "../msw/state";
 import { emitTauriEvent } from "../msw/tauriMocks";
 import { createTestQueryClient } from "../utils/testQueryClient";
 
@@ -237,8 +247,8 @@ describe("UsageDashboard (smoke)", () => {
     // 指标卡
     expect(await screen.findByText("$42.10")).toBeInTheDocument();
     expect(screen.getByText("18.2M")).toBeInTheDocument();
-    // 「全部」时由各应用的 token 重新算：16.6M ÷ (1M + 0.2M + 16.6M)
-    expect(screen.getByText("93.3%")).toBeInTheDocument();
+    expect(screen.queryByText("usage.cacheHitRate")).not.toBeInTheDocument();
+    expect(screen.queryByText("93.3%")).not.toBeInTheDocument();
     expect(screen.getByText("usage.trend.titleMetric")).toBeInTheDocument();
 
     // Tokens 的 4 个组成部分默认收起（整行 inert），展开后占第二行
@@ -265,9 +275,20 @@ describe("UsageDashboard (smoke)", () => {
       .map((element) => element.closest("tr"))
       .find((row) => row !== null) as HTMLTableRowElement;
     expect(within(providerRow).getByText("92")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("columnheader", {
+        name: /usage\.logColumns\.hitRate/,
+      }),
+    ).not.toBeInTheDocument();
+    expect(within(providerRow).getByText("99.4%")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /^usage\.tabs\.models/ }));
     expect(await screen.findByText("kimi-k2.6")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("columnheader", {
+        name: /usage\.logColumns\.hitRate/,
+      }),
+    ).not.toBeInTheDocument();
 
     // 定价：用量设置抽屉 → 管理定价
     await user.click(
@@ -284,5 +305,86 @@ describe("UsageDashboard (smoke)", () => {
     expect(
       await screen.findByText("usage.pricing.modelsDevTitle"),
     ).toBeInTheDocument();
+  });
+
+  it("saves cache-hit visibility through UsagePage and respects the separate log and sidebar choices", async () => {
+    const user = userEvent.setup();
+    const independent = {
+      sidebarTodayItems: ["hitRate"],
+      requestLogColumns: { hitRate: true },
+    };
+    setSettings({ usageDisplay: independent, sessionAutoSyncEnabled: false });
+    localStorage.setItem(USAGE_CHOICE_KEYS.trendMetric, "hitRate");
+    const openPage = () =>
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <UsagePage />
+        </QueryClientProvider>,
+      );
+    const toggle = async (visible: boolean) => {
+      await user.click(
+        screen.getByRole("button", { name: "usage.settings.title" }),
+      );
+      const control = await screen.findByRole("switch", {
+        name: "usage.cacheHitRate",
+      });
+      expect(control).toHaveAttribute("aria-checked", String(!visible));
+      await user.click(control);
+      await waitFor(() =>
+        expect(control).toHaveAttribute("aria-checked", String(visible)),
+      );
+      await user.click(screen.getByRole("button", { name: "common.close" }));
+      expect(getSettings().usageDisplay).toEqual({
+        ...independent,
+        showCacheHitRate: visible,
+      });
+    };
+    const rateColumn = { name: /usage\.logColumns\.hitRate/ };
+    const first = openPage();
+    expect(
+      await screen.findByRole("columnheader", rateColumn),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^usage\.realTotal / }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.queryByRole("button", { name: /^usage\.cacheHitRate / }),
+    ).not.toBeInTheDocument();
+    await toggle(true);
+    // 汇总命中率由原始 token 加权计算：16.6M / (1M + 0.2M + 16.6M)。
+    expect(
+      await screen.findByRole("button", { name: "usage.cacheHitRate 93.3%" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await user.click(
+      screen.getByRole("tab", { name: /^usage\.tabs\.providers/ }),
+    );
+    expect(await screen.findByText("75.0%")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /^usage\.tabs\.models/ }));
+    expect(await screen.findByText("80.0%")).toBeInTheDocument();
+    first.unmount();
+
+    localStorage.setItem(USAGE_CHOICE_KEYS.range, "all");
+    const second = openPage();
+    const heatmap = await screen.findByRole("region", {
+      name: "usage.heatmap.title",
+    });
+    await waitFor(() =>
+      expect(heatmap).toHaveAccessibleDescription("usage.cacheHitRate"),
+    );
+    await toggle(false);
+    expect(heatmap).toHaveAccessibleDescription("usage.trend.tokens");
+    expect(
+      screen.queryByRole("columnheader", rateColumn),
+    ).not.toBeInTheDocument();
+    expect(localStorage.getItem(USAGE_CHOICE_KEYS.trendMetric)).toBe("hitRate");
+    second.unmount();
+    openPage();
+    expect(await screen.findByText("kimi-k2.6")).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "usage.heatmap.title" }),
+    ).toHaveAccessibleDescription("usage.trend.tokens");
+    expect(
+      screen.queryByRole("button", { name: /^usage\.cacheHitRate / }),
+    ).not.toBeInTheDocument();
   });
 });

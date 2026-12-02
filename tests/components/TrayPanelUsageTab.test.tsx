@@ -70,6 +70,7 @@ describe("tray panel UsageTab", () => {
   it("draws bars when no chart style is saved", async () => {
     const { container } = renderTab({});
     await screen.findByText("usage.totalCost");
+    expect(screen.queryByText("usage.cacheHitRate")).not.toBeInTheDocument();
     expect(container.querySelector(".recharts-bar-rectangle")).not.toBeNull();
     expect(container.querySelector(".recharts-area")).toBeNull();
   });
@@ -88,5 +89,10 @@ describe("tray panel UsageTab", () => {
       usageDisplay: { currency: "CNY", exchangeRates: { CNY: 7 } },
     });
     expect(await screen.findByText("¥10.50")).toBeInTheDocument();
+  });
+
+  it("shows the cache hit rate when enabled in usage settings", async () => {
+    renderTab({ usageDisplay: { showCacheHitRate: true } });
+    expect(await screen.findByText("usage.cacheHitRate")).toBeInTheDocument();
   });
 });

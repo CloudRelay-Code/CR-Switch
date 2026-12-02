@@ -20,7 +20,7 @@ export interface CacheTotals {
 export function CacheHitRateHeader() {
   const { t } = useTranslation();
   return (
-    <th className={usageTable.th}>
+    <th scope="col" className={usageTable.th}>
       <span className="inline-flex items-center gap-0.5">
         {t("usage.logColumns.hitRate")}
         <HelpTip title={t("usage.metrics.hitRateHelpTitle")} align="end">
@@ -95,10 +95,10 @@ export function PerformanceHeaders() {
   const { t } = useTranslation();
   return (
     <>
-      <th className={cn(usageTable.th, usageTable.groupGap)}>
+      <th scope="col" className={cn(usageTable.th, usageTable.groupGap)}>
         {t("usage.successRate")}
       </th>
-      <th className={usageTable.th}>
+      <th scope="col" className={usageTable.th}>
         <span className="inline-flex items-center gap-0.5">
           {t("usage.speed")}
           <HelpTip title={t("usage.speedSumHelpTitle")} align="end">
@@ -106,7 +106,7 @@ export function PerformanceHeaders() {
           </HelpTip>
         </span>
       </th>
-      <th className={usageTable.th}>
+      <th scope="col" className={usageTable.th}>
         <span className="inline-flex items-center gap-0.5">
           {t("usage.firstToken")}
           <HelpTip title={t("usage.firstTokenSumHelpTitle")} align="end">
