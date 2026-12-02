@@ -62,7 +62,7 @@ interface ConfigLoadErrorPayload {
 async function handleConfigLoadError(
   payload: ConfigLoadErrorPayload | null,
 ): Promise<void> {
-  const path = payload?.path ?? "~/.cc-switch/config.json";
+  const path = payload?.path ?? "~/.cr-switch/config.json";
   const detail = payload?.error ?? "Unknown error";
   const explanation = i18n.t("errors.configLoadFailedMessage", {
     path,

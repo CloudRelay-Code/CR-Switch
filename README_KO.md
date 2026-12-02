@@ -181,7 +181,7 @@ Claude Code, Codex, Gemini CLI 같은 AI 코딩 도구는 저마다 설정 형�
 
 - **클라우드 동기화** — WebDAV(Jianguoyun, Nextcloud, Synology NAS 등) 또는 S3 호환 스토리지(AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS 등)로 기기 간에 동기화합니다. CR-Switch 설정 디렉터리를 Dropbox, OneDrive, iCloud 같은 클라우드 드라이브 폴더에 둘 수도 있습니다
 - **CLI 도구 관리** — 사이드바의 "앱" 페이지에서 Claude Code, Codex 같은 명령줄 도구의 현재 버전과 최신 버전을 확인하고, 원클릭으로 설치, 업그레이드, 전체 업그레이드를 하며, 중복 설치를 진단합니다. Windows에서는 WSL 안의 도구도 관리할 수 있습니다 (자주 묻는 질문 참고)
-- **Deep Link** (`ccswitch://`) — 링크 하나로 공급자, MCP 서버, 프롬프트를 가져오거나 스킬 저장소를 추가합니다. [HTML 생성기(다운로드 후 열기)](deplink.html)로 링크를 만들 수 있으며, 가져오기 버튼을 넣고 싶은 사이트 운영자는 [연동 가이드](https://github.com/CloudRelay-Code/CR-Switch/blob/main/docs/guides/deeplink-site-integration-guide-en.md)를 따르세요
+- **Deep Link** (`crswitch://`) — 링크 하나로 공급자, MCP 서버, 프롬프트를 가져오거나 스킬 저장소를 추가합니다. [HTML 생성기(다운로드 후 열기)](deplink.html)로 링크를 만들 수 있으며, 가져오기 버튼을 넣고 싶은 사이트 운영자는 [연동 가이드](https://github.com/CloudRelay-Code/CR-Switch/blob/main/docs/guides/deeplink-site-integration-guide-en.md)를 따르세요
 - **기본 제공 유틸리티** — Claude Code의 첫 실행 확인 건너뛰기, AI 표기 숨기기, VS Code Claude Code 확장이 CR-Switch의 공급자 전환을 따르게 하기 등
 - 다크 / 라이트 / 시스템 테마, 자동 실행, 원자적 쓰기, 자동 백업("설정 → 데이터"에서 모든 백업의 위치와 차지하는 공간 확인), i18n (중국어 간체, 중국어 번체, 영어, 일본어, 한국어, 터키어, 러시아어, 독일어)
 
@@ -227,7 +227,7 @@ Claude Code는 영향을 받지 않습니다. 통합 모델 변경은 즉시 적
 
 이 공유 설정은 도구 자체에서 바꾸거나 설정 파일을 직접 편집해서 바꿀 수 있습니다. CR-Switch에서 어떤 공급자든 편집할 수도 있습니다. 편집기에는 "이 공급자로 전환한 뒤 설정 파일이 어떤 모습이 될지"가 표시됩니다. 저장하면 핵심 필드는 그 공급자에 저장되고, 그 밖의 모든 변경은 설정 파일에 기록되어 모든 공급자에 적용됩니다.
 
-그래서 예전의 "공통 설정 스니펫"은 더 이상 필요하지 않으며 관련 버튼도 제거되었습니다. 업그레이드 전에 스니펫에 있던 설정은 전환할 때 이미 설정 파일에 기록되었으므로 그대로 남아 있습니다. 또한 CR-Switch는 각 설정 파일을 처음 다시 쓰기 전에 원본을 `~/.cc-switch/backups/live-first-write/`에 백업합니다.
+그래서 예전의 "공통 설정 스니펫"은 더 이상 필요하지 않으며 관련 버튼도 제거되었습니다. 업그레이드 전에 스니펫에 있던 설정은 전환할 때 이미 설정 파일에 기록되었으므로 그대로 남아 있습니다. 또한 CR-Switch는 각 설정 파일을 처음 다시 쓰기 전에 원본을 `~/.cr-switch/backups/live-first-write/`에 백업합니다.
 
 </details>
 
@@ -263,7 +263,7 @@ Codex의 경우 CR-Switch 안에서 "Sign in with ChatGPT"로 여러 ChatGPT 계
 <details>
 <summary><strong>라우팅을 시작한 뒤 설정 파일이 127.0.0.1을 가리키는 이유는 무엇인가요?</strong></summary>
 
-라우팅 모드에서는 도구의 요청이 먼저 CR-Switch의 로컬 라우팅(기본값 `http://127.0.0.1:15721`)으로 가고, CR-Switch가 선택한 공급자에게 전달합니다. 그래서 도구의 설정 파일에는 로컬 주소와 자리표시자 키 `PROXY_MANAGED`만 들어 있습니다. Claude Code의 경우 모델 이름도 `claude-sonnet-5` 같은 고정 별칭으로 기록됩니다 (`/model` 메뉴에는 여전히 실제 모델 이름이 표시됩니다). 실제 공급자 주소, 키, 모델은 모두 CR-Switch에 저장됩니다. 통합 모드도 같은 방식으로 동작합니다.
+라우팅 모드에서는 도구의 요청이 먼저 CR-Switch의 로컬 라우팅(기본값 `http://127.0.0.1:15722`)으로 가고, CR-Switch가 선택한 공급자에게 전달합니다. 그래서 도구의 설정 파일에는 로컬 주소와 자리표시자 키 `PROXY_MANAGED`만 들어 있습니다. Claude Code의 경우 모델 이름도 `claude-sonnet-5` 같은 고정 별칭으로 기록됩니다 (`/model` 메뉴에는 여전히 실제 모델 이름이 표시됩니다). 실제 공급자 주소, 키, 모델은 모두 CR-Switch에 저장됩니다. 통합 모드도 같은 방식으로 동작합니다.
 
 사이드바 "사용량"의 요청 로그에서 각 요청의 "요청한 모델 → 실제 모델"을 확인할 수 있습니다.
 
@@ -290,7 +290,7 @@ Codex의 경우 CR-Switch 안에서 "Sign in with ChatGPT"로 여러 ChatGPT 계
 <details>
 <summary><strong>내 데이터는 어디에 저장되나요?</strong></summary>
 
-기본적으로 모든 데이터는 홈 디렉터리의 `.cc-switch` 폴더에 저장됩니다 (Windows에서는 `C:\Users\<user>\.cc-switch`):
+기본적으로 모든 데이터는 홈 디렉터리의 `.cr-switch` 폴더에 저장됩니다 (Windows에서는 `C:\Users\<user>\.cr-switch`):
 
 - **데이터베이스**: `cc-switch.db` (SQLite — 공급자, MCP, 프롬프트, Skills, 프로젝트, 사용량 기록 등)
 - **로컬 설정**: `settings.json` (각 도구의 설정 디렉터리, 백업 정책, 클라우드 동기화 연결 정보 같은 기기 수준 설정)

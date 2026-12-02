@@ -53,9 +53,9 @@
              Newer tauri-plugin-updater versions only pass AUTOLAUNCHAPP while restart_after_install is
              enabled (the default). If that is ever turned off, an update install falls back to the polite
              close request and nothing is terminated. -->
-        <util:CloseApplication Id="TerminateAppForUpdate" Target="cc-switch.exe"
+        <util:CloseApplication Id="TerminateAppForUpdate" Target="cr-switch.exe"
                                CloseMessage="no" TerminateProcess="0" RebootPrompt="no">AUTOLAUNCHAPP</util:CloseApplication>
-        <util:CloseApplication Id="CloseAppForInstall" Target="cc-switch.exe"
+        <util:CloseApplication Id="CloseAppForInstall" Target="cr-switch.exe"
                                CloseMessage="yes" RebootPrompt="no">NOT AUTOLAUNCHAPP</util:CloseApplication>
 
         <!-- Whether the desktop shortcut is still there before this install runs (AppSearch runs before the old version is removed) -->
@@ -64,16 +64,11 @@
                 <FileSearch Id="DesktopShortcutFileSearch" Name="CR-Switch.lnk" />
             </DirectorySearch>
         </Property>
-        <Property Id="LEGACYDESKTOPSHORTCUTEXISTS">
-            <DirectorySearch Id="LegacyDesktopShortcutDirSearch" Path="[DesktopFolder]" Depth="0">
-                <FileSearch Id="LegacyDesktopShortcutFileSearch" Name="{{product_name}}.lnk" />
-            </DirectorySearch>
-        </Property>
         <!-- Public property also allows silent installs to opt out with CREATEDESKTOPSHORTCUT=0. -->
         <Property Id="CREATEDESKTOPSHORTCUT" Secure="yes" />
         <!-- Initialize only once so the execute sequence does not reset an unchecked checkbox. -->
         <SetProperty Id="CREATEDESKTOPSHORTCUT" Value="1" Before="CostFinalize" Sequence="first">
-            NOT CREATEDESKTOPSHORTCUT AND (NOT (Installed OR WIX_UPGRADE_DETECTED) OR DESKTOPSHORTCUTEXISTS OR LEGACYDESKTOPSHORTCUTEXISTS)
+            NOT CREATEDESKTOPSHORTCUT AND (NOT (Installed OR WIX_UPGRADE_DETECTED) OR DESKTOPSHORTCUTEXISTS)
         </SetProperty>
 
         {{#if allow_downgrades}}
@@ -108,17 +103,7 @@
             (REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE) OR (WIX_UPGRADE_DETECTED AND DESKTOPSHORTCUTEXISTS AND NOT REMOVE AND CREATEDESKTOPSHORTCUT &lt;&gt; "1")
         </SetProperty>
 
-        <!-- The previous MSI leaves its copied desktop shortcut behind during a major upgrade. -->
-        <CustomAction Id="RemoveLegacyDesktopShortcut" BinaryKey="WixCA" DllEntry="CAQuietExec"
-                      Execute="deferred" Impersonate="yes" Return="ignore" />
-        <SetProperty Id="RemoveLegacyDesktopShortcut" Before="RemoveLegacyDesktopShortcut" Sequence="execute"
-                     Value="&quot;[SystemFolder]cmd.exe&quot; /c del /f /q &quot;[DesktopFolder]{{product_name}}.lnk&quot;">
-            WIX_UPGRADE_DETECTED AND LEGACYDESKTOPSHORTCUTEXISTS AND NOT REMOVE
-        </SetProperty>
         <InstallExecuteSequence>
-            <Custom Action="RemoveLegacyDesktopShortcut" After="RemoveShortcuts">
-                WIX_UPGRADE_DETECTED AND LEGACYDESKTOPSHORTCUTEXISTS AND NOT REMOVE
-            </Custom>
             <Custom Action="RemoveDesktopShortcut" After="RemoveShortcuts">
                 (REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE) OR (WIX_UPGRADE_DETECTED AND DESKTOPSHORTCUTEXISTS AND NOT REMOVE AND CREATEDESKTOPSHORTCUT &lt;&gt; "1")
             </Custom>
@@ -225,7 +210,6 @@
             </Directory>
             <Directory Id="ProgramMenuFolder">
                 <Directory Id="ApplicationProgramsFolder" Name="CR-Switch"/>
-                <Directory Id="LegacyApplicationProgramsFolder" Name="{{product_name}}"/>
             </Directory>
         </Directory>
 
@@ -289,7 +273,6 @@
 						  Target="[System64Folder]msiexec.exe"
 						  Arguments="/x [ProductCode]" />
 
-                <RemoveFile Id="RemoveUserProgramsFiles" Directory="TauriLocalAppDataPrograms" Name="*" On="uninstall" />
                 <RemoveFolder Id="RemoveUserProgramsFolder" Directory="TauriLocalAppDataPrograms" On="uninstall" />
 
 				<RemoveFolder Id="INSTALLDIR"
@@ -314,10 +297,6 @@
                     <ShortcutProperty Key="System.AppUserModel.ID" Value="{{bundle_id}}"/>
                 </Shortcut>
                 <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall"/>
-                <!-- The upstream MSI skips RemoveShortcuts during a major upgrade. -->
-                <RemoveFile Id="RemoveLegacyMenuShortcut" Directory="LegacyApplicationProgramsFolder"
-                            Name="{{product_name}}.lnk" On="install"/>
-                <RemoveFolder Id="RemoveLegacyMenuFolder" Directory="LegacyApplicationProgramsFolder" On="install"/>
                 <RegistryValue Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}" Name="Start Menu Shortcut" Type="integer" Value="1" KeyPath="yes"/>
            </Component>
         </DirectoryRef>

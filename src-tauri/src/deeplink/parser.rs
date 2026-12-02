@@ -19,9 +19,9 @@ pub fn parse_deeplink_url(url_str: &str) -> Result<DeepLinkImportRequest, AppErr
 
     // Validate scheme
     let scheme = url.scheme();
-    if scheme != "ccswitch" {
+    if !matches!(scheme, "crswitch" | "ccswitch") {
         return Err(AppError::InvalidInput(format!(
-            "Invalid scheme: expected 'ccswitch', got '{scheme}'"
+            "Invalid scheme: expected 'crswitch' or 'ccswitch', got '{scheme}'"
         )));
     }
 
@@ -506,5 +506,6 @@ mod tests {
 
         let valid = "ccswitch://v1/import?resource=provider&app=claude&name=Test&endpoint=https%3A%2F%2Fapi.example.com&apiKey=sk-1&usageBaseUrl=https%3A%2F%2Fusage.example.com";
         assert!(parse_deeplink_url(valid).is_ok());
+        assert!(parse_deeplink_url(&valid.replacen("ccswitch:", "crswitch:", 1)).is_ok());
     }
 }

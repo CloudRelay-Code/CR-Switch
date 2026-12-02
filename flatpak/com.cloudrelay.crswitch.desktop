@@ -2,8 +2,9 @@
 Type=Application
 Name=CR-Switch
 Comment=All-in-One Assistant for Claude Code, Codex & Gemini CLI
-Exec=cc-switch
-Icon=com.ccswitch.desktop
+Exec=cr-switch %u
+MimeType=x-scheme-handler/crswitch;
+Icon=com.cloudrelay.crswitch
 Terminal=false
 Categories=Utility;Development;
 StartupNotify=true

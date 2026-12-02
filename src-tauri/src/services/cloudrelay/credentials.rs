@@ -2,7 +2,7 @@ use crate::services::agy_account::keychain;
 
 use super::CloudRelayError;
 
-const SERVICE: &str = "com.ccswitch.desktop.cloudrelay";
+const SERVICE: &str = "com.cloudrelay.crswitch.cloudrelay";
 
 pub(crate) trait CredentialStore: Send + Sync {
     fn load(&self, reference: &str) -> Result<Option<String>, CloudRelayError>;

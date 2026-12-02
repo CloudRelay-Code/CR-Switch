@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CC Switch",
+  "productName": "CR-Switch",
+  "mainBinaryName": "cr-switch",
   "version": "4.0.47",
-  "identifier": "com.ccswitch.desktop",
+  "identifier": "com.cloudrelay.crswitch",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000",
@@ -70,7 +71,7 @@
     },
     "deep-link": {
       "desktop": {
-        "schemes": ["ccswitch"]
+        "schemes": ["crswitch"]
       }
     }
   }

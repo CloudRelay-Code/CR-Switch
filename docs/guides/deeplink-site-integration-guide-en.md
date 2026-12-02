@@ -10,7 +10,7 @@ If you run a site, CR-Switch lets your users import your provider into Claude Co
 
 You run an API service (a relay, an aggregator or a self-hosted gateway all count) and want your users to click one button in your dashboard to add your endpoint, key, models and balance query to CR-Switch, without filling in a form by hand.
 
-This is done with a `ccswitch://` deep link. Once CR-Switch is installed, clicking a `ccswitch://...` link in the browser launches CR-Switch and opens an import confirmation dialog. The user checks it and clicks "Import".
+This is done with a `crswitch://` deep link. Once CR-Switch is installed, clicking a `crswitch://...` link in the browser launches CR-Switch and opens an import confirmation dialog. The user checks it and clicks "Import".
 
 The [Deep Link Protocol](../user-manual/en/5-faq/5.3-deeplink.md) page in the user manual is the parameter reference. This guide covers the decisions a site owner actually has to make: how to generate the link, what it can carry, what gets rejected, and how to show users their balance right after import.
 
@@ -38,7 +38,7 @@ The collapsed sections (embedded config, the summary of rejected links, MCP / pr
 ## Link structure
 
 ```
-ccswitch://v1/import?resource=<type>&<params>...
+crswitch://v1/import?resource=<type>&<params>...
 ```
 
 - `v1` is the protocol version and `/import` is a fixed path. Getting either wrong gets the link rejected.
@@ -70,7 +70,7 @@ Boolean parameters take `true` / `false`. Any other value is treated as if the p
 
 A few details site owners tend to trip over:
 
-- The link can only be triggered by a user click. Most browsers block an automatic redirect to `ccswitch://` on page load.
+- The link can only be triggered by a user click. Most browsers block an automatic redirect to `crswitch://` on page load.
 - CR-Switch handles one link at a time. If the user clicks a new link before finishing the previous one, only the newest one is kept. Don't design "one button that fires several links in a row". Give providers, MCP and prompts a button each and let the user click them one by one.
 - Clicking the same provider link twice imports two copies. The provider ID is generated from the name plus a timestamp, with no deduplication.
 - A web page cannot reliably tell whether the user has CR-Switch installed. Put a hint and a download link next to the button; see "Putting the link behind a button" for the wording.
@@ -80,7 +80,7 @@ A few details site owners tend to trip over:
 ### The minimal link
 
 ```
-ccswitch://v1/import?resource=provider&app=claude&name=Example%20AI&endpoint=https%3A%2F%2Fapi.example.com&apiKey=sk-xxxx
+crswitch://v1/import?resource=provider&app=claude&name=Example%20AI&endpoint=https%3A%2F%2Fapi.example.com&apiKey=sk-xxxx
 ```
 
 The only required items are `app`, `name`, the endpoint and the key (the last two can be URL parameters or go in the embedded `config`). Pi additionally requires `model`.
@@ -461,7 +461,7 @@ function claudeImportLink(user) {
     usageScript: b64(usageScript),
     usageEnabled: "true",
   });
-  return `ccswitch://v1/import?${params}`;
+  return `crswitch://v1/import?${params}`;
 }
 ```
 
@@ -507,7 +507,7 @@ def codex_import_link(api_key: str) -> str:
         "configFormat": "toml",
         "config": b64(codex_toml),
     }
-    return "ccswitch://v1/import?" + urlencode(params)
+    return "crswitch://v1/import?" + urlencode(params)
 ```
 
 By default `urlencode` turns spaces into `+` and `+` into `%2B`, which matches how CR-Switch parses links.
@@ -604,7 +604,7 @@ Notes:
 2. If the confirmation dialog shows an error, the message is the cause. Check it against "Rejected links" above.
 3. Import succeeded but no balance shows: open "Configure usage query" on the provider card and click "Test script" to see the error. The most common causes are a request URL with a different origin, a balance endpoint that doesn't return JSON, and wrong fields in `extractor`.
 4. Import succeeded but requests fail after switching: most likely the API format is wrong (see "Supported apps") or the model name is wrong.
-5. The `iconUrl` icon doesn't show: download failures don't produce an error; the reason is in the CR-Switch log (`~/.cc-switch/logs/cc-switch.log`, search for `Skipped deep link icon`). The most common causes are a wrong `Content-Type`, an image over 256 KB, or a URL that requires login or has hotlink protection. Check the response headers with `curl -I`.
+5. The `iconUrl` icon doesn't show: download failures don't produce an error; the reason is in the CR-Switch log (`~/.cr-switch/logs/cc-switch.log`, search for `Skipped deep link icon`). The most common causes are a wrong `Content-Type`, an image over 256 KB, or a URL that requires login or has hotlink protection. Check the response headers with `curl -I`.
 
 ## Compatibility with older versions
 

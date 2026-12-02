@@ -181,7 +181,7 @@ Claude Code、Codex、Gemini CLI 等 AI 程式開發工具各有自己的設定�
 
 - **雲端同步** — 透過 WebDAV（堅果雲、Nextcloud、Synology NAS 等）或相容 S3 的儲存空間（AWS S3、Cloudflare R2、阿里雲 OSS、騰訊雲 COS 等）在多台裝置間同步；你也可以把 CR-Switch 設定目錄放進 Dropbox、OneDrive 或 iCloud 等雲端硬碟資料夾
 - **CLI 工具管理** — 在側欄的「應用」頁面查看 Claude Code、Codex 等命令列工具的目前版本與最新版本，一鍵安裝、升級或全部升級，並診斷重複安裝；在 Windows 上也能管理 WSL 內的工具（見常見問題）
-- **Deep Link**（`ccswitch://`） — 透過連結一鍵匯入供應商、MCP 伺服器與提示詞，或新增 Skill 儲存庫；可用[本機 HTML 產生器（下載後開啟）](deplink.html)建立連結；想提供匯入按鈕的網站擁有者可參考[整合指南](https://github.com/CloudRelay-Code/CR-Switch/blob/main/docs/guides/deeplink-site-integration-guide-en.md)
+- **Deep Link**（`crswitch://`） — 透過連結一鍵匯入供應商、MCP 伺服器與提示詞，或新增 Skill 儲存庫；可用[本機 HTML 產生器（下載後開啟）](deplink.html)建立連結；想提供匯入按鈕的網站擁有者可參考[整合指南](https://github.com/CloudRelay-Code/CR-Switch/blob/main/docs/guides/deeplink-site-integration-guide-en.md)
 - **內建小工具** — 略過 Claude Code 的首次執行確認、隱藏 AI 署名、讓 VS Code 的 Claude Code 擴充功能跟隨 CR-Switch 的供應商切換等
 - 深色 / 淺色 / 跟隨系統主題、開機自動啟動、原子寫入、自動備份（在「設定 → 資料」中可查看每份備份的位置與佔用空間）、多語系介面（簡體中文、繁體中文、英文、日文、韓文、土耳其文、俄文、德文）
 
@@ -227,7 +227,7 @@ Claude Code 不受影響：聚合模型的變更會立即生效。
 
 你可以在工具本身或手動編輯設定檔來變更這些共用設定。你也可以在 CR-Switch 中編輯任一供應商：編輯器會顯示「切換到此供應商後設定檔的樣子」。儲存時，關鍵欄位會存入該供應商，其餘所有變更則寫入設定檔，並適用於每個供應商。
 
-因此舊有的「通用設定片段」已不再需要，其按鈕也已移除。升級前在片段中的設定，早在你切換時就已寫入設定檔，所以會保留下來。CR-Switch 在第一次改寫每個設定檔之前，也會把原始檔案備份到 `~/.cc-switch/backups/live-first-write/`。
+因此舊有的「通用設定片段」已不再需要，其按鈕也已移除。升級前在片段中的設定，早在你切換時就已寫入設定檔，所以會保留下來。CR-Switch 在第一次改寫每個設定檔之前，也會把原始檔案備份到 `~/.cr-switch/backups/live-first-write/`。
 
 </details>
 
@@ -263,7 +263,7 @@ CR-Switch 遵循「最小侵入」的設計原則——即使你解除安裝本�
 <details>
 <summary><strong>開始路由後，為什麼我的設定檔指向 127.0.0.1？</strong></summary>
 
-在路由模式下，工具的請求會先送到 CR-Switch 的本地路由（預設為 `http://127.0.0.1:15721`），再由 CR-Switch 轉發給你選擇的供應商。因此工具的設定檔裡只會有本機位址與預留位置金鑰 `PROXY_MANAGED`；對於 Claude Code，模型名稱也會寫成固定的別名，例如 `claude-sonnet-5`（`/model` 選單仍會顯示真實的模型名稱）。真實的供應商位址、金鑰與模型都儲存在 CR-Switch 中。聚合模式的運作方式相同。
+在路由模式下，工具的請求會先送到 CR-Switch 的本地路由（預設為 `http://127.0.0.1:15722`），再由 CR-Switch 轉發給你選擇的供應商。因此工具的設定檔裡只會有本機位址與預留位置金鑰 `PROXY_MANAGED`；對於 Claude Code，模型名稱也會寫成固定的別名，例如 `claude-sonnet-5`（`/model` 選單仍會顯示真實的模型名稱）。真實的供應商位址、金鑰與模型都儲存在 CR-Switch 中。聚合模式的運作方式相同。
 
 在側欄「用量統計」的請求日誌中，你可以看到每個請求的「請求的模型 → 實際的模型」。
 
@@ -290,7 +290,7 @@ CR-Switch 遵循「最小侵入」的設計原則——即使你解除安裝本�
 <details>
 <summary><strong>我的資料存放在哪裡？</strong></summary>
 
-預設情況下，所有資料都存放在你使用者主目錄下的 `.cc-switch` 資料夾（Windows 上為 `C:\Users\<user>\.cc-switch`）：
+預設情況下，所有資料都存放在你使用者主目錄下的 `.cr-switch` 資料夾（Windows 上為 `C:\Users\<user>\.cr-switch`）：
 
 - **資料庫**：`cc-switch.db`（SQLite——供應商、MCP、提示詞、Skills、專案、用量記錄等）
 - **本機設定**：`settings.json`（裝置層級的設定，例如各工具的設定目錄、備份策略與雲端同步連線資訊）

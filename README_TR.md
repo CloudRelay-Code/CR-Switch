@@ -181,7 +181,7 @@ Sağlayıcı yönetimi, MCP/İstemler/Skills, yerel yönlendirme ve yük devri v
 
 - **Bulut eşitleme** — WebDAV (Jianguoyun, Nextcloud, Synology NAS vb.) veya S3 uyumlu depolama (AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS vb.) üzerinden cihazlar arasında eşitleyin; CR-Switch yapılandırma dizinini Dropbox, OneDrive veya iCloud gibi bir bulut sürücü klasörüne de koyabilirsiniz
 - **CLI araç yönetimi** — Kenar çubuğundaki "Uygulamalar" sayfasında Claude Code ve Codex gibi komut satırı araçlarının mevcut ve en son sürümlerini görün, tek tıkla kurun, yükseltin veya tümünü yükseltin ve yinelenen kurulumları teşhis edin; Windows'ta WSL içindeki araçları da yönetebilir (bkz. SSS)
-- **Deep Link** (`ccswitch://`) — Bir bağlantıyla tek tıkta sağlayıcıları, MCP sunucularını ve istemleri içe aktarın ya da skill depoları ekleyin; bağlantıları [indirilebilir HTML oluşturucu](deplink.html) ile oluşturun; içe aktarma düğmesi isteyen site sahipleri [entegrasyon kılavuzunu](https://github.com/CloudRelay-Code/CR-Switch/blob/main/docs/guides/deeplink-site-integration-guide-en.md) izleyebilir
+- **Deep Link** (`crswitch://`) — Bir bağlantıyla tek tıkta sağlayıcıları, MCP sunucularını ve istemleri içe aktarın ya da skill depoları ekleyin; bağlantıları [indirilebilir HTML oluşturucu](deplink.html) ile oluşturun; içe aktarma düğmesi isteyen site sahipleri [entegrasyon kılavuzunu](https://github.com/CloudRelay-Code/CR-Switch/blob/main/docs/guides/deeplink-site-integration-guide-en.md) izleyebilir
 - **Yerleşik yardımcı araçlar** — Claude Code'un ilk çalıştırma onayını atlayın, yapay zeka atıfını gizleyin, VS Code Claude Code uzantısının CR-Switch'in sağlayıcı geçişlerini izlemesini sağlayın ve daha fazlası
 - Koyu / Açık / Sistem teması, otomatik başlatma, atomik yazma, otomatik yedekler (her yedeğin nerede olduğunu ve ne kadar yer kapladığını "Ayarlar → Veri"de görün), i18n (Basitleştirilmiş Çince, Geleneksel Çince, İngilizce, Japonca, Korece, Türkçe, Rusça, Almanca)
 
@@ -227,7 +227,7 @@ Hayır. Claude Code, Codex, Gemini CLI veya Grok Build için sağlayıcı deği�
 
 Bu ortak ayarları aracın kendisinde veya yapılandırma dosyasını elle düzenleyerek değiştirebilirsiniz. CR-Switch'te de herhangi bir sağlayıcıyı düzenleyebilirsiniz: düzenleyici "bu sağlayıcıya geçtikten sonra yapılandırma dosyasının nasıl görüneceğini" gösterir. Kaydettiğinizde anahtar alanlar o sağlayıcıda saklanır, diğer tüm değişiklikler ise yapılandırma dosyasına yazılır ve her sağlayıcı için geçerli olur.
 
-Dolayısıyla eski "Ortak Yapılandırma Parçacığı" artık gerekmez ve düğmeleri kaldırılmıştır. Yükseltmeden önce parçacığınızda bulunan ayarlar geçiş yaptığınızda yapılandırma dosyasına zaten yazılmıştı, bu yüzden kalırlar. CR-Switch ayrıca her yapılandırma dosyasını ilk kez yeniden yazmadan önce özgün hâlini `~/.cc-switch/backups/live-first-write/` dizinine yedekler.
+Dolayısıyla eski "Ortak Yapılandırma Parçacığı" artık gerekmez ve düğmeleri kaldırılmıştır. Yükseltmeden önce parçacığınızda bulunan ayarlar geçiş yaptığınızda yapılandırma dosyasına zaten yazılmıştı, bu yüzden kalırlar. CR-Switch ayrıca her yapılandırma dosyasını ilk kez yeniden yazmadan önce özgün hâlini `~/.cr-switch/backups/live-first-write/` dizinine yedekler.
 
 </details>
 
@@ -263,7 +263,7 @@ Not: resmi abonelikler aracın kendi girişini kullanır ve yerel yönlendirmede
 <details>
 <summary><strong>Yönlendirmeyi başlattıktan sonra yapılandırma dosyam neden 127.0.0.1'i gösteriyor?</strong></summary>
 
-Yönlendirme modunda aracın istekleri önce CR-Switch'in yerel yönlendirmesine (varsayılan olarak `http://127.0.0.1:15721`) gider, ardından CR-Switch bunları seçtiğiniz sağlayıcıya iletir. Aracın yapılandırma dosyasında yalnızca yerel adres ve `PROXY_MANAGED` yer tutucu anahtarının bulunmasının nedeni budur; Claude Code için model adı da `claude-sonnet-5` gibi sabit bir takma ad olarak yazılır (`/model` menüsü yine gerçek model adını gösterir). Gerçek sağlayıcı adresi, anahtarı ve modeli CR-Switch'te saklanır. Birleştirme modu da aynı şekilde çalışır.
+Yönlendirme modunda aracın istekleri önce CR-Switch'in yerel yönlendirmesine (varsayılan olarak `http://127.0.0.1:15722`) gider, ardından CR-Switch bunları seçtiğiniz sağlayıcıya iletir. Aracın yapılandırma dosyasında yalnızca yerel adres ve `PROXY_MANAGED` yer tutucu anahtarının bulunmasının nedeni budur; Claude Code için model adı da `claude-sonnet-5` gibi sabit bir takma ad olarak yazılır (`/model` menüsü yine gerçek model adını gösterir). Gerçek sağlayıcı adresi, anahtarı ve modeli CR-Switch'te saklanır. Birleştirme modu da aynı şekilde çalışır.
 
 Kenar çubuğundaki "Kullanım" altındaki istek günlüklerinde her istek için "istenen model → gerçek model" bilgisini görebilirsiniz.
 
@@ -290,7 +290,7 @@ Sağlayıcı kartındaki "Bağlantı kontrolü" yalnızca sağlayıcı adresine 
 <details>
 <summary><strong>Verilerim nerede saklanıyor?</strong></summary>
 
-Varsayılan olarak her şey ana dizininizdeki `.cc-switch` klasöründe saklanır (Windows'ta `C:\Users\<user>\.cc-switch`):
+Varsayılan olarak her şey ana dizininizdeki `.cr-switch` klasöründe saklanır (Windows'ta `C:\Users\<user>\.cr-switch`):
 
 - **Veritabanı**: `cc-switch.db` (SQLite — sağlayıcılar, MCP, istemler, Skills, projeler, kullanım kayıtları vb.)
 - **Yerel ayarlar**: `settings.json` (her aracın yapılandırma dizini, yedekleme ilkesi ve bulut eşitleme bağlantı ayrıntıları gibi cihaz düzeyi ayarlar)

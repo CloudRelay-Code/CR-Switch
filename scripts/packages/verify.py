@@ -54,8 +54,12 @@ def download(suffix, baseline):
     filename = f"{prefix}-{suffix}"
     release = f"https://github.com/{repo}/releases/download/{tag}"
     dest = Path(os.environ["RUNNER_TEMP"]) / filename
-    subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
-                    "--retry", "3", "-o", str(dest), f"{release}/{filename}"], check=True)
+    if repo == "CloudRelay-Code/CR-Switch":
+        subprocess.run(["gh", "release", "download", tag, "--repo", repo, "--pattern", filename,
+                        "--dir", str(dest.parent), "--clobber"], check=True)
+    else:
+        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
+                        "--retry", "3", "-o", str(dest), f"{release}/{filename}"], check=True)
     if digest(dest) != expected:
         raise ValueError(f"Unexpected SHA256 for {filename}")
     print(dest)

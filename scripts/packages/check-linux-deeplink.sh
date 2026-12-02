@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run inside a private X11 display and session bus. Only the supplied package is exercised.
 set -euo pipefail
-binary=${1:-/usr/bin/cc-switch}
+binary=${1:-/usr/bin/cr-switch}
 profile=$(mktemp -d)
 log="$profile/desktop.log"
 
@@ -31,7 +31,7 @@ wait_for_log() {
 }
 
 wait_for_log '(reason: startup, maximized=' 1
-uri='ccswitch://v1/import?resource=provider&app=claude&name=LinuxPackageProbe&endpoint=https%3A%2F%2Ffixture.invalid&apiKey=ci-placeholder'
+uri='crswitch://v1/import?resource=provider&app=claude&name=LinuxPackageProbe&endpoint=https%3A%2F%2Ffixture.invalid&apiKey=ci-placeholder'
 for round in {1..16}; do
     timeout 12 "${test_env[@]}" "$binary" "$uri" >"$profile/secondary.log" 2>&1
     wait_for_log 'Successfully parsed deep link: resource=provider' "$round"

@@ -4,7 +4,7 @@
 <dict>
   <key>CFBundleDisplayName</key>
   <string>CR-Switch</string>
-  <!-- 注册 ccswitch:// 自定义 URL 协议，用于深链接导入 -->
+  <!-- 注册 crswitch:// 自定义 URL 协议，用于深链接导入 -->
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
@@ -12,7 +12,7 @@
       <string>CR-Switch Deep Link</string>
       <key>CFBundleURLSchemes</key>
       <array>
-        <string>ccswitch</string>
+        <string>crswitch</string>
       </array>
     </dict>
   </array>

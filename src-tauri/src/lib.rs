@@ -5,6 +5,7 @@ mod app_config;
 mod app_store;
 mod app_update;
 mod auto_launch;
+mod cc_profile;
 mod claude_desktop_config;
 mod claude_mcp;
 mod claude_plugin;
@@ -324,7 +325,7 @@ fn handle_deeplink_url(
     focus_main_window: bool,
     source: &str,
 ) -> bool {
-    if !url_str.starts_with("ccswitch://") {
+    if !url_str.starts_with("crswitch://") && !url_str.starts_with("ccswitch://") {
         return false;
     }
 
@@ -476,7 +477,7 @@ fn handle_second_instance(app: &tauri::AppHandle, args: Vec<String>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // 设置 panic hook，在应用崩溃时记录日志到 <app_config_dir>/crash.log（默认 ~/.cc-switch/crash.log）
+    // 设置 panic hook，在应用崩溃时记录日志到 <app_config_dir>/crash.log（默认 ~/.cr-switch/crash.log）
     panic_hook::setup_panic_hook();
 
     let mut builder = tauri::Builder::default();
@@ -594,6 +595,7 @@ pub fn run() {
 
             // 预先刷新 Store 覆盖配置，确保后续路径读取正确（日志/数据库等）
             app_store::refresh_app_config_dir_override(app.handle());
+            cc_profile::prepare()?;
             panic_hook::init_app_config_dir(crate::config::get_app_config_dir());
 
             // 初始化日志（输出到 <app_config_dir>/logs/cc-switch.log）
@@ -792,7 +794,7 @@ pub fn run() {
             // 设置 AppHandle 用于代理故障转移时的 UI 更新
             app_state.proxy_service.set_app_handle(app.handle().clone());
 
-            // 补完上次崩溃时写到一半的客户端文件（写前意图在 ~/.cc-switch/live-state.json），
+            // 补完上次崩溃时写到一半的客户端文件（写前意图在 ~/.cr-switch/live-state.json），
             // 要在任何写客户端文件的启动步骤之前。
             crate::mode::operation::recover_on_startup(&app_state.db);
             // 上次退出或崩溃前没来得及删的 Claude 空值墓碑（切换时给开着的会话写的）接着删
@@ -1180,12 +1182,12 @@ pub fn run() {
                 #[cfg(target_os = "linux")]
                 {
                     // Use Tauri's path API to get correct path (includes app identifier)
-                    // tauri-plugin-deep-link writes to: ~/.local/share/com.ccswitch.desktop/applications/cc-switch-handler.desktop
+                    // tauri-plugin-deep-link writes to: ~/.local/share/com.cloudrelay.crswitch/applications/cr-switch-handler.desktop
                     // Only register if .desktop file doesn't exist to avoid overwriting user customizations
                     let should_register = app
                         .path()
                         .data_dir()
-                        .map(|d| !d.join("applications/cc-switch-handler.desktop").exists())
+                        .map(|d| !d.join("applications/cr-switch-handler.desktop").exists())
                         .unwrap_or(true);
 
                     if should_register {
@@ -1250,6 +1252,15 @@ pub fn run() {
                 }
                 Ok(None) => {}
                 Err(e) => log::warn!("读取启动时的深链接失败: {e}"),
+            }
+
+            // Old CC Switch links may also be passed directly to this executable.
+            #[cfg(any(windows, target_os = "linux"))]
+            if !startup_deeplink {
+                startup_deeplink = std::env::args_os().skip(1).any(|arg| {
+                    arg.to_str().is_some_and(|url| url.starts_with("ccswitch://")
+                        && handle_deeplink_url(app.handle(), url, true, "command line"))
+                });
             }
 
             // 构建托盘：Windows 左键打开主界面，右键默认弹出面板；macOS 左右键默认都弹出面板。

@@ -89,6 +89,7 @@ jobs:
       - name: Build Linux packages and exercise upgrades
         if: runner.os == 'Linux'
         env:
+          GH_TOKEN: ${{ github.token }}
           LINUXDEPLOY_EXCLUDED_LIBRARIES: 'libwayland-*.so*;libXcursor.so*;libxkbcommon.so*'
         run: |
           pnpm tauri build --bundles appimage,deb,rpm
@@ -97,10 +98,14 @@ jobs:
       - name: Build and verify Windows packages
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./scripts/packages/windows.ps1
 
       - name: Build and verify universal macOS packages
         if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           cargo test --locked --release --target x86_64-apple-darwin --manifest-path src-tauri/Cargo.toml --features macos-bundle-helper --lib services::desktop_apps::platform::

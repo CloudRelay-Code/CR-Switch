@@ -10,7 +10,7 @@
 
 你运营一个 API 服务（中转站、聚合平台、自建网关都算），想让用户在你的控制台点一下按钮，就把你的地址、Key、模型，以及余额查询，一起加进 CR-Switch，不用再手动填表。
 
-这件事靠 `ccswitch://` 深链接完成。用户的系统装了 CR-Switch 之后，浏览器点到 `ccswitch://...` 链接会唤起 CR-Switch，弹出导入确认框，用户核对后点「导入」。
+这件事靠 `crswitch://` 深链接完成。用户的系统装了 CR-Switch 之后，浏览器点到 `crswitch://...` 链接会唤起 CR-Switch，弹出导入确认框，用户核对后点「导入」。
 
 用户手册里的 [深度链接协议](../user-manual/zh/5-faq/5.3-deeplink.md) 是参数速查表；这篇讲站长真正要做的决定：链接怎么生成、哪些东西能带、哪些会被拒绝、怎么让用户导入后直接看到余额。
 
@@ -38,7 +38,7 @@
 ## 链接的结构
 
 ```
-ccswitch://v1/import?resource=<类型>&<参数>...
+crswitch://v1/import?resource=<类型>&<参数>...
 ```
 
 - `v1` 是协议版本，`/import` 是固定路径，写错都会被拒绝。
@@ -70,7 +70,7 @@ ccswitch://v1/import?resource=<类型>&<参数>...
 
 几个站长容易踩到的细节：
 
-- 链接只能由用户点击触发。页面加载时自动跳转 `ccswitch://` 会被大多数浏览器拦下。
+- 链接只能由用户点击触发。页面加载时自动跳转 `crswitch://` 会被大多数浏览器拦下。
 - CR-Switch 一次只处理一条链接；用户还没处理完上一条时又点了新的，只保留最新那条。不要设计成「一个按钮连续触发多条链接」，供应商、MCP、提示词各给一个按钮，让用户依次点。
 - 同一条供应商链接点两次会导入两份。供应商 ID 由名称加时间戳生成，不做去重。
 - 网页无法可靠地判断用户是否装了 CR-Switch。按钮旁边写一句提示并附上下载地址，写法见「把链接放到按钮上」。
@@ -80,7 +80,7 @@ ccswitch://v1/import?resource=<类型>&<参数>...
 ### 最小的一条
 
 ```
-ccswitch://v1/import?resource=provider&app=claude&name=Example%20AI&endpoint=https%3A%2F%2Fapi.example.com&apiKey=sk-xxxx
+crswitch://v1/import?resource=provider&app=claude&name=Example%20AI&endpoint=https%3A%2F%2Fapi.example.com&apiKey=sk-xxxx
 ```
 
 必填的只有 `app`、`name`，以及地址和 Key（可以写在 URL 参数里，也可以写在附带的 `config` 里）。Pi 另外必须写 `model`。
@@ -461,7 +461,7 @@ function claudeImportLink(user) {
     usageScript: b64(usageScript),
     usageEnabled: "true",
   });
-  return `ccswitch://v1/import?${params}`;
+  return `crswitch://v1/import?${params}`;
 }
 ```
 
@@ -507,7 +507,7 @@ def codex_import_link(api_key: str) -> str:
         "configFormat": "toml",
         "config": b64(codex_toml),
     }
-    return "ccswitch://v1/import?" + urlencode(params)
+    return "crswitch://v1/import?" + urlencode(params)
 ```
 
 `urlencode` 默认把空格转成 `+`、把 `+` 转成 `%2B`，和 CR-Switch 的解析规则一致。
@@ -604,7 +604,7 @@ app.post("/api/ccswitch-link", requireLogin, (req, res) => {
 2. 确认框直接报错时，错误信息就是原因，对照上面「会被拒绝的链接」排查。
 3. 导入成功但余额不显示：在供应商卡片上打开「配置用量查询」，点「测试脚本」看报什么错。最常见的是请求地址不同源、余额接口返回的不是 JSON、`extractor` 里取错了字段。
 4. 导入成功但切过去后请求失败：多半是接口格式不对（见「支持哪些应用」），或模型名不对。
-5. `iconUrl` 的图标没显示：下载失败不会报错，原因写在 CR-Switch 的日志里（`~/.cc-switch/logs/cc-switch.log`，搜 `Skipped deep link icon`）。最常见的是 `Content-Type` 不对、图片超过 256 KB、地址要登录或开了防盗链，用 `curl -I` 看一下响应头。
+5. `iconUrl` 的图标没显示：下载失败不会报错，原因写在 CR-Switch 的日志里（`~/.cr-switch/logs/cc-switch.log`，搜 `Skipped deep link icon`）。最常见的是 `Content-Type` 不对、图片超过 256 KB、地址要登录或开了防盗链，用 `curl -I` 看一下响应头。
 
 ## 兼容旧版本
 

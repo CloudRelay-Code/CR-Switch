@@ -852,6 +852,29 @@ async fn a_crash_while_leaving_proxy_mode_is_finished_on_startup() {
 
 #[tokio::test]
 #[serial]
+async fn startup_leaves_the_parallel_cc_switch_proxy_in_place() {
+    let home = Home::new();
+    let other = home.dir.path().join(".cc-switch");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("cc-switch.db"), []).unwrap();
+    seed_settings(
+        r#"{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:15721","ANTHROPIC_AUTH_TOKEN":"PROXY_MANAGED"}}"#,
+    );
+    let state = state_with(
+        AppType::Claude,
+        &[claude("a", "https://a.example", json!({}))],
+        "a",
+    )
+    .await;
+    let before = settings();
+    startup(&state).await;
+    startup(&state).await;
+    assert_eq!(settings(), before);
+    assert!(!mode(&AppType::Claude).attached);
+}
+
+#[tokio::test]
+#[serial]
 async fn startup_moves_legacy_takeover_state_over_to_the_modes() {
     for enabled in [true, false] {
         let home = Home::new();
@@ -888,7 +911,7 @@ async fn startup_moves_legacy_takeover_state_over_to_the_modes() {
                 .is_none(),
             "the old version would replay a leftover backup row after a downgrade"
         );
-        let drained = home.dir.path().join(".cc-switch/backups/proxy-live-backup");
+        let drained = home.dir.path().join(".cr-switch/backups/proxy-live-backup");
         assert_eq!(
             fs::read_dir(&drained).unwrap().count(),
             1,
@@ -1541,10 +1564,11 @@ async fn codex_official_switch_leaves_a_dormant_route_table() {
     let doc = codex_doc();
     assert!(doc.get("model_provider").is_none(), "{text}");
     let dormant = &doc["model_providers"]["custom"];
+    // No proxy is listening in this fixture. The dormant table uses the app's default port.
     assert_eq!(
         dormant["base_url"].as_str(),
-        Some("http://127.0.0.1:15721/v1"),
-        "the dormant table points at the configured local proxy: {text}"
+        Some("http://127.0.0.1:15722/v1"),
+        "the dormant table points at the CR-Switch proxy: {text}"
     );
     assert_eq!(
         dormant["experimental_bearer_token"].as_str(),

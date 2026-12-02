@@ -89,10 +89,10 @@ describe("CR-Switch distribution", () => {
     expect(problems).toEqual([]);
   });
 
-  it("keeps legacy installation and import identity and trusts the fork's signed updates", () => {
+  it("uses a separate installation and protocol and trusts the fork's signed updates", () => {
     const config = JSON.parse(read("src-tauri/tauri.conf.json"));
-    expect(config.identifier).toBe("com.ccswitch.desktop");
-    expect(config.plugins["deep-link"].desktop.schemes).toContain("ccswitch");
+    expect(config.identifier).toBe("com.cloudrelay.crswitch");
+    expect(config.plugins["deep-link"].desktop.schemes).toEqual(["crswitch"]);
     expect(config.plugins.updater.endpoints).toEqual([
       "https://github.com/CloudRelay-Code/CR-Switch/releases/latest/download/latest.json",
     ]);
@@ -111,7 +111,7 @@ describe("CR-Switch distribution", () => {
     ).not.toContain("updater:");
     expect(
       JSON.parse(read("src-tauri/tauri.linux.conf.json")).productName,
-    ).toBe("cc-switch");
+    ).toBe("cr-switch");
     expect(read("src/config/crSwitchRepository.txt").trim()).toBe(
       "https://github.com/CloudRelay-Code/CR-Switch",
     );

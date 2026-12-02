@@ -71,7 +71,7 @@ if ($env:PACKAGE_ARCH -eq 'arm64') {
 
 $msiFiles = @(Get-ChildItem "$target/bundle/msi/*.msi" -File)
 if ($msiFiles.Count -ne 1) { throw "Expected one MSI, got $($msiFiles.Count)" }
-$exe = (Get-Item "$target/cc-switch.exe").FullName
+$exe = (Get-Item "$target/cr-switch.exe").FullName
 $exeHash = (Get-FileHash $exe).Hash
 $assets = New-Item -ItemType Directory -Path 'release-assets' -Force
 $prefix = Join-Path $assets.FullName "CR-Switch-v$version-Windows$suffix"
@@ -102,16 +102,16 @@ if (@(Get-InstalledEntries).Count -ne 0) { throw 'Existing installation on this 
 # own payload as the independent reference for shortcuts, installation and deep links.
 $imageDir = Join-Path $env:RUNNER_TEMP 'msi-reference'
 Invoke-Msi 'extract-msi' '/a' $msi ('TARGETDIR="{0}"' -f $imageDir)
-$payloads = @(Get-ChildItem -Path $imageDir -Recurse -File -Filter 'cc-switch.exe')
+$payloads = @(Get-ChildItem -Path $imageDir -Recurse -File -Filter 'cr-switch.exe')
 if ($payloads.Count -ne 1) { throw "Unexpected MSI executable count: $($payloads.Count)" }
 $msiExeHash = (Get-FileHash $payloads[0].FullName).Hash
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $programs = [Environment]::GetFolderPath('Programs')
-$installKey = "HKCU:\Software\$($new.Manufacturer)\CC Switch"
+$installKey = "HKCU:\Software\$($new.Manufacturer)\CR-Switch"
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$deepLinkKey = 'HKCU:\Software\Classes\ccswitch\shell\open\command'
+$deepLinkKey = 'HKCU:\Software\Classes\crswitch\shell\open\command'
 $shell = New-Object -ComObject WScript.Shell
-$defaultDir = Join-Path $env:LOCALAPPDATA 'Programs\CC Switch'
+$defaultDir = Join-Path $env:LOCALAPPDATA 'Programs\CR-Switch'
 if (Test-Path -LiteralPath $defaultDir) { throw "Existing files at $defaultDir" }
 
 Invoke-Msi 'fresh-install' '/i' $msi
@@ -131,15 +131,15 @@ foreach ($baseline in @(
     Expand-Archive $oldZip -DestinationPath $portable
     if (-not (Test-Path "$portable/cc-switch.exe")) { throw 'Missing previous portable executable' }
     Expand-Archive $zip -DestinationPath $portable -Force
-    if ((Get-FileHash "$portable/cc-switch.exe").Hash -ne $exeHash) { throw 'Portable executable mismatch' }
+    if ((Get-FileHash "$portable/cr-switch.exe").Hash -ne $exeHash) { throw 'Portable executable mismatch' }
     if ((Get-FileHash "$portable/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Portable gateway mismatch' }
     if (Compare-Object $marker @(Get-Content "$portable/portable.ini")) { throw 'Invalid portable marker' }
     python scripts/packages/verify.py verify
 
     $oldMsi = python scripts/packages/verify.py download "Windows$suffix.msi" $ref
     $old = Read-MsiProperties $oldMsi
-    if (-not $old.UpgradeCode -or $new.UpgradeCode -ne $old.UpgradeCode -or $old.Manufacturer -ne $new.Manufacturer) {
-        throw 'Installation identity changed'
+    if (-not $old.UpgradeCode -or $new.UpgradeCode -eq $old.UpgradeCode) {
+        throw 'Candidate and CC Switch share an upgrade code'
     }
     if ($old.ProductName -ne $oldName -or [version]$old.ProductVersion -ne [version]$baseline.Version) {
         throw "Unexpected baseline MSI identity for $ref"
@@ -150,7 +150,7 @@ foreach ($baseline in @(
 
     foreach ($scenario in 'default', 'custom') {
         if (@(Get-InstalledEntries).Count -ne 0) { throw 'The previous test left an installation' }
-        $expectedDir = $defaultDir
+        $expectedDir = Join-Path $env:LOCALAPPDATA 'Programs\CC Switch'
         $properties = @('CREATEDESKTOPSHORTCUT=1')
         if ($scenario -eq 'custom') {
             $expectedDir = Join-Path $env:RUNNER_TEMP "Custom CC Switch $ref"
@@ -161,7 +161,8 @@ foreach ($baseline in @(
         $oldHash = (Get-FileHash $binary).Hash
         Assert-Shortcut "$desktop/$oldName.lnk" $oldHash
         Assert-Shortcut "$programs/$oldName/$oldName.lnk" $oldHash
-        if ((Get-ItemPropertyValue $installKey 'InstallDir').TrimEnd('\') -ne $expectedDir) {
+        $oldInstallKey = "HKCU:\Software\$($old.Manufacturer)\CC Switch"
+        if ((Get-ItemPropertyValue $oldInstallKey 'InstallDir').TrimEnd('\\') -ne $expectedDir) {
             throw "Unexpected previous $scenario path"
         }
         # auto-launch writes the executable path followed by a space and its arguments.
@@ -169,31 +170,29 @@ foreach ($baseline in @(
         if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
         New-ItemProperty $runKey -Name 'CC Switch' -Value $startup -PropertyType String -Force | Out-Null
 
-        Invoke-Msi "$ref-$scenario-upgrade" '/i' $msi
-        if ((Get-FileHash "$expectedDir/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Upgraded gateway mismatch' }
-        $entries = @(Get-InstalledEntries)
-        if ($entries.Count -ne 1 -or $entries[0].DisplayName -ne 'CR-Switch' -or
-                $entries[0].DisplayVersion -ne $version) {
-            throw "Expected one CR-Switch $version entry in installed applications"
-        }
-        if ((Get-ItemPropertyValue $installKey 'InstallDir').TrimEnd('\') -ne $expectedDir -or
-                (Get-FileHash $binary).Hash -ne $msiExeHash) { throw "Failed $scenario path replacement" }
-        Assert-Shortcut "$desktop/CR-Switch.lnk" $msiExeHash
+        $oldProtocol = 'HKCU:\Software\Classes\ccswitch\shell\open\command'
+        $oldHandler = (Get-Item $oldProtocol).GetValue('')
+        Invoke-Msi "$ref-$scenario-parallel" '/i' $msi
+        if ((Get-FileHash "$defaultDir/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Installed gateway mismatch' }
+        if (@(Get-InstalledEntries).Count -ne 2) { throw 'Expected both installations' }
+        if ((Get-ItemPropertyValue $installKey 'InstallDir').TrimEnd('\') -ne $defaultDir -or
+            (Get-FileHash "$defaultDir/cr-switch.exe").Hash -ne $msiExeHash) { throw 'Unexpected CR-Switch installation' }
         Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
-        if ($oldName -ne 'CR-Switch' -and
-                ((Test-Path "$desktop/$oldName.lnk") -or (Test-Path "$programs/$oldName/$oldName.lnk"))) {
-            throw 'A previous shortcut remains after upgrading'
-        }
+        if ($oldName -eq 'CC Switch') { Assert-Shortcut "$programs/CC Switch/CC Switch.lnk" $oldHash }
         $command = (Get-Item $deepLinkKey).GetValue('')
         if ($command -notmatch '^"([^"]+)"\s+"%1"$' -or (Get-FileHash -LiteralPath $Matches[1]).Hash -ne $msiExeHash) {
-            throw 'Unexpected ccswitch:// handler'
+            throw 'Unexpected crswitch:// handler'
+        }
+        Invoke-Msi "$ref-$scenario-remove-cr" '/x' $msi
+        if ((Get-FileHash $binary).Hash -ne $oldHash -or (Get-Item $oldProtocol).GetValue('') -ne $oldHandler) {
+            throw 'CC Switch or its protocol was modified'
         }
         if ((Get-ItemPropertyValue $runKey 'CC Switch') -ne $startup) { throw 'Auto-launch entry changed' }
         python scripts/packages/verify.py verify
         Remove-ItemProperty $runKey -Name 'CC Switch'
-        Invoke-Msi "$ref-$scenario-remove" '/x' $msi
+        Invoke-Msi "$ref-$scenario-remove-old" '/x' $oldMsi
     }
 }
 $msiSignature = (Get-AuthenticodeSignature $msi).Status
 $exeSignature = (Get-AuthenticodeSignature $exe).Status
-"Windows $env:PACKAGE_ARCH · $version · MSI Authenticode $msiSignature, executable Authenticode $exeSignature. Fresh install, default and custom path MSI and portable upgrades from CC Switch 4.0.45 and CR-Switch r1, shortcuts, startup entry, URI and data digests passed." >> $env:GITHUB_STEP_SUMMARY
+"Windows $env:PACKAGE_ARCH · $version · MSI Authenticode $msiSignature, executable Authenticode $exeSignature. Fresh install, default and custom path MSI and portable coexistence with CC Switch 4.0.45 and CR-Switch r1, shortcuts, startup entry, URI and data digests passed." >> $env:GITHUB_STEP_SUMMARY

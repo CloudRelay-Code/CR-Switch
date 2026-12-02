@@ -182,7 +182,7 @@ For detailed guides on every feature, check out the **[User Manual](docs/user-ma
 - **Cloud sync** — Sync across devices via WebDAV (Jianguoyun, Nextcloud, Synology NAS, etc.) or S3-compatible storage (AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS, etc.); you can also put the CR-Switch configuration directory in a cloud drive folder such as Dropbox, OneDrive, or iCloud
 - **CLI tool management** — On the "Apps" page in the sidebar, see the current and latest versions of command-line tools like Claude Code and Codex, install, upgrade, or upgrade all in one click, and diagnose duplicate installations; on Windows it can also manage tools inside WSL (see FAQ)
 - **Desktop app installs and updates** — On the Apps page, install or update Claude Desktop and ChatGPT Desktop (Codex App) individually. CloudRelay syncs and hosts the original vendor installers. For the Microsoft Store edition of Claude Desktop on Windows and ChatGPT Desktop on Linux, the page shows the installed version. Update those apps through their original installation channels. [Claude Desktop downloads](https://claude-download.cloudrelay.cn/) · [Codex App downloads](https://codex-download.cloudrelay.cn/)
-- **Deep Link** (`ccswitch://`) — Import providers, MCP servers, and prompts, or add skill repositories, in one click via a link; create links with the [HTML generator (download and open locally)](deplink.html); site owners who want an import button can follow the [integration guide](https://github.com/CloudRelay-Code/CR-Switch/blob/main/docs/guides/deeplink-site-integration-guide-en.md)
+- **Deep Link** (`crswitch://`) — Import providers, MCP servers, and prompts, or add skill repositories, in one click via a link; create links with the [HTML generator (download and open locally)](deplink.html); site owners who want an import button can follow the [integration guide](https://github.com/CloudRelay-Code/CR-Switch/blob/main/docs/guides/deeplink-site-integration-guide-en.md)
 - **Built-in utilities** — Skip Claude Code's first-run confirmation, hide AI attribution, have the VS Code Claude Code extension follow CR-Switch's provider switches, and more
 - Dark / Light / System theme, auto-launch, atomic writes, auto-backups (see where every backup lives and how much space it takes in "Settings → Data"), i18n (Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Turkish, Russian, German)
 
@@ -228,7 +228,7 @@ No. When you switch providers for Claude Code, Codex, Gemini CLI, or Grok Build,
 
 You can change these shared settings in the tool itself or by editing the config file by hand. You can also edit any provider in CR-Switch: the editor shows "what the config file will look like after switching to this provider". When you save, the key fields are stored in that provider, and every other change is written to the config file and applies to every provider.
 
-So the old "Common Config Snippet" is no longer needed, and its buttons have been removed. Settings that were in your snippet before the upgrade were already written into the config file when you switched, so they stay. Before CR-Switch rewrites each config file for the first time, it also backs up the original to `~/.cc-switch/backups/live-first-write/`.
+So the old "Common Config Snippet" is no longer needed, and its buttons have been removed. Settings that were in your snippet before the upgrade were already written into the config file when you switched, so they stay. Before CR-Switch rewrites each config file for the first time, it also backs up the original to `~/.cr-switch/backups/live-first-write/`.
 
 </details>
 
@@ -264,7 +264,7 @@ Note: official subscriptions use the tool's own login and don't go through local
 <details>
 <summary><strong>After I start routing, why does my config file point to 127.0.0.1?</strong></summary>
 
-In Routing mode, the tool's requests first go to CR-Switch's local routing (`http://127.0.0.1:15721` by default), and CR-Switch then forwards them to the provider you selected. That's why the tool's config file only contains the local address and the placeholder key `PROXY_MANAGED`; for Claude Code, the model name is also written as a fixed alias such as `claude-sonnet-5` (the `/model` menu still shows the real model name). The real provider address, key, and model are all stored in CR-Switch. Aggregation mode works the same way.
+In Routing mode, the tool's requests first go to CR-Switch's local routing (`http://127.0.0.1:15722` by default), and CR-Switch then forwards them to the provider you selected. That's why the tool's config file only contains the local address and the placeholder key `PROXY_MANAGED`; for Claude Code, the model name is also written as a fixed alias such as `claude-sonnet-5` (the `/model` menu still shows the real model name). The real provider address, key, and model are all stored in CR-Switch. Aggregation mode works the same way.
 
 In the request logs under "Usage" in the sidebar, you can see "requested model → actual model" for each request.
 
@@ -291,7 +291,9 @@ The "Connectivity check" on a provider card only checks whether the provider add
 <details>
 <summary><strong>Where is my data stored?</strong></summary>
 
-By default, everything is stored in the `.cc-switch` folder in your home directory (`C:\Users\<user>\.cc-switch` on Windows):
+By default, everything is stored in the `.cr-switch` folder in your home directory (`C:\Users\<user>\.cr-switch` on Windows):
+
+On first launch, CR-Switch imports a snapshot of CC Switch providers, MCP servers, prompts and skills. Each app then saves to its own profile. The CR-Switch proxy defaults to port 15722. Both apps can manage the same clients, so a provider switch updates that client’s live configuration.
 
 - **Database**: `cc-switch.db` (SQLite — providers, MCP, prompts, Skills, projects, usage records, etc.)
 - **Local settings**: `settings.json` (device-level settings such as each tool's config directory, backup policy, and cloud sync connection details)

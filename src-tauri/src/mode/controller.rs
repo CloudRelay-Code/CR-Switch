@@ -2101,6 +2101,19 @@ pub async fn startup(state: &AppState) {
 async fn startup_app(state: &AppState, app: &AppType) -> Result<(), String> {
     let had_backup = drain_legacy_backup(state, app).await;
     let mut mode = current::mode_state(app);
+    // CC Switch and CR-Switch operate the same clients. Only recover an attachment
+    // that belongs to this profile; the other app may still be serving its proxy.
+    if !had_backup
+        && !mode.attached
+        && mode.mode != Some(Mode::Proxy)
+        && crate::cc_profile::alongside_cc_switch()
+    {
+        if mode.mode.is_none() {
+            mode.mode = Some(Mode::Direct);
+            commit_state(state, app, &PendingTarget::mode(mode))?;
+        }
+        return Ok(());
+    }
     // 新版自己接上时写的占位符不算遗留物（比如重启更新时没来得及分离）。
     let placeholder = !mode.attached && state.proxy_service.live_has_proxy_placeholder(app);
     let legacy = had_backup || placeholder;
@@ -2234,8 +2247,7 @@ async fn drain_legacy_backup(state: &AppState, app: &AppType) -> bool {
             return false;
         }
     };
-    let dir = crate::config::get_home_dir()
-        .join(".cc-switch")
+    let dir = crate::config::device_dir()
         .join("backups")
         .join("proxy-live-backup");
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
