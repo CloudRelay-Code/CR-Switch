@@ -18,8 +18,23 @@ if not any('ccswitch' in entry['CFBundleURLSchemes'] for entry in types):
 PY
 exe=$(get_plist :CFBundleExecutable "$plist")
 lipo "$app/Contents/MacOS/$exe" -verify_arch x86_64 arm64
+helper_hashes="$PWD/src-tauri/resources/.desktop-app-helpers.sha256"
+check_desktop_helper() {
+    local dir="$1/Contents/Resources/desktop-apps"
+    test -x "$dir/BinaryDelta"
+    test -x "$dir/BundleCommit"
+    test "$(wc -c < "$dir/BundleCommit")" -lt 134217728
+    test -s "$dir/Sparkle-LICENSE.txt"
+    test -s "$dir/Codex-App-Manager-LICENSE.txt"
+    (cd "$dir" && /usr/bin/shasum -a 256 -c "$helper_hashes")
+    lipo "$dir/BundleCommit" -verify_arch x86_64 arm64
+    codesign --verify --strict "$dir/BundleCommit"
+    lipo "$dir/BinaryDelta" -verify_arch x86_64 arm64
+    codesign --verify --strict "$dir/BinaryDelta"
+}
+check_desktop_helper "$app"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
 
 mkdir -p release-assets
@@ -60,7 +75,8 @@ verify_direct_upgrade() {
     test "$(get_plist :CFBundleDisplayName "$installed/Contents/Info.plist")" = CR-Switch
     test "$(get_plist :CFBundleShortVersionString "$installed/Contents/Info.plist")" = "$version"
     test ! -e /Applications/CR-Switch.app
-    codesign --verify --strict "$installed"
+    check_desktop_helper "$installed"
+    codesign --verify --deep --strict "$installed"
     lipo "$installed/Contents/MacOS/$exe" -verify_arch x86_64 arm64
     test "$(login_path)" = "$installed"
     osascript -e 'tell application "System Events" to delete login item "CC Switch"'
@@ -95,6 +111,10 @@ brew untap "$tap"
 zip_stage=$(mktemp -d)
 ditto -x -k "$prefix.zip" "$zip_stage"
 cmp "$installed/Contents/MacOS/$exe" "$zip_stage/$name/Contents/MacOS/$exe"
+check_desktop_helper "$installed"
+check_desktop_helper "$zip_stage/$name"
+codesign --verify --deep --strict "$installed"
+codesign --verify --deep --strict "$zip_stage/$name"
 
 launch_services=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 "$launch_services" -f "$installed"

@@ -29,3 +29,9 @@ copilot-api
 .history
 CODEBUDDY.md
 mainWindow.js
+
+# Verified Sparkle CLI generated before macOS packaging
+/src-tauri/resources/desktop-apps/BinaryDelta
+/src-tauri/resources/desktop-apps/BundleCommit
+/src-tauri/resources/.desktop-app-helpers.sha256
+/src-tauri/resources/.desktop-helper-build.*/

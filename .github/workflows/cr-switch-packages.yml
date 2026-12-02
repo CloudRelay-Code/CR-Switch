@@ -9,8 +9,12 @@ on:
       - 'scripts/packages/**'
       - 'src-tauri/tauri*.json'
       - 'src-tauri/Info.plist'
+      - 'src-tauri/build.rs'
+      - 'src-tauri/Cargo.toml'
       - 'src-tauri/wix/**'
       - 'src-tauri/desktop/**'
+      - 'src-tauri/src/services/desktop_apps/**'
+      - 'src-tauri/resources/desktop-apps/**'
 
 permissions:
   contents: read
@@ -72,6 +76,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo test --locked --release --target x86_64-apple-darwin --manifest-path src-tauri/Cargo.toml --features macos-bundle-helper --lib services::desktop_apps::platform::
           pnpm tauri build --target universal-apple-darwin --bundles app
           bash scripts/packages/macos.sh
 

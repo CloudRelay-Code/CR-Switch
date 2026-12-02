@@ -53,6 +53,10 @@ mod provider;
 mod provider_kind;
 mod proxy;
 mod services;
+#[cfg(all(target_os = "macos", feature = "macos-bundle-helper"))]
+pub fn macos_bundle_commit_helper() -> Result<(), String> {
+    services::desktop_apps::macos_bundle_commit_helper()
+}
 mod session_manager;
 mod settings;
 mod store;
@@ -1848,6 +1852,9 @@ pub fn run() {
             commands::delete_sessions,
             commands::launch_session_terminal,
             commands::get_tool_versions,
+            commands::get_desktop_app_status,
+            commands::start_desktop_app_action,
+            commands::continue_desktop_app_action,
             commands::run_tool_lifecycle_action,
             commands::prepare_tool_uninstall,
             commands::probe_tool_installations,

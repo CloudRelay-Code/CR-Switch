@@ -1,5 +1,6 @@
 [package]
 name = "cc-switch"
+default-run = "cc-switch"
 version = "4.0.47"
 description = "All-in-One Assistant for Claude Code, Codex & Gemini CLI"
 authors = ["Jason Young"]
@@ -23,12 +24,20 @@ path = "src/main.rs"
 # main.rs 仅负责启动入口（0 个单元测试）；关闭 test 目标避免 cargo test / nextest 多编多链一个测试二进制。
 test = false
 
+[[bin]]
+name = "cr-switch-macos-bundle-commit"
+path = "src/services/desktop_apps/macos/helper_main.rs"
+required-features = ["macos-bundle-helper"]
+test = false
+
 [features]
 default = []
 test-hooks = []
+macos-bundle-helper = []
 
 [build-dependencies]
 tauri-build = { version = "2.4.0", features = [] }
+sha2 = "0.10"
 
 [dependencies]
 serde_json = { version = "1.0", features = ["preserve_order"] }
@@ -51,7 +60,7 @@ arboard = "3.6"
 flate2 = "1"
 brotli = "7"
 zstd = "0.13"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "net", "process"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "net", "process", "fs", "io-util"] }
 futures = "0.3"
 # Keep legacy SSE support alongside Streamable HTTP; newer SDKs removed SSE.
 rmcp = { version = "0.8.5", features = ["client", "transport-async-rw", "transport-sse-client-reqwest", "transport-streamable-http-client-reqwest"] }
@@ -72,6 +81,7 @@ rustls = "0.23"
 webpki-roots = "0.26"
 rustls-native-certs = "0.8"
 regex = "1.10"
+roxmltree = "0.21"
 aho-corasick = "1.1"
 rquickjs = { version = "0.8", features = ["array-buffer", "classes"] }
 thiserror = "2.0"
@@ -127,6 +137,9 @@ windows-sys = { version = "0.61", features = [
 rquickjs = { version = "0.8", features = ["bindgen"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+ring = "0.17"
+plist = "1.8"
+icu_normalizer = "2"
 # 托盘面板的原生玻璃：NSGlassEffectView（macOS 26）/ NSVisualEffectView
 objc2 = "0.6"
 block2 = "0.6"

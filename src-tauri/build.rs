@@ -1,4 +1,9 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").ok().as_deref() == Some("macos")
+        && std::env::var_os("CARGO_FEATURE_MACOS_BUNDLE_HELPER").is_none()
+    {
+        desktop_helper_hashes();
+    }
     tauri_build::build();
 
     // Windows: Embed Common Controls v6 manifest for test binaries
@@ -25,4 +30,39 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=/MANIFEST:NO");
         println!("cargo:rerun-if-changed={}", manifest_path.display());
     }
+}
+
+// Tauri's beforeBuildCommand runs in a child process. Persist both verified digests
+// there, then bind them to the main binary here. The helper build never depends on itself.
+fn desktop_helper_hashes() {
+    use sha2::{Digest, Sha256};
+    use std::path::Path;
+
+    let resources = Path::new("resources");
+    let manifest = resources.join(".desktop-app-helpers.sha256");
+    println!("cargo:rerun-if-changed={}", resources.display());
+    let contents = match std::fs::read_to_string(&manifest) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return, // cargo test / tauri dev
+        Err(err) => panic!("read macOS helper digest manifest: {err}"),
+    };
+    let mut lines = contents.lines();
+    for (name, variable) in [
+        ("BinaryDelta", "CR_SWITCH_BINARY_DELTA_SHA256"),
+        ("BundleCommit", "CR_SWITCH_BUNDLE_COMMIT_SHA256"),
+    ] {
+        let path = resources.join("desktop-apps").join(name);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        assert_eq!(
+            lines.next(), Some(format!("{digest}  {name}").as_str()),
+            "macOS helper digest mismatch; re-run scripts/packages/prepare-macos-desktop-helpers.sh"
+        );
+        println!("cargo:rustc-env={variable}={digest}");
+    }
+    assert!(
+        lines.next().is_none(),
+        "unexpected macOS helper digest entry"
+    );
 }
