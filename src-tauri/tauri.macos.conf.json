@@ -1,0 +1,10 @@
+{
+  "build": {
+    "beforeBuildCommand": "pnpm run build:renderer && bash scripts/packages/prepare-macos-desktop-helpers.sh"
+  },
+  "bundle": {
+    "resources": {
+      "resources/desktop-apps/": "desktop-apps/"
+    }
+  }
+}

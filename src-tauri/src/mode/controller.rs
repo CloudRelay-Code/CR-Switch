@@ -32,14 +32,16 @@ use crate::live::project::claude::{
 };
 use crate::live::project::gemini::GeminiProjection;
 use crate::live::project::grok::GrokProjection;
-use crate::provider::Provider;
+use crate::provider::{CloudRelayEditScope, Provider};
 use crate::proxy::loopback_probe;
 use crate::services::cloudrelay::providers as cloudrelay_providers;
+use crate::services::cloudrelay::providers::save::EditTarget;
 use crate::services::provider::codex_client_catalog;
 use crate::services::provider::codex_direct::{self, Owner};
 use crate::services::provider::codex_official_models;
 use crate::services::provider::{
-    blocked_from_routing, claude_direct, gemini_direct, grok_direct, is_official_account,
+    blocked_from_routing, gemini_direct, grok_direct, is_official_account, write_claude_with_edits,
+    CloudRelayEditorPlan,
 };
 use crate::store::AppState;
 
@@ -367,6 +369,32 @@ fn published_members(
     stack::published_members(&state.db, app, stack, Some(route.id.as_str())).map_err(err)
 }
 
+fn published_members_with_edit(
+    state: &AppState,
+    app: &AppType,
+    stack: &StackState,
+    route: &Provider,
+    edited: Option<&Provider>,
+) -> Result<Vec<stack::Member>, String> {
+    if !stack.enabled || stack.members.is_empty() || !app.spec().stack {
+        return Ok(Vec::new());
+    }
+    let mut members = stack::members(&state.db, app, stack, Some(&route.id)).map_err(err)?;
+    for member in &mut members {
+        let replacement = if member.route {
+            Some(route)
+        } else {
+            edited.filter(|provider| provider.id == member.provider.id)
+        };
+        if let Some(provider) = replacement {
+            member.provider = provider.clone();
+            member.model_ids = stack::model_ids_of(app, &member.key, provider, member.route);
+        }
+    }
+    members.retain(stack::is_published);
+    Ok(members)
+}
+
 /// 只落定状态，不碰客户端文件（未接上时换路由、故障转移记下新路由等）。
 fn commit_state(state: &AppState, app: &AppType, target: &PendingTarget) -> Result<(), String> {
     operation::commit_target(&state.db, &DeviceStore::for_device(), app.as_str(), target)
@@ -385,12 +413,57 @@ async fn write_proxy(
     op_name: &str,
     route: &Provider,
     live_now: &LiveNow,
-    mut target: ModeState,
+    target: ModeState,
     next_stack: Option<StackState>,
 ) -> Result<bool, String> {
+    write_proxy_with_edit(
+        state,
+        app,
+        op_name,
+        route,
+        live_now,
+        ProxyWriteTarget {
+            mode: target,
+            stack: next_stack,
+            ..ProxyWriteTarget::default()
+        },
+    )
+    .await
+}
+
+#[derive(Default)]
+struct ProxyWriteTarget<'a> {
+    mode: ModeState,
+    stack: Option<StackState>,
+    edit: Option<&'a EditTarget>,
+    editor: Option<&'a CloudRelayEditorPlan>,
+}
+
+async fn write_proxy_with_edit(
+    state: &AppState,
+    app: &AppType,
+    op_name: &str,
+    route: &Provider,
+    live_now: &LiveNow,
+    target: ProxyWriteTarget<'_>,
+) -> Result<bool, String> {
+    let ProxyWriteTarget {
+        mode: mut target,
+        stack: next_stack,
+        edit,
+        editor,
+    } = target;
     let (proxy_url, codex_base_url) = state.proxy_service.build_proxy_urls().await?;
+    let saved_editor = if editor.is_none() {
+        CloudRelayEditorPlan::persisted(state, app, route, CloudRelayEditScope::Route)
+            .map_err(err)?
+    } else {
+        CloudRelayEditorPlan::default()
+    };
+    let editor = editor.unwrap_or(&saved_editor);
+    let edit_payload = edit.map(serde_json::to_value).transpose().map_err(err)?;
     // 改用 CC Switch 的目录时契约可能没变（指针只在 live 里），也要重写。
-    let force = op_name == op::ATTACH || op_name == op::CATALOG;
+    let force = op_name == op::ATTACH || op_name == op::CATALOG || !editor.is_empty();
     let stack = match &next_stack {
         Some(next) => next.clone(),
         None => settled_stack(app)?,
@@ -399,11 +472,18 @@ async fn write_proxy(
     let pending = |target: ModeState| PendingTarget {
         state: Some(target),
         stack: next_stack.clone(),
+        cloudrelay_edit: edit_payload.clone(),
         ..PendingTarget::default()
     };
     let unchanged = match app {
         AppType::Claude => {
-            let members = published_members(state, app, &stack, route)?;
+            let members = published_members_with_edit(
+                state,
+                app,
+                &stack,
+                route,
+                edit.map(|edit| &edit.provider),
+            )?;
             let published = stack::claude_published(&members);
             let stack_default = stack::claude_route_default(&members);
             let others: Vec<&Provider> = members
@@ -422,11 +502,13 @@ async fn write_proxy(
             let mut patch = direct_patch(live_now.claude_exclusive_owner().as_ref(), &projection);
             crate::services::provider::claude_official::strip_from_patch(&mut patch);
             target.contract = Some(contract);
-            claude_direct::run(
+            write_claude_with_edits(
                 &state.db,
                 op_name,
                 (!unchanged).then_some(&patch),
                 pending(target),
+                editor.claude.as_ref(),
+                editor.on_conflict,
             )
             .map_err(err)?;
             unchanged
@@ -440,18 +522,25 @@ async fn write_proxy(
             let contract = contract::gemini(&projection);
             let unchanged = !force && live_now.has_contract(&contract.key);
             target.contract = Some(contract);
-            gemini_direct::run(
+            gemini_direct::run_with_edits(
                 &state.db,
                 op_name,
                 (!unchanged).then_some(&projection),
                 pending(target),
+                editor.gemini.as_ref(),
             )
             .map_err(err)?;
             unchanged
         }
         AppType::Codex => {
             let owner = live_now.codex_owner();
-            let members = published_members(state, app, &stack, route)?;
+            let members = published_members_with_edit(
+                state,
+                app,
+                &stack,
+                route,
+                edit.map(|edit| &edit.provider),
+            )?;
             let spec = codex_direct::Target::Proxy {
                 route,
                 base_url: &codex_base_url,
@@ -467,16 +556,34 @@ async fn write_proxy(
             target.contract = Some(planned.contract.clone());
             let pending = pending(target);
             if unchanged {
-                commit_state(state, app, &pending)?;
+                if edit.is_some() {
+                    operation::AppWrite::begin(&state.db, app.as_str())
+                        .and_then(|write| write.run(op_name, &[], pending))
+                        .map_err(err)?;
+                } else {
+                    commit_state(state, app, &pending)?;
+                }
             } else {
-                codex_direct::run(&state.db, op_name, planned, &prepared, pending).map_err(err)?;
+                codex_direct::run_with_edits(
+                    &state.db,
+                    op_name,
+                    planned,
+                    &prepared,
+                    pending,
+                    editor.codex.as_ref(),
+                )
+                .map_err(err)?;
             }
             unchanged
         }
         AppType::GrokBuild => {
             let base_url = format!("{}/grokbuild/v1", proxy_url.trim_end_matches('/'));
+            let hydrated = cloudrelay_providers::managed_meta(route)
+                .map(|_| cloudrelay_providers::hydrate(app, route, PROXY_TOKEN_PLACEHOLDER))
+                .transpose()
+                .map_err(err)?;
             let projection = GrokProjection::proxy_contract(
-                &grok_direct::projection(route).map_err(err)?,
+                &grok_direct::projection(hydrated.as_ref().unwrap_or(route)).map_err(err)?,
                 &base_url,
                 PROXY_TOKEN_PLACEHOLDER,
             )
@@ -490,14 +597,20 @@ async fn write_proxy(
                 live_now.direct_owner(),
                 (!unchanged).then_some(&projection),
                 pending(target),
-                None,
+                editor.grok.as_ref(),
                 None,
             )
             .map_err(err)?;
             unchanged
         }
         AppType::ClaudeDesktop => {
-            let members = published_members(state, app, &stack, route)?;
+            let members = published_members_with_edit(
+                state,
+                app,
+                &stack,
+                route,
+                edit.map(|edit| &edit.provider),
+            )?;
             let profile = claude_desktop_config::route_profile(
                 &state.db,
                 route,
@@ -544,6 +657,15 @@ fn write_direct(
         None
     };
     let direct = resolved.or(direct);
+    let editor = direct
+        .as_ref()
+        .filter(|_| attached)
+        .map(|provider| {
+            CloudRelayEditorPlan::persisted(state, app, provider, CloudRelayEditScope::Direct)
+        })
+        .transpose()
+        .map_err(err)?
+        .unwrap_or_default();
     match app {
         AppType::Claude => {
             let empty = ClaudeProjection::default();
@@ -558,11 +680,13 @@ fn write_direct(
             // 账号换进 Claude Code 的登录（路由期间可能改过这张卡绑的号）
             let login_target = usable_direct(app, direct.as_ref()).filter(|_| op_name == op::EXIT);
             crate::services::provider::claude_official::with_login_switch(login_target, || {
-                claude_direct::run(
+                write_claude_with_edits(
                     &state.db,
                     op_name,
                     attached.then_some(&patch),
                     pending_target,
+                    editor.claude.as_ref(),
+                    editor.on_conflict,
                 )
             })
             .map_err(err)?;
@@ -574,24 +698,26 @@ fn write_direct(
             }
             let target = usable_direct(app, direct.as_ref());
             let owner = live_now.codex_owner();
-            if let Err(error) = codex_direct::write_direct(
+            if let Err(error) = codex_direct::write_direct_with_edits(
                 &state.db,
                 &state.codex_oauth_manager,
                 op_name,
                 owner,
                 target,
                 pending_target.clone(),
+                editor.codex.as_ref(),
             ) {
                 // 直连供应商写不出来（比如绑定的托管账号已被删除）也不能让客户端一直指着
                 // 代理：退一步只清空关键字段。
                 log::warn!("写回直连的 Codex 配置失败，只清空关键字段: {error}");
-                codex_direct::write_direct(
+                codex_direct::write_direct_with_edits(
                     &state.db,
                     &state.codex_oauth_manager,
                     op_name,
                     owner,
                     None,
                     pending_target,
+                    editor.codex.as_ref(),
                 )
                 .map_err(err)?;
             }
@@ -605,8 +731,14 @@ fn write_direct(
                     GeminiProjection::empty,
                 )
             });
-            gemini_direct::run(&state.db, op_name, projection.as_ref(), pending_target)
-                .map_err(err)?;
+            gemini_direct::run_with_edits(
+                &state.db,
+                op_name,
+                projection.as_ref(),
+                pending_target,
+                editor.gemini.as_ref(),
+            )
+            .map_err(err)?;
         }
         AppType::GrokBuild => {
             let projection = attached.then(|| {
@@ -633,7 +765,7 @@ fn write_direct(
                 None,
                 projection.as_ref(),
                 pending_target,
-                None,
+                editor.grok.as_ref(),
                 login.as_ref(),
             )
             .map_err(err)?;
@@ -718,7 +850,20 @@ pub(crate) async fn lock_settled(
     app: &AppType,
 ) -> Result<OwnedMutexGuard<()>, AppError> {
     let guard = state.proxy_service.lock_switch_for_app(app.as_str()).await;
-    operation::settle(&state.db, app.as_str()).map_err(|error| {
+    settle_locked(state, app)?;
+    Ok(guard)
+}
+
+/// 调用方持有应用切换锁。CloudRelay 的恢复使用保存时相同的 publication 锁顺序。
+pub(crate) fn settle_locked(state: &AppState, app: &AppType) -> Result<(), AppError> {
+    let settle = || {
+        let pending = super::state::pending(&DeviceStore::for_device(), app.as_str())?;
+        let _publication = pending
+            .is_some_and(|pending| pending.target.cloudrelay_edit.is_some())
+            .then(|| cloudrelay_providers::lock_publication(state));
+        operation::settle(&state.db, app.as_str())
+    };
+    settle().map_err(|error| {
         AppError::localized(
             "mode.unsettled",
             format!(
@@ -731,7 +876,7 @@ pub(crate) async fn lock_settled(
             ),
         )
     })?;
-    Ok(guard)
+    Ok(())
 }
 
 /// 同步代码里用的 [`lock_settled`]。没有路由模式的应用没有模式可以被并发改掉，不拿锁。
@@ -1442,6 +1587,7 @@ async fn set_stack_member_locked(
     let current = settled_stack(app)?;
     let mut next = current.clone();
     let mut activation = None;
+    let mut added = None;
     if enabled {
         let target = provider(state, app, provider_id)?
             .ok_or_else(|| format!("供应商不存在: {provider_id}"))?;
@@ -1451,6 +1597,7 @@ async fn set_stack_member_locked(
             activation = cloudrelay_providers::prepare_route_for_membership(state, app, &target)
                 .map_err(err)?;
             next.members.push(provider_id.to_string());
+            added = Some(target);
         }
     } else {
         let mode = current::mode_state(app);
@@ -1465,7 +1612,11 @@ async fn set_stack_member_locked(
     if next == current {
         return Ok(());
     }
-    publish_stack(state, app, next).await?;
+    let added = activation
+        .as_ref()
+        .map(|activation| &activation.projection)
+        .or(added.as_ref());
+    publish_stack(state, app, next, added).await?;
     if let Some(activation) = activation {
         activation.commit();
     }
@@ -1476,13 +1627,42 @@ async fn set_stack_member_locked(
 }
 
 /// 落定新的 Stack 名单：代理模式且已接上时和契约一起提交，否则只落定名单。
-async fn publish_stack(state: &AppState, app: &AppType, next: StackState) -> Result<(), String> {
+async fn publish_stack(
+    state: &AppState,
+    app: &AppType,
+    next: StackState,
+    added: Option<&Provider>,
+) -> Result<(), String> {
     match attached_route(state, app)? {
         Some((mode, route)) => {
             let live_now = LiveNow::of(state, app, &mode)?;
-            write_proxy(state, app, op::STACK, &route, &live_now, mode, Some(next))
-                .await
-                .map(|_| ())
+            let editor = added
+                .filter(|_| next.enabled)
+                .map(|provider| {
+                    CloudRelayEditorPlan::persisted(
+                        state,
+                        app,
+                        provider,
+                        CloudRelayEditScope::Route,
+                    )
+                })
+                .transpose()
+                .map_err(err)?;
+            write_proxy_with_edit(
+                state,
+                app,
+                op::STACK,
+                &route,
+                &live_now,
+                ProxyWriteTarget {
+                    mode,
+                    stack: Some(next),
+                    editor: editor.as_ref().filter(|plan| !plan.is_empty()),
+                    ..ProxyWriteTarget::default()
+                },
+            )
+            .await
+            .map(|_| ())
         }
         None => commit_state(
             state,
@@ -1524,7 +1704,7 @@ pub async fn sync_stack_order(state: &AppState, app: &AppType) -> Result<(), Str
     if next == current {
         return Ok(());
     }
-    publish_stack(state, app, next).await
+    publish_stack(state, app, next, None).await
 }
 
 /// Stack 模式的状态、名单里的每一家和它发布的模型 id（给前端）。
@@ -1685,9 +1865,46 @@ pub async fn resync_route_locked(state: &AppState, app: &AppType) -> Result<(), 
         .map(|_| ())
 }
 
-/// 代理模式下存好了 `provider` 的行：它是代理路由时按新行重写代理契约；在 Stack 名单里时，
-/// 它发布的模型、窗口在契约里，按当前路由重算。契约没变就不碰客户端文件，其余情况什么
-/// 都不做。调用方持有切换锁。
+/// 当前 Route 或 Stack 编辑和客户端契约一起发布。调用方持有应用切换与 publication 锁。
+pub(crate) async fn apply_cloudrelay_edit_locked(
+    state: &AppState,
+    app: &AppType,
+    edit: &EditTarget,
+    editor: &CloudRelayEditorPlan,
+) -> Result<bool, String> {
+    let Some((mode, previous_route)) = attached_route(state, app)? else {
+        return Ok(false);
+    };
+    let stack = settled_stack(app)?;
+    let editing_route = mode.routes_to(&edit.provider.id);
+    if !(editing_route || stack.enabled && stack.is_member(&edit.provider.id)) {
+        return Ok(false);
+    }
+    let route = if editing_route {
+        &edit.provider
+    } else {
+        &previous_route
+    };
+    let live_now = LiveNow::of(state, app, &mode)?;
+    write_proxy_with_edit(
+        state,
+        app,
+        op::APPLY,
+        route,
+        &live_now,
+        ProxyWriteTarget {
+            mode,
+            edit: Some(edit),
+            editor: Some(editor),
+            ..ProxyWriteTarget::default()
+        },
+    )
+    .await?;
+    state.proxy_service.set_active_target(app, route).await;
+    Ok(true)
+}
+
+/// 已保存的普通供应商重新计算当前路由或 Stack 契约。
 pub async fn resync_saved_row_locked(
     state: &AppState,
     app: &AppType,

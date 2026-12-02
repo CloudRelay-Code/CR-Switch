@@ -142,6 +142,7 @@ describe("CloudRelay dashboard", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "cloudrelay.errors.network",
     );
+    expect(screen.getByRole("alert")).toHaveTextContent("wyhh233");
     fireEvent.click(screen.getByRole("button", { name: "cloudrelay.sync" }));
     expect(sync).toHaveBeenCalledOnce();
   });

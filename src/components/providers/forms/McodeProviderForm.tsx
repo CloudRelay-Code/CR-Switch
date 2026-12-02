@@ -1,3 +1,4 @@
+import { useCloudRelayEditor } from "./hooks/useCloudRelayEditor";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -94,6 +95,7 @@ export function McodeProviderForm({
   onManageAuthAccounts,
 }: ProviderFormProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
   const presets = appId === "dsh" ? dshProviderPresets : mcodeProviderPresets;
   const presetEntries = [
     // DeepSeek 账号和 Kimi 一样放在「账号登录」组：选中后去授权中心登录，不新建供应商
@@ -175,7 +177,8 @@ export function McodeProviderForm({
       name.trim() &&
       (isEdit || (providerKey && !keyInvalid && !keyTaken)) &&
       config.options?.baseURL?.trim() &&
-      (config.options?.apiKey?.trim() ||
+      (cloudRelay ||
+        config.options?.apiKey?.trim() ||
         (appId === "dsh" && config.apiKeyEnv)) &&
       Object.keys(config.models ?? {}).length,
   );

@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import {
-  Calculator,
+  Coins,
   KeyRound,
   Layers,
   LayoutGrid,
@@ -195,7 +195,7 @@ export function CloudRelayKeyBadges({
     {
       field: "rate",
       label: t("cloudrelay.badges.rate"),
-      icon: Calculator,
+      icon: Coins,
       value:
         metadata.groupRateMultiplier == null
           ? "—"

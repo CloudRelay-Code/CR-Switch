@@ -1203,6 +1203,35 @@ pub(crate) fn save_and_commit<T>(
     Ok(result)
 }
 
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    _previous: &crate::provider::Provider,
+    target: &crate::provider::Provider,
+) -> Result<String, AppError> {
+    let before = parse_providers(&providers_path(), Some(source.as_bytes()))?;
+    let selected = if provider_names(&before).contains(&target.id) {
+        selected_model()?
+    } else {
+        None
+    };
+    check_default(
+        selected.as_deref(),
+        &before,
+        &target.id,
+        Some(&target.settings_config),
+    )?;
+    let after = apply_provider(&before, &target.id, Some(&target.settings_config), false)?;
+    let mut content = serde_json::to_string_pretty(&after)
+        .map_err(|source| AppError::JsonSerialize { source })?;
+    content.push('\n');
+    Ok(content)
+}
+
+pub(crate) fn sync_vscode_after_cloudrelay_edit() {
+    let _guard = crate::sync_utils::lock_file_operation(&WRITE_LOCK);
+    sync_vscode_after_save();
+}
+
 /// 「添加」：文件里还没有这家时写进去；已经有了就是 Copilot 或用户的，原样保留（同 Kimi）。
 pub(crate) fn add_and_commit<T>(
     id: &str,
@@ -1508,6 +1537,28 @@ pub(crate) mod test_support {
 mod tests {
     use super::*;
     use serial_test::serial;
+
+    #[test]
+    #[serial]
+    fn cloudrelay_edit_content_preserves_foreign_entries_and_default_model_guard() {
+        let dir = tempfile::tempdir().unwrap();
+        let _home = test_support::CopilotHomeGuard::new(dir.path());
+        let before = apply_provider(&foreign_document(), "relay", Some(&card()), true).unwrap();
+        fs::write(settings_path(), r#"{"model":"relay/m1"}"#).unwrap();
+        let previous =
+            crate::provider::Provider::with_id("relay".into(), "Relay".into(), card(), None);
+        let mut target = previous.clone();
+        target.settings_config["models"][0]["maxContextWindowTokens"] = json!(200000);
+        let source = serde_json::to_string(&before).unwrap();
+        let rendered = cloudrelay_edit_content(&source, &previous, &target).unwrap();
+        let after: Value = serde_json::from_str(&rendered).unwrap();
+        assert_eq!(after["futureTopLevel"], before["futureTopLevel"]);
+        assert_eq!(after["providers"][0], before["providers"][0]);
+        assert_eq!(after["models"][0], before["models"][0]);
+        assert_eq!(after["models"][2]["maxContextWindowTokens"], 200000);
+        target.settings_config["models"][0]["id"] = json!("renamed");
+        assert!(cloudrelay_edit_content(&source, &previous, &target).is_err());
+    }
 
     fn card() -> Value {
         json!({

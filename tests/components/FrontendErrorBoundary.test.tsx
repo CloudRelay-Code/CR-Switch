@@ -24,7 +24,8 @@ describe("FrontendErrorBoundary", () => {
     );
 
     expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(screen.getByRole("button")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "重新加载界面" })).toBeVisible();
+    expect(screen.getByText("wyhh233")).toBeVisible();
     expect(reportFrontendError).toHaveBeenCalledWith(
       "react.error_boundary",
       expect.objectContaining({ message: "sensitive render failure" }),

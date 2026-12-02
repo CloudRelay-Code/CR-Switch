@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useTranslation } from "react-i18next";
 import { useState, useRef, useCallback } from "react";
 import { FormLabel } from "@/components/ui/form";
@@ -17,11 +21,7 @@ import { toast } from "@/lib/toast";
 import { Download, Plus, Trash2, ChevronRight, Loader2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ApiKeySection, GptContextWindowHint, ModelDropdown } from "./shared";
-import {
-  fetchModelsForConfig,
-  showFetchModelsError,
-  type FetchedModel,
-} from "@/lib/api/model-fetch";
+import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
 import { openclawApiProtocols } from "@/config/openclawProviderPresets";
 import type { ProviderCategory, OpenClawModel } from "@/types";
 import { useCommittableRef } from "@/hooks/useLatestRef";
@@ -70,6 +70,8 @@ export function OpenClawFormFields({
   onUserAgentChange,
 }: OpenClawFormFieldsProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
   const [expandedModels, setExpandedModels] = useState<Set<string>>(new Set());
   const [fetchedModels, setFetchedModels] = useState<FetchedModel[]>([]);
   const [isFetchingModels, setIsFetchingModels] = useState(false);
@@ -120,7 +122,7 @@ export function OpenClawFormFields({
 
   // Fetch models from API
   const handleFetchModels = useCallback(() => {
-    if (!baseUrl || !apiKey) {
+    if (!cloudRelay && (!baseUrl || !apiKey)) {
       showFetchModelsError(null, t, {
         hasApiKey: !!apiKey,
         hasBaseUrl: !!baseUrl,
@@ -144,7 +146,7 @@ export function OpenClawFormFields({
         showFetchModelsError(err, t);
       })
       .finally(() => setIsFetchingModels(false));
-  }, [baseUrl, apiKey, t]);
+  }, [baseUrl, apiKey, cloudRelay, fetchModelsForConfig, t]);
 
   // Remove a model entry
   const handleRemoveModel = (index: number) => {
@@ -261,6 +263,7 @@ export function OpenClawFormFields({
         </FormLabel>
         <ImeSafeInput
           id="openclaw-baseurl"
+          readOnly={Boolean(cloudRelay)}
           value={baseUrl}
           onValueChange={onBaseUrlChange}
           placeholder="https://api.example.com/v1"

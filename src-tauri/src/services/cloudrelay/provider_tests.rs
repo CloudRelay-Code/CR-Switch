@@ -10,7 +10,7 @@ use serial_test::serial;
 
 use super::*;
 use crate::database::Database;
-use crate::services::cloudrelay::CredentialStore;
+use crate::services::cloudrelay::{catalog::Snapshot, CredentialStore};
 use crate::services::provider::ProviderService;
 use crate::test_support::{EnvVars, TestHome};
 
@@ -99,6 +99,35 @@ fn files_containing(root: &Path, needle: &str) -> HashSet<PathBuf> {
 }
 
 #[test]
+fn cloudrelay_snapshot_ignores_provider_ids() {
+    let legacy_key = json!({
+        "id": "42", "name": "Fixture", "platform": "openai",
+        "maskedKey": "••••", "status": "active"
+    });
+    let mut injected_key = legacy_key.clone();
+    injected_key["id"] = json!("43");
+    injected_key["providerId"] = json!("forged-provider-id");
+    let snapshot: Snapshot = serde_json::from_value(json!({
+        "accountId": "1",
+        "modelBaseUrl": "https://relay.invalid",
+        "synchronizedAt": "2026-12-01T00:00:00Z",
+        "keys": [
+            {"metadata": legacy_key, "reference": "fixture-ref-a"},
+            {"metadata": injected_key, "reference": "fixture-ref-b"}
+        ]
+    }))
+    .unwrap();
+    assert!(snapshot
+        .keys
+        .iter()
+        .all(|entry| entry.metadata.provider_id.is_none()));
+    let encoded = serde_json::to_value(snapshot).unwrap();
+    for key in encoded["keys"].as_array().unwrap() {
+        assert!(key["metadata"].get("providerId").is_none());
+    }
+}
+
+#[test]
 fn cloudrelay_compat_model_selection_falls_back_to_chat() {
     let catalog = CloudRelayCatalog {
         account: None,
@@ -139,6 +168,268 @@ fn cloudrelay_compat_model_selection_falls_back_to_chat() {
         compatible_models(&AppType::OpenCode, &catalog, &key, None, false).unwrap_err(),
         Reason::ModelCatalogUnavailable
     );
+}
+
+#[test]
+#[serial]
+fn cloudrelay_sync_backfills_codex_and_claude_model_catalogs() {
+    let _home = TestHome::new();
+    let state = AppState::new(Arc::new(Database::memory().unwrap()));
+    let base = "https://relay.example";
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai", "maskedKey": "••••",
+        "status": "active", "allowMessagesDispatch": true
+    }))
+    .unwrap();
+    let catalog = CloudRelayCatalog {
+        account: Some(crate::services::cloudrelay::CloudRelayAccount {
+            id: "1".into(),
+            email: "test@example.test".into(),
+        }),
+        keys: vec![key.clone()],
+        model_base_url: Some(base.into()),
+        generation: 0,
+        persistent: true,
+    };
+    let discovered = compatibility::parse_models(&json!({"data": [
+        {"id": "gpt-first", "displayName": "First", "supported_endpoint_types": ["openai-responses", "anthropic-messages"]},
+        {"id": "gpt-second", "displayName": "Second", "supported_endpoint_types": ["openai-responses", "anthropic-messages"]},
+        {"id": "gpt-chat-only", "supported_endpoint_types": ["openai-chat"]}
+    ]}));
+    let id = card_id(state.cloudrelay.account_origin(), "1", &key.id);
+    let mut codex_before = project(
+        &AppType::Codex,
+        &id,
+        &key,
+        base,
+        Protocol::Responses,
+        &discovered,
+    );
+    codex_before
+        .settings_config
+        .as_object_mut()
+        .unwrap()
+        .remove("modelCatalog");
+    state
+        .db
+        .save_provider(&AppType::Codex, &codex_before)
+        .unwrap();
+    let mut claude_before = project(
+        &AppType::Claude,
+        &id,
+        &key,
+        base,
+        Protocol::Messages,
+        &discovered,
+    );
+    claude_before.meta.as_mut().unwrap().stack_models = None;
+    state
+        .db
+        .save_provider(&AppType::Claude, &claude_before)
+        .unwrap();
+
+    let models = HashMap::from([(
+        id.clone(),
+        CachedModels {
+            reference: "fixture-reference".into(),
+            obtained: Instant::now(),
+            models: HashMap::from([("/v1/models".into(), discovered)]),
+        },
+    )]);
+    publish_catalog(&state, &catalog, &models).unwrap();
+
+    let codex = state
+        .db
+        .get_provider_by_id(&id, &AppType::Codex)
+        .unwrap()
+        .unwrap();
+    let claude = state
+        .db
+        .get_provider_by_id(&id, &AppType::Claude)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        codex.settings_config["config"],
+        codex_before.settings_config["config"]
+    );
+    assert_eq!(
+        claude.settings_config["env"],
+        claude_before.settings_config["env"]
+    );
+    let expected = json!([
+        {"model": "gpt-first", "displayName": "First"},
+        {"model": "gpt-second", "displayName": "Second"}
+    ]);
+    let synced_models = |codex: &Provider, claude: &Provider| {
+        (
+            codex.settings_config["modelCatalog"]["models"].clone(),
+            serde_json::to_value(&claude.meta.as_ref().unwrap().stack_models).unwrap(),
+        )
+    };
+    assert_eq!(synced_models(&codex, &claude), (expected.clone(), expected));
+
+    let mut desktop = state
+        .db
+        .get_provider_by_id(&id, &AppType::ClaudeDesktop)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        managed_meta(&desktop).unwrap().protocol,
+        Some(Protocol::Responses)
+    );
+    let routes = &mut desktop.meta.as_mut().unwrap().claude_desktop_model_routes;
+    let mut second = routes.remove("claude-relay-2").unwrap();
+    second.supports_1m = Some(true);
+    routes.insert("claude-haiku-custom".into(), second);
+
+    // Editing only the note enables the existing fallback when discovery fails.
+    let mut saved = [
+        (AppType::Codex, codex),
+        (AppType::Claude, claude),
+        (AppType::ClaudeDesktop, desktop),
+    ];
+    for (app, provider) in &mut saved {
+        let mut draft = provider.clone();
+        draft.notes = Some("A local note".into());
+        let local_edits = edits::diff_provider(
+            app,
+            provider,
+            &draft,
+            crate::provider::CloudRelayEditScope::Direct,
+        )
+        .unwrap();
+        provider.notes = draft.notes;
+        provider
+            .meta
+            .as_mut()
+            .unwrap()
+            .cloudrelay
+            .as_mut()
+            .unwrap()
+            .local_edits = Some(local_edits);
+        state.db.save_provider(app, provider).unwrap();
+    }
+    publish_catalog(&state, &catalog, &HashMap::new()).unwrap();
+    for (app, before) in saved {
+        let after = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        assert_eq!(after.notes, before.notes, "{app}");
+        assert_eq!(after.settings_config, before.settings_config, "{app}");
+        assert_eq!(
+            after.meta.as_ref().unwrap().stack_models,
+            before.meta.as_ref().unwrap().stack_models,
+            "{app}"
+        );
+        assert_eq!(
+            after.meta.as_ref().unwrap().claude_desktop_model_routes,
+            before.meta.as_ref().unwrap().claude_desktop_model_routes,
+            "{app}"
+        );
+        assert_eq!(
+            managed_meta(&after).unwrap().protocol,
+            managed_meta(&before).unwrap().protocol
+        );
+    }
+}
+
+#[test]
+fn cloudrelay_legacy_desktop_leaf_edit_retains_only_its_original_route() {
+    use crate::provider::{
+        CloudRelayEditScope, CloudRelayEditSegment, CloudRelayFieldEdit, CloudRelayLocalEdits,
+        CloudRelayModelSeed,
+    };
+
+    let app = AppType::ClaudeDesktop;
+    let base = "https://relay.example";
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "anthropic",
+        "maskedKey": "••••", "status": "active"
+    }))
+    .unwrap();
+    let projection = |protocol, ids: &[&str]| {
+        let entries: Vec<_> = ids.iter().map(|id| json!({"id": id})).collect();
+        let models = compatibility::parse_models(&json!({"data": entries}));
+        project(&app, "fixture", &key, base, protocol, &models)
+    };
+    let path = |keys: &[&str]| {
+        keys.iter()
+            .map(|key| CloudRelayEditSegment::Key { key: (*key).into() })
+            .collect()
+    };
+    let edited = "claude-sonnet-edited";
+    let removed = "claude-sonnet-removed";
+    let untouched = "claude-sonnet-untouched";
+    let current = "claude-sonnet-current";
+    let mut saved = projection(Protocol::Messages, &[edited, untouched]);
+    let meta = saved.meta.as_mut().unwrap();
+    let old_route = meta.claude_desktop_model_routes.get_mut(edited).unwrap();
+    old_route.supports_1m = Some(true);
+    let old_route = old_route.clone();
+    meta.cloudrelay.as_mut().unwrap().local_edits = Some(CloudRelayLocalEdits {
+        fields: vec![
+            CloudRelayFieldEdit::Set {
+                path: path(&["meta", "claudeDesktopModelRoutes", edited, "supports1m"]),
+                value: json!(true),
+            },
+            CloudRelayFieldEdit::Remove {
+                path: path(&["meta", "claudeDesktopModelRoutes", removed]),
+            },
+        ],
+        ..Default::default()
+    });
+
+    let source = projection(Protocol::Messages, &[current, removed]);
+    let actual = save::apply_projection(
+        &app,
+        source.clone(),
+        &saved,
+        CloudRelayEditScope::Direct,
+        Some(base),
+    )
+    .unwrap();
+    assert_eq!(
+        managed_meta(&actual).unwrap().local_edits,
+        managed_meta(&saved).unwrap().local_edits
+    );
+    let actual_routes = actual.meta.unwrap().claude_desktop_model_routes;
+    assert_eq!(actual_routes.len(), 2);
+    assert_eq!(actual_routes[edited], old_route);
+    assert!(actual_routes.contains_key(current));
+
+    let mut routed_messages = source;
+    routed_messages.meta.as_mut().unwrap().claude_desktop_mode = Some(ClaudeDesktopMode::Proxy);
+    let mut saved_with_seed = saved.clone();
+    saved_with_seed
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits
+        .as_mut()
+        .unwrap()
+        .model_seeds
+        .push(CloudRelayModelSeed {
+            path: path(&["meta", "claudeDesktopModelRoutes", edited]),
+            value: json!(old_route),
+        });
+    for saved in [&saved, &saved_with_seed] {
+        for source in [
+            routed_messages.clone(),
+            projection(Protocol::Responses, &["gpt-current"]),
+        ] {
+            let actual =
+                save::apply_projection(&app, source, saved, CloudRelayEditScope::Route, Some(base))
+                    .unwrap();
+            assert_eq!(
+                managed_meta(&actual).unwrap().local_edits,
+                managed_meta(saved).unwrap().local_edits
+            );
+            let actual_routes = actual.meta.unwrap().claude_desktop_model_routes;
+            assert_eq!(actual_routes.len(), 1);
+            assert!(!actual_routes.contains_key(edited));
+        }
+    }
 }
 
 #[test]
@@ -193,6 +484,12 @@ fn cloudrelay_activation_restores_the_route_projection_after_logout() {
 #[tokio::test]
 #[serial]
 async fn cloudrelay_activation_switches_native_clients_without_persisting_keys() {
+    // The Tauri commands call the synchronous provider service on blocking threads.
+    // This fixture shares one runtime with its mock server, so release its cooperative budget.
+    tokio::task::unconstrained(check_cloudrelay_activation_and_edits()).await;
+}
+
+async fn check_cloudrelay_activation_and_edits() {
     let home = TestHome::new();
     let env = EnvVars::new()
         .set("HOME", home.path())
@@ -243,6 +540,42 @@ async fn cloudrelay_activation_switches_native_clients_without_persisting_keys()
         .await
         .unwrap();
     reconcile(&state).await.unwrap();
+
+    let status = crate::commands::public_status(&state);
+    let account = status.account.as_ref().unwrap();
+    assert_eq!(account.id, "1");
+    assert_eq!(status.keys.len(), SECRETS.len());
+    let encoded = serde_json::to_value(&status).unwrap();
+    for (key, encoded_key) in status.keys.iter().zip(encoded["keys"].as_array().unwrap()) {
+        let expected = card_id(&origin, &account.id, &key.id);
+        assert_eq!(key.provider_id.as_deref(), Some(expected.as_str()));
+        assert_eq!(encoded_key["providerId"].as_str(), Some(expected.as_str()));
+    }
+    let key = &status.keys[0];
+    let id = key.provider_id.as_ref().unwrap();
+    assert!(ProviderService::list(&state, AppType::Codex)
+        .unwrap()
+        .contains_key(id));
+    assert_ne!(id, &card_id(&origin, "2", &key.id));
+    assert_ne!(id, &card_id("https://other.invalid", "1", &key.id));
+    assert!(state
+        .cloudrelay
+        .status()
+        .keys
+        .iter()
+        .all(|key| key.provider_id.is_none()));
+
+    let claude_app_id = AppType::Claude.as_str();
+    assert!(key.clients.iter().any(|client| {
+        client.app_id == claude_app_id && client.reason == Some(Reason::RequiresRouting)
+    }));
+    let routing = AppType::ALL.map(|app| app == AppType::Claude);
+    let routed = key_compatibility(&state, &state.cloudrelay.catalog(), key, routing);
+    assert!(routed
+        .iter()
+        .any(|client| client.app_id == claude_app_id && client.compatible));
+
+    check_local_parameter_edits(&state, &origin).await;
 
     for secret in SECRETS {
         assert!(
@@ -322,10 +655,19 @@ async fn cloudrelay_activation_switches_native_clients_without_persisting_keys()
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 
+    check_direct_parameter_edit_recovery(&state, &origin).await;
+    check_additive_parameter_edits(&state, &origin).await;
+
     check_protocol_default_changes(&state, &origin).await;
     check_manual_route_entry_recovers_missing_pin(&state, &origin).await;
 
     let id = card_id(&origin, "1", "1");
+    let pi = AppType::Pi;
+    let before = state.db.get_provider_by_id(&id, &pi).unwrap().unwrap();
+    let mut edited = before.clone();
+    edited.settings_config["models"][0]["id"] = json!("persisted-local-model");
+    edited.settings_config["models"][0]["contextWindow"] = json!(200000);
+    save_additive_edit(&state, &pi, &before, edited, None);
     state.cloudrelay.logout().await.unwrap();
     reconcile(&state).await.unwrap();
     let claude = AppType::Claude;
@@ -345,18 +687,17 @@ async fn cloudrelay_activation_switches_native_clients_without_persisting_keys()
     );
 
     state.cloudrelay = Arc::new(CloudRelayService::for_test(&origin, state_path, vault));
-    let provider = state
-        .db
-        .get_provider_by_id(&id, &AppType::Pi)
-        .unwrap()
-        .unwrap();
+    let provider = state.db.get_provider_by_id(&id, &pi).unwrap().unwrap();
     assert!(managed_meta(&provider).unwrap().detached);
+    let live = live_provider(&state, &pi, &provider).unwrap().unwrap();
+    assert_eq!(live.settings_config["apiKey"], OPENAI);
     assert_eq!(
-        live_provider(&state, &AppType::Pi, &provider)
-            .unwrap()
-            .unwrap()
-            .settings_config["apiKey"],
-        OPENAI
+        live.settings_config["models"][0]["id"],
+        "persisted-local-model"
+    );
+    assert_eq!(
+        provider.settings_config["models"][0]["contextWindow"],
+        200000
     );
     ProviderService::remove_from_live_config(&state, AppType::Pi, &id).unwrap();
     assert!(placed_native_provider(&state, &AppType::Pi, &id)
@@ -383,6 +724,804 @@ async fn cloudrelay_activation_switches_native_clients_without_persisting_keys()
 
     server.abort();
     drop(env);
+}
+
+async fn check_direct_parameter_edit_recovery(state: &AppState, origin: &str) {
+    use crate::mode::{controller, operation::failpoint, state as live_state};
+    use crate::services::provider::EditorSave;
+
+    let app = AppType::Codex;
+    let id = card_id(origin, "1", "1");
+    let slot = placement_slot(&app, &id, PlacementKind::Direct);
+    let previous_placement = placements().unwrap()[&slot].clone();
+    let config_path = crate::codex_config::get_codex_config_path();
+    let save = |model: &str, window: Option<i64>| {
+        let before = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        let base = ProviderService::editor_view_with_meta(
+            state,
+            app.clone(),
+            &before.settings_config,
+            before.category.as_deref(),
+            Some(&id),
+            before.meta.as_ref(),
+        )
+        .unwrap()
+        .settings;
+        let mut document: toml_edit::DocumentMut =
+            base["config"].as_str().unwrap().parse().unwrap();
+        document["model"] = toml_edit::value(model);
+        if let Some(window) = window {
+            document["model_context_window"] = toml_edit::value(window);
+            document["model_verbosity"] = toml_edit::value("high");
+        } else {
+            document.remove("model_context_window");
+            document.remove("model_verbosity");
+        }
+        let mut edited = before.clone();
+        edited.settings_config = base.clone();
+        edited.settings_config["config"] = json!(document.to_string());
+        let editor: EditorSave = serde_json::from_value(json!({
+            "base": base, "cloudrelayBase": before, "cloudrelayScope": "direct"
+        }))
+        .unwrap();
+        ProviderService::update_from_editor(state, app.clone(), None, edited, Some(editor))
+    };
+
+    let store = DeviceStore::for_device();
+    for point in [
+        "published:0",
+        "cloudrelay:before-db",
+        "cloudrelay:before-placements",
+    ] {
+        failpoint::crash_at(Some(point));
+        let result = save("custom-codex-model", Some(196_000));
+        failpoint::crash_at(None);
+        let error = result.unwrap_err();
+        assert!(
+            error.to_string().contains("injected crash"),
+            "{point}: {error}"
+        );
+        let pending = live_state::pending(&store, app.as_str()).unwrap().unwrap();
+        assert!(pending.published && pending.target.cloudrelay_edit.is_some());
+        let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        assert_eq!(
+            saved.settings_config["config"]
+                .as_str()
+                .unwrap()
+                .contains("custom-codex-model"),
+            point == "cloudrelay:before-placements",
+        );
+        let old = &placements().unwrap()[&slot];
+        assert_eq!(old.pin_id, previous_placement.pin_id);
+        assert!(same_transport(
+            &old.projection,
+            &previous_placement.projection
+        ));
+
+        if point == "cloudrelay:before-placements" {
+            reconcile(state).await.unwrap();
+        } else {
+            let _guard = controller::lock_settled(state, &app).await.unwrap();
+        }
+        let text = std::fs::read_to_string(&config_path).unwrap();
+        let document: toml::Value = text.parse().unwrap();
+        assert_eq!(document["model"].as_str(), Some("custom-codex-model"));
+        assert_eq!(document["model_context_window"].as_integer(), Some(196_000));
+        assert_eq!(document["model_verbosity"].as_str(), Some("high"));
+        let actual = &placements().unwrap()[&slot];
+        assert_eq!(actual.pin_id, previous_placement.pin_id);
+        assert_eq!(resolve_pinned(&state.cloudrelay, actual).unwrap(), OPENAI);
+        assert!(actual.projection.settings_config["config"]
+            .as_str()
+            .unwrap()
+            .contains("custom-codex-model"));
+        assert!(live_state::pending(&store, app.as_str()).unwrap().is_none());
+
+        save("gpt-fixture", None).unwrap();
+        let document: toml::Value = std::fs::read_to_string(&config_path)
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(document["model"].as_str(), Some("gpt-fixture"));
+        assert!(document.get("model_context_window").is_none());
+        assert!(document.get("model_verbosity").is_none());
+    }
+}
+
+async fn check_local_parameter_edits(state: &AppState, origin: &str) {
+    use crate::services::provider::EditorSave;
+
+    let app = AppType::Pi;
+    let id = card_id(origin, "1", "1");
+    for (app, patch) in [
+        (
+            AppType::Kimi,
+            json!({"provider":{"custom_headers":{"Authorization":"Bearer forged"}}}),
+        ),
+        (
+            AppType::Kimi,
+            json!({"provider":{"oauth":{"storage":"file","key":"oauth/forged"}}}),
+        ),
+        (
+            AppType::Kimi,
+            json!({"provider":{"api_key_env":"FORGED_API_KEY"}}),
+        ),
+        (
+            AppType::Kimi,
+            json!({"provider":{"env":{"OPENAI_API_KEY":"forged"}}}),
+        ),
+        (AppType::Hermes, json!({"key_env":"FORGED_API_KEY"})),
+        (
+            AppType::Copilot,
+            json!({"provider":{"bearerToken":"forged"}}),
+        ),
+        (
+            AppType::Omp,
+            json!({"models":[{"id":"gpt-fixture","baseUrl":"https://other.example/v1"}]}),
+        ),
+        (AppType::Omp, json!({"auth":"none"})),
+        (AppType::Omp, json!({"authHeader":false})),
+        (
+            AppType::WorkBuddy,
+            json!({"models":[{"id":"gpt-fixture","url":"https://other.example/v1"}]}),
+        ),
+        (
+            AppType::Agy,
+            json!({"gateway":{"customHeaders":{"X-Goog-Api-Key":"forged"}}}),
+        ),
+    ] {
+        let provider_id = if app == AppType::Agy {
+            card_id(origin, "1", "4")
+        } else {
+            id.clone()
+        };
+        let before = state
+            .db
+            .get_provider_by_id(&provider_id, &app)
+            .unwrap()
+            .unwrap();
+        let mut rejected = before.clone();
+        for (key, value) in patch.as_object().unwrap() {
+            if let (Some(existing), Some(fields)) = (
+                rejected.settings_config[key].as_object_mut(),
+                value.as_object(),
+            ) {
+                existing.extend(fields.clone());
+            } else {
+                rejected.settings_config[key] = value.clone();
+            }
+        }
+        let context: EditorSave = serde_json::from_value(json!({
+            "base":before.settings_config, "cloudrelayBase":before, "cloudrelayScope":"direct"
+        }))
+        .unwrap();
+        assert!(
+            ProviderService::update_from_editor(state, app.clone(), None, rejected, Some(context))
+                .is_err(),
+            "{} accepted a native credential override",
+            app.as_str()
+        );
+    }
+    for field in ["experimental_bearer_token", "env_http_headers"] {
+        let app = AppType::Codex;
+        let before = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        let mut rejected = before.clone();
+        let mut document: toml_edit::DocumentMut = rejected.settings_config["config"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        if field == "env_http_headers" {
+            document["model_providers"]["custom"][field]["Authorization"] =
+                toml_edit::value("FORGED_AUTH_HEADER");
+        } else {
+            document["model_providers"]["custom"][field] = toml_edit::value("forged");
+        }
+        rejected.settings_config["config"] = json!(document.to_string());
+        let context: EditorSave = serde_json::from_value(json!({
+            "base":before.settings_config, "cloudrelayBase":before, "cloudrelayScope":"direct"
+        }))
+        .unwrap();
+        assert!(
+            ProviderService::update_from_editor(state, app, None, rejected, Some(context)).is_err()
+        );
+    }
+    let claude_before = state
+        .db
+        .get_provider_by_id(&card_id(origin, "1", "3"), &AppType::Claude)
+        .unwrap()
+        .unwrap();
+    let mut claude_draft = claude_before.clone();
+    claude_draft
+        .meta
+        .as_mut()
+        .unwrap()
+        .local_proxy_request_overrides =
+        Some(serde_json::from_value(json!({"headers":{"Cookie":""}})).unwrap());
+    let context: EditorSave = serde_json::from_value(json!({
+        "base":claude_before.settings_config, "cloudrelayBase":claude_before, "cloudrelayScope":"route"
+    })).unwrap();
+    assert!(ProviderService::update_from_editor(
+        state,
+        AppType::Claude,
+        None,
+        claude_draft,
+        Some(context)
+    )
+    .is_err());
+    let before = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(
+        editor_models(state, &app, &id).await.unwrap()[0].id,
+        "gpt-fixture"
+    );
+    assert!(editor_models(state, &app, "cr-unknown").await.is_err());
+    for (field, value) in [
+        ("apiKey", "forged-key"),
+        ("baseUrl", "https://unexpected.example/v1"),
+    ] {
+        let mut rejected = before.clone();
+        rejected.settings_config[field] = json!(value);
+        let context: EditorSave = serde_json::from_value(json!({"base":before.settings_config,"cloudrelayBase":before,"cloudrelayScope":"direct"})).unwrap();
+        assert!(ProviderService::update_from_editor(
+            state,
+            app.clone(),
+            None,
+            rejected,
+            Some(context)
+        )
+        .is_err());
+    }
+    let mut forged_base = before.clone();
+    forged_base.settings_config["baseUrl"] = json!("https://untrusted.example/v1");
+    let mut forged_draft = forged_base.clone();
+    forged_draft.notes = Some("retained local note".into());
+    let context: EditorSave = serde_json::from_value(json!({
+        "base":forged_base.settings_config, "cloudrelayBase":forged_base, "cloudrelayScope":"direct"
+    }))
+    .unwrap();
+    ProviderService::update_from_editor(state, app.clone(), None, forged_draft, Some(context))
+        .unwrap();
+    let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(
+        saved.settings_config["baseUrl"],
+        before.settings_config["baseUrl"]
+    );
+    assert_eq!(saved.notes.as_deref(), Some("retained local note"));
+    state.db.save_provider(&app, &before).unwrap();
+
+    let open_code = state
+        .db
+        .get_provider_by_id(&id, &AppType::OpenCode)
+        .unwrap()
+        .unwrap();
+    let mut forged_base = open_code.clone();
+    forged_base.settings_config["options"] = json!({"headers":{"X-Team":"fixture"}});
+    let mut forged_draft = forged_base.clone();
+    forged_draft
+        .settings_config
+        .as_object_mut()
+        .unwrap()
+        .remove("options");
+    let context: EditorSave = serde_json::from_value(json!({
+        "base":forged_base.settings_config, "cloudrelayBase":forged_base, "cloudrelayScope":"direct", "onConflict":"keepMine"
+    })).unwrap();
+    assert!(ProviderService::update_from_editor(
+        state,
+        AppType::OpenCode,
+        None,
+        forged_draft,
+        Some(context)
+    )
+    .is_err());
+    let normal = state
+        .db
+        .get_provider_by_id(&id, &AppType::OpenCode)
+        .unwrap()
+        .unwrap();
+    assert_eq!(normal.settings_config, open_code.settings_config);
+    let mut edited = before.clone();
+    edited.name = "My local model".into();
+    edited.settings_config["models"][0]["id"] = json!("custom-user-model");
+    edited.settings_config["models"][0]["contextWindow"] = json!(200000);
+    edited.settings_config["models"][0]["reasoning"] = json!(true);
+    edited.settings_config["models"][0]["input"] = json!(["text", "image"]);
+    let context: EditorSave = serde_json::from_value(json!({
+        "base": before.settings_config,
+        "cloudrelayBase": before,
+        "cloudrelayScope": "direct"
+    }))
+    .unwrap();
+    ProviderService::update_from_editor(state, app.clone(), None, edited, Some(context)).unwrap();
+    reconcile(state).await.unwrap();
+    let actual = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(actual.name, "My local model");
+    assert_eq!(
+        actual.settings_config["models"][0]["id"],
+        "custom-user-model"
+    );
+    assert_eq!(actual.settings_config["models"][0]["contextWindow"], 200000);
+    assert_eq!(actual.settings_config["models"][0]["reasoning"], true);
+    assert_eq!(
+        actual.settings_config["models"][0]["input"],
+        json!(["text", "image"])
+    );
+    let cache = &state.cloudrelay.model_cache.entries;
+    let original_catalog = cache.lock_recover()[&id].clone();
+    let mut expanded_catalog = original_catalog.clone();
+    expanded_catalog.models.insert(
+        "/v1/models".into(),
+        compatibility::parse_models(&json!({"data":[
+            {"id":"gpt-fixture","supported_endpoint_types":["openai-chat","openai-responses"]},
+            {"id":"gpt-updated-site-model","supported_endpoint_types":["openai-chat","openai-responses"]}
+        ]})),
+    );
+    cache.lock_recover().insert(id.clone(), expanded_catalog);
+    reconcile(state).await.unwrap();
+    let refreshed = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    let refreshed_models = refreshed.settings_config["models"].as_array().unwrap();
+    assert_eq!(refreshed_models.len(), 2);
+    assert!(refreshed_models.contains(&actual.settings_config["models"][0]));
+    assert!(refreshed_models
+        .iter()
+        .any(|model| model["id"] == "gpt-updated-site-model"));
+    let mut empty_catalog = original_catalog.clone();
+    for models in empty_catalog.models.values_mut() {
+        models.clear();
+    }
+    cache.lock_recover().insert(id.clone(), empty_catalog);
+    reconcile(state).await.unwrap();
+    let fallback = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert!(fallback.settings_config["models"]
+        .as_array()
+        .unwrap()
+        .contains(&actual.settings_config["models"][0]));
+    cache.lock_recover().insert(id.clone(), original_catalog);
+    reconcile(state).await.unwrap();
+    let open_code = state
+        .db
+        .get_provider_by_id(&id, &AppType::OpenCode)
+        .unwrap()
+        .unwrap();
+    assert!(open_code.settings_config["models"]
+        .get("gpt-fixture")
+        .is_some());
+    let mut edited_open_code = open_code.clone();
+    edited_open_code.settings_config["npm"] = json!("@ai-sdk/openai-compatible");
+    let context: EditorSave = serde_json::from_value(json!({
+        "base":open_code.settings_config, "cloudrelayBase":open_code, "cloudrelayScope":"direct"
+    }))
+    .unwrap();
+    ProviderService::update_from_editor(
+        state,
+        AppType::OpenCode,
+        None,
+        edited_open_code,
+        Some(context),
+    )
+    .unwrap();
+    reconcile(state).await.unwrap();
+    let actual = state
+        .db
+        .get_provider_by_id(&id, &AppType::OpenCode)
+        .unwrap()
+        .unwrap();
+    assert_eq!(actual.settings_config["npm"], "@ai-sdk/openai-compatible");
+    assert_eq!(applied_format(&actual), Some("openai_chat"));
+    state
+        .db
+        .save_provider(&AppType::OpenCode, &open_code)
+        .unwrap();
+
+    // Restore the original fixture before the existing all-client checks.
+    state.db.save_provider(&app, &before).unwrap();
+    reconcile(state).await.unwrap();
+
+    let app = AppType::GrokBuild;
+    let before = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    let mut edited = before.clone();
+    let mut document: toml_edit::DocumentMut = before.settings_config["config"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let old = document["models"]["default"].as_str().unwrap().to_owned();
+    let mut model = document["model"]
+        .as_table_like_mut()
+        .unwrap()
+        .remove(&old)
+        .unwrap();
+    model["model"] = toml_edit::value("custom-grok-model");
+    model["context_window"] = toml_edit::value(200000);
+    document["model"]["custom-grok-profile"] = model;
+    document["models"]["default"] = toml_edit::value("custom-grok-profile");
+    edited.settings_config["config"] = json!(document.to_string());
+    let context: EditorSave = serde_json::from_value(json!({
+        "base":before.settings_config, "cloudrelayBase":before, "cloudrelayScope":"direct"
+    }))
+    .unwrap();
+    ProviderService::update_from_editor(state, app.clone(), None, edited, Some(context)).unwrap();
+    reconcile(state).await.unwrap();
+    let actual = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    let document: toml::Value = actual.settings_config["config"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(
+        document["model"]["custom-grok-profile"]["model"].as_str(),
+        Some("custom-grok-model")
+    );
+    assert_eq!(
+        document["model"]["custom-grok-profile"]["base_url"].as_str(),
+        Some(format!("{origin}/v1").as_str())
+    );
+    assert_eq!(
+        managed_meta(&actual).unwrap().native_model.as_deref(),
+        Some("custom-grok-profile")
+    );
+    assert!(
+        !serde_json::to_string(&managed_meta(&actual).unwrap().local_edits)
+            .unwrap()
+            .contains(origin)
+    );
+    state.db.save_provider(&app, &before).unwrap();
+    reconcile(state).await.unwrap();
+
+    for app in AppType::ALL.into_iter().filter(|app| app.spec().additive) {
+        let before = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        let mut edited = before.clone();
+        let marker = format!("inactive-local-{}", app.as_str());
+        additive_model_settings(&app, &mut edited, &marker);
+        save_additive_edit(state, &app, &before, edited, None);
+        reconcile(state).await.unwrap();
+        let actual = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        assert!(
+            actual.settings_config.to_string().contains(&marker),
+            "{} inactive sync dropped local parameters",
+            app.as_str()
+        );
+        assert!(!placements().unwrap().contains_key(&placement_slot(
+            &app,
+            &id,
+            PlacementKind::Direct
+        )));
+        save_additive_edit(state, &app, &actual, before, None);
+        reconcile(state).await.unwrap();
+        let reset = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        assert!(
+            !reset.settings_config.to_string().contains(&marker),
+            "{} inactive reset kept local parameters",
+            app.as_str()
+        );
+    }
+}
+
+fn additive_model_settings(app: &AppType, provider: &mut Provider, marker: &str) {
+    let settings = &mut provider.settings_config;
+    match app {
+        AppType::Kimi => {
+            let models = settings["models"].as_object_mut().unwrap();
+            let model = models.values_mut().next().unwrap();
+            model["model"] = json!(format!("{marker}-model"));
+            model["display_name"] = json!(marker);
+            model["max_context_size"] = json!(200000);
+            model["capabilities"] = json!(["thinking", "image_in"]);
+        }
+        AppType::OpenCode | AppType::Mcode | AppType::Dsh | AppType::ZCode => {
+            let models = settings["models"].as_object_mut().unwrap();
+            let model = models.values_mut().next().unwrap();
+            model["name"] = json!(marker);
+            model["limit"] = json!({"context":200000,"output":8192});
+            model["modalities"] = json!({"input":["text","image"],"output":["text"]});
+            if app == &AppType::ZCode {
+                let original = models.keys().next().unwrap().to_owned();
+                let model = models.shift_remove(&original).unwrap();
+                models.insert(marker.into(), model);
+            }
+        }
+        AppType::Codebuddy => settings["name"] = json!(marker),
+        AppType::Copilot => {
+            settings["models"][0]["name"] = json!(marker);
+            settings["models"][0]["maxContextWindowTokens"] = json!(200000);
+        }
+        _ => {
+            settings["models"][0]["name"] = json!(marker);
+            settings["models"][0]["contextWindow"] = json!(200000);
+            settings["models"][0]["reasoning"] = json!(true);
+            settings["models"][0]["input"] = json!(["text", "image"]);
+        }
+    }
+}
+
+fn additive_native_provider(app: &AppType, id: &str, provider: &Provider) -> Value {
+    match app {
+        AppType::OpenCode => crate::opencode_config::get_providers().unwrap()[id].clone(),
+        AppType::OpenClaw => crate::openclaw_config::get_providers().unwrap()[id].clone(),
+        AppType::Pi => crate::pi_config::read_pi_native_provider(id)
+            .unwrap()
+            .unwrap(),
+        AppType::Omp => crate::omp_config::get_providers().unwrap()[id].clone(),
+        AppType::Mcode => crate::mcode_config::get_providers().unwrap()[id].clone(),
+        AppType::Dsh => crate::dsh_config::get_providers().unwrap()[id].clone(),
+        AppType::Kimi => crate::kimi_config::get_providers().unwrap()[id].clone(),
+        AppType::Hermes => crate::hermes_config::get_providers().unwrap()[id].clone(),
+        AppType::ZCode => crate::zcode_config::get_providers().unwrap()[id].clone(),
+        AppType::WorkBuddy => crate::workbuddy_config::get_providers().unwrap()[id].clone(),
+        AppType::Codebuddy => {
+            let model = managed_meta(provider)
+                .unwrap()
+                .native_model
+                .as_deref()
+                .unwrap();
+            crate::codebuddy_config::get_providers().unwrap()[model].clone()
+        }
+        AppType::Copilot => crate::copilot_config::get_providers().unwrap()[id].clone(),
+        _ => unreachable!("only additive clients are tested"),
+    }
+}
+
+fn save_additive_edit(
+    state: &AppState,
+    app: &AppType,
+    before: &Provider,
+    edited: Provider,
+    native_model: Option<&str>,
+) {
+    let context: crate::services::provider::EditorSave = serde_json::from_value(json!({
+        "base":before.settings_config, "cloudrelayBase":before,
+        "cloudrelayScope":"direct", "nativeModelId":native_model
+    }))
+    .unwrap();
+    ProviderService::update_from_editor(state, app.clone(), None, edited, Some(context))
+        .unwrap_or_else(|error| panic!("{} local edit failed {error}", app.as_str()));
+}
+
+async fn check_additive_parameter_edits(state: &AppState, origin: &str) {
+    let id = card_id(origin, "1", "1");
+    for app in AppType::ALL.into_iter().filter(|app| app.spec().additive) {
+        ProviderService::switch(state, app.clone(), &id).unwrap();
+        let before = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        let mut edited = before.clone();
+        let marker = format!("cloudrelay-local-{}", app.as_str());
+        additive_model_settings(&app, &mut edited, &marker);
+        let new_model = format!("custom-{}-model", app.as_str());
+        let selection = match app {
+            AppType::WorkBuddy | AppType::Codebuddy => {
+                let path = if app == AppType::WorkBuddy {
+                    crate::workbuddy_config::config_path().with_file_name("settings.json")
+                } else {
+                    crate::codebuddy_config::settings_path()
+                };
+                let old_model = managed_meta(&before)
+                    .unwrap()
+                    .native_model
+                    .as_deref()
+                    .unwrap();
+                std::fs::write(&path, format!("{{\n // keep selection comment\n \"model\": \"custom-local:{old_model}\",\n \"other\": true\n}}\n")).unwrap();
+                if app == AppType::WorkBuddy {
+                    edited.settings_config["models"][0]["id"] = json!(new_model);
+                }
+                Some(path)
+            }
+            _ => None,
+        };
+        save_additive_edit(
+            state,
+            &app,
+            &before,
+            edited,
+            (app == AppType::Codebuddy).then_some(new_model.as_str()),
+        );
+        let current = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        let native = additive_native_provider(&app, &id, &current);
+        assert!(
+            native.to_string().contains(&marker),
+            "{} active save was not applied",
+            app.as_str()
+        );
+        if let Some(path) = &selection {
+            let content = std::fs::read_to_string(path).unwrap();
+            assert!(
+                content.contains(&format!("custom-local:{new_model}")),
+                "{} selection was not migrated",
+                app.as_str()
+            );
+            assert!(content.contains("// keep selection comment"));
+        }
+        if app == AppType::Dsh {
+            for path in crate::dsh_config::target_paths() {
+                assert!(std::fs::read_to_string(path).unwrap().contains(&marker));
+            }
+        }
+        if matches!(app, AppType::Pi | AppType::WorkBuddy) {
+            let slot = placement_slot(&app, &id, PlacementKind::Direct);
+            let pin = placements().unwrap()[&slot].pin_id.clone();
+            let cache = &state.cloudrelay.model_cache.entries;
+            let original_catalog = cache.lock_recover()[&id].clone();
+            let mut updated_catalog = original_catalog.clone();
+            updated_catalog.models.insert("/v1/models".into(), compatibility::parse_models(&json!({
+                "data":[{"id":"gpt-new-site-primary","supported_endpoint_types":["openai-chat","openai-responses"]}]
+            })));
+            cache.lock_recover().insert(id.clone(), updated_catalog);
+            reconcile(state).await.unwrap();
+            let refreshed = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+            assert!(refreshed.settings_config.to_string().contains(&marker));
+            assert_eq!(placements().unwrap()[&slot].pin_id, pin);
+            assert_eq!(
+                managed_meta(&refreshed).unwrap().activation_disabled_reason,
+                None
+            );
+            if app == AppType::WorkBuddy {
+                assert_eq!(
+                    refreshed.settings_config["models"]
+                        .as_array()
+                        .unwrap()
+                        .len(),
+                    1
+                );
+                assert_eq!(
+                    managed_meta(&refreshed).unwrap().native_model.as_deref(),
+                    Some(new_model.as_str())
+                );
+                ProviderService::switch(state, app.clone(), &id).unwrap();
+                let reenabled = additive_native_provider(&app, &id, &refreshed);
+                assert_eq!(reenabled["models"][0]["id"], new_model);
+            } else {
+                assert!(refreshed.settings_config["models"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|model| model["id"] == "gpt-new-site-primary"));
+                assert!(!additive_native_provider(&app, &id, &refreshed)
+                    .to_string()
+                    .contains("gpt-new-site-primary"));
+            }
+            cache.lock_recover().insert(id.clone(), original_catalog);
+        }
+        reconcile(state).await.unwrap();
+        let synced = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        assert!(
+            synced.settings_config.to_string().contains(&marker),
+            "{} sync dropped local model fields",
+            app.as_str()
+        );
+        ProviderService::switch(state, app.clone(), &id).unwrap();
+        let native = additive_native_provider(&app, &id, &synced);
+        assert!(
+            native.to_string().contains(&marker),
+            "{} re-enable dropped model fields",
+            app.as_str()
+        );
+
+        let original_model = managed_meta(&before).unwrap().native_model.as_deref();
+        save_additive_edit(
+            state,
+            &app,
+            &synced,
+            before.clone(),
+            (app == AppType::Codebuddy).then_some(original_model.unwrap()),
+        );
+        reconcile(state).await.unwrap();
+        let reset = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        assert!(
+            !reset.settings_config.to_string().contains(&marker),
+            "{} reset kept obsolete edits",
+            app.as_str()
+        );
+        assert!(
+            !additive_native_provider(&app, &id, &reset)
+                .to_string()
+                .contains(&marker),
+            "{} reset was not applied",
+            app.as_str()
+        );
+    }
+}
+
+#[test]
+fn cloudrelay_edit_connection_check_allows_model_snapshots_only() {
+    let mut pinned = Provider::with_id(
+        "fixture".into(),
+        "CloudRelay".into(),
+        json!({
+            "baseUrl":"https://relay.example/v1", "api":"openai-completions",
+            "models":[{"id":"old","contextWindow":65536}]
+        }),
+        None,
+    );
+    pinned.meta = Some(ProviderMeta {
+        cloudrelay: Some(CloudRelayProviderMeta {
+            key_id: Some("1".into()),
+            platform: Some("openai".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    let mut candidate = pinned.clone();
+    candidate.settings_config["models"] =
+        json!([{"id":"new","contextWindow":200000,"reasoning":true,"input":["text","image"]}]);
+    assert!(matches_pinned_connection(&AppType::Pi, &candidate, &pinned));
+    candidate.settings_config["baseUrl"] = json!("https://other.example/v1");
+    assert!(!matches_pinned_connection(
+        &AppType::Pi,
+        &candidate,
+        &pinned
+    ));
+    candidate.settings_config = pinned.settings_config.clone();
+    candidate.settings_config["apiKey"] = json!("forged");
+    assert!(!matches_pinned_connection(
+        &AppType::Pi,
+        &candidate,
+        &pinned
+    ));
+    candidate.settings_config = pinned.settings_config.clone();
+    candidate
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .key_id = Some("2".into());
+    assert!(!matches_pinned_connection(
+        &AppType::Pi,
+        &candidate,
+        &pinned
+    ));
+    let detached = retain_projection(&pinned, None, "detached");
+    assert!(matches_pinned_connection(&AppType::Pi, &detached, &pinned));
+}
+
+#[test]
+fn cloudrelay_edit_managed_connections_keep_advanced_urls_editable() {
+    let mut config = json!({"options":{"baseURL":"https://relay.example/v1","apiKey":"secret","headers":{"Authorization":"Bearer secret","X-Trace":"local"}},"mcpServers":{"tools":{"url":"https://tools.example/mcp","headers":{"Authorization":"tool-key"}}}});
+    save::strip_managed_connection(&AppType::OpenCode, &mut config);
+    assert!(config["options"].get("baseURL").is_none());
+    assert!(config["options"].get("apiKey").is_none());
+    assert!(config["options"]["headers"].get("Authorization").is_none());
+    assert_eq!(config["options"]["headers"]["X-Trace"], "local");
+    assert_eq!(
+        config["mcpServers"]["tools"]["url"],
+        "https://tools.example/mcp"
+    );
+    assert_eq!(
+        config["mcpServers"]["tools"]["headers"]["Authorization"],
+        "tool-key"
+    );
+}
+
+#[test]
+fn cloudrelay_edit_protocol_rebuilds_provider_endpoint_from_account_base() {
+    use crate::provider::CloudRelayEditScope;
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id":"1", "name":"Fixture", "platform":"antigravity", "maskedKey":"••••", "status":"active"
+    }))
+    .unwrap();
+    let models = compatibility::parse_models(&json!({"data":[{"id":"fixture-model"}]}));
+    let app = AppType::Agy;
+    let base = "https://relay.example";
+    let original = project(&app, "fixture", &key, base, Protocol::Gemini, &models);
+    let mut draft = original.clone();
+    draft.settings_config["gateway"]["wireProtocol"] = json!("openai");
+    let scope = CloudRelayEditScope::Direct;
+    let delta = edits::diff_provider(&app, &original, &draft, scope).unwrap();
+    draft
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(delta);
+    let effective = save::apply_projection(&app, original, &draft, scope, Some(base)).unwrap();
+    assert_eq!(
+        effective.settings_config["env"]["GOOGLE_GEMINI_BASE_URL"],
+        base
+    );
+    assert_eq!(
+        managed_meta(&effective).unwrap().protocol,
+        Some(Protocol::Chat)
+    );
 }
 
 async fn check_protocol_default_changes(state: &AppState, origin: &str) {
@@ -560,6 +1699,30 @@ async fn check_protocol_default_changes(state: &AppState, origin: &str) {
         managed_meta(&codex_direct).unwrap().protocol,
         Some(Protocol::Responses)
     );
+    for (scope, protocol) in [
+        (
+            crate::provider::CloudRelayEditScope::Direct,
+            Protocol::Responses,
+        ),
+        (crate::provider::CloudRelayEditScope::Route, Protocol::Chat),
+    ] {
+        let view = ProviderService::editor_view_with_meta_scoped(
+            state,
+            codex.clone(),
+            &codex_route.settings_config,
+            codex_route.category.as_deref(),
+            Some(&id),
+            codex_route.meta.as_ref(),
+            Some(scope),
+        )
+        .unwrap();
+        let scoped = view.cloudrelay_provider.unwrap();
+        assert_eq!(managed_meta(&scoped).unwrap().protocol, Some(protocol));
+        for secret in SECRETS {
+            assert!(!view.settings.to_string().contains(secret));
+            assert!(!scoped.settings_config.to_string().contains(secret));
+        }
+    }
     assert!(
         proxy_credential(&state.cloudrelay, &codex, &codex_route, None)
             .unwrap()

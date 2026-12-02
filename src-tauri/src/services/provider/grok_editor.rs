@@ -17,7 +17,7 @@ use crate::error::AppError;
 use crate::live::engine::{read_current, DeviceStore};
 use crate::live::patch::toml::parse;
 use crate::live::project::claude::PROXY_TOKEN_PLACEHOLDER;
-use crate::live::project::grok::{GrokConfigPatch, GrokProjection};
+use crate::live::project::grok::{resolve_table_name, GrokConfigPatch, GrokProjection};
 use crate::mode::state::{op, PendingTarget};
 use crate::provider::Provider;
 use crate::store::AppState;
@@ -76,6 +76,7 @@ pub fn view(
         return Ok(EditorView {
             settings: settings_config.clone(),
             inactive: Vec::new(),
+            cloudrelay_provider: None,
         });
     };
 
@@ -102,6 +103,7 @@ pub fn view(
             projection.table_name(),
         ),
         settings: Value::Object(settings),
+        cloudrelay_provider: None,
     })
 }
 
@@ -154,13 +156,10 @@ pub(crate) fn plan_save(
     let base_table = GrokProjection::of(base, official)
         .ok()
         .and_then(|base| base.table_name().map(str::to_string));
-    let cc_tables: Vec<&str> = [projection.table_name(), base_table.as_deref()]
-        .into_iter()
-        .flatten()
-        .collect();
-    let edits = TomlEdits::between(
-        &entries(&base_doc, &cc_tables),
-        &entries(&edited_doc, &cc_tables),
+    let edits = plan_global_edits(
+        &base_doc,
+        &edited_doc,
+        [projection.table_name(), base_table.as_deref()],
         on_conflict,
     );
     let row_settings = if official {
@@ -174,6 +173,38 @@ pub(crate) fn plan_save(
         row_settings,
         edits,
     })
+}
+
+/// CloudRelay 显示不含凭据。全局字段计划只需要识别新旧卡管理的模型表。
+pub(crate) fn plan_cloudrelay_edits(
+    edited: &Value,
+    base: &Value,
+    on_conflict: ConflictPolicy,
+) -> Result<TomlEdits, AppError> {
+    let edited_doc = parse_text(config_text(edited), "edited")?;
+    let base_doc = parse_text(config_text(base), "base")?;
+    let edited_table = resolve_table_name(&edited_doc)?;
+    let base_table = resolve_table_name(&base_doc).ok();
+    Ok(plan_global_edits(
+        &base_doc,
+        &edited_doc,
+        [Some(edited_table.as_str()), base_table.as_deref()],
+        on_conflict,
+    ))
+}
+
+fn plan_global_edits(
+    base: &DocumentMut,
+    edited: &DocumentMut,
+    tables: [Option<&str>; 2],
+    on_conflict: ConflictPolicy,
+) -> TomlEdits {
+    let tables: Vec<&str> = tables.into_iter().flatten().collect();
+    TomlEdits::between(
+        &entries(base, &tables),
+        &entries(edited, &tables),
+        on_conflict,
+    )
 }
 
 /// 把编辑器里的 `models.default` 和模型表存回行：行里原来 CC Switch 的表换成编辑器的，

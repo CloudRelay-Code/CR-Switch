@@ -83,7 +83,7 @@ pub fn run(
             plans.push((planned, change.patch));
         }
     }
-    if plans.is_empty() {
+    if plans.is_empty() && target.cloudrelay_edit.is_none() {
         commit_target(&target)?;
         return Ok(report);
     }
@@ -118,6 +118,13 @@ pub fn run(
     }
     failpoint::hit("pending")?;
 
+    // 只有数据库和 placement 变化时，也需要可恢复的持久化提交意图。
+    if pending.files.is_empty() {
+        pending.published = true;
+        state::set_pending(store, guard.app(), Some(pending.clone()))?;
+        failpoint::hit("marked")?;
+    }
+
     // 4. 逐个发布：rename 前最后重读一次，被改过就以新内容为底重算。
     let mut published_any = false;
     for (index, (planned, patch)) in plans.iter().enumerate() {
@@ -127,7 +134,14 @@ pub fn run(
             failpoint::before_publish(index, &current_planned.file.path);
             let current = read_current(&current_planned.file.path)?;
             if digest(current.as_deref()) == current_planned.pre {
-                ensure_first_write_backup(store, &current_planned.file.path, current.as_deref())?;
+                // 已启用的 CloudRelay 原生文件可能含有受管凭据，不复制到设备备份。
+                if pending.target.cloudrelay_edit.is_none() {
+                    ensure_first_write_backup(
+                        store,
+                        &current_planned.file.path,
+                        current.as_deref(),
+                    )?;
+                }
                 // 换进第一个文件之前先记下「已开始发布」，记不下来就不发布：换进去之后才记的
                 // 话，中间崩溃、这个文件又被客户端改掉（Codex 刷新登录），恢复时就分不出发布
                 // 开始过没有，还没发布的登录暂存会被当成没用的丢掉。
@@ -269,8 +283,10 @@ pub fn recover(
             skipped.push(file.path.clone());
             continue;
         }
-        let current = read_current(&file.path)?;
-        ensure_first_write_backup(store, &file.path, current.as_deref())?;
+        if pending.target.cloudrelay_edit.is_none() {
+            let current = read_current(&file.path)?;
+            ensure_first_write_backup(store, &file.path, current.as_deref())?;
+        }
         publish(file)?;
     }
     failpoint::hit("recover:target")?;
@@ -414,6 +430,13 @@ pub fn commit_target(
     app: &str,
     target: &PendingTarget,
 ) -> Result<(), AppError> {
+    if let Some(edit) = &target.cloudrelay_edit {
+        let edit: crate::services::cloudrelay::providers::save::EditTarget =
+            serde_json::from_value(edit.clone()).map_err(|error| {
+                AppError::Config(format!("CloudRelay 编辑提交目标无效 {error}"))
+            })?;
+        edit.commit(db, &app.parse()?)?;
+    }
     if let Some(id) = target.pointer.as_deref() {
         let app_type: crate::app_config::AppType = app.parse()?;
         crate::settings::set_current_provider(&app_type, Some(id))?;
@@ -653,6 +676,82 @@ mod tests {
         JsonPatch {
             set: vec![(KeyPath::new(&["key"]), json!(value))],
             ..JsonPatch::default()
+        }
+    }
+
+    #[test]
+    fn cloudrelay_edit_without_client_file_changes_keeps_recoverable_target() {
+        let fixture = Fixture::new();
+        let guard = lock_app(&fixture.app);
+        let provider = crate::provider::Provider::with_id(
+            "managed-card".into(),
+            "Edited model".into(),
+            json!({"models": [{"id":"custom-model"}]}),
+            None,
+        );
+        let target: PendingTarget = serde_json::from_value(json!({
+            "cloudrelay_edit": {"provider": provider, "placements": []}
+        }))
+        .unwrap();
+        let result = run(
+            &fixture.store,
+            &guard,
+            state::op::APPLY,
+            &[],
+            target.clone(),
+            &|_| Err(AppError::Database("synthetic target failure".into())),
+        );
+        assert!(result.is_err());
+        let pending = state::pending(&fixture.store, &fixture.app)
+            .unwrap()
+            .unwrap();
+        assert!(pending.published);
+        assert_eq!(pending.target, target);
+        let committed = RefCell::new(None);
+        let recovered = recover(&fixture.store, &guard, &|value| {
+            *committed.borrow_mut() = Some(value.clone());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(recovered, Some(RecoveryOutcome::RolledForward));
+        assert_eq!(*committed.borrow(), Some(target));
+        assert!(state::pending(&fixture.store, &fixture.app)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn cloudrelay_edit_never_copies_native_credentials_to_first_write_backups() {
+        for interrupted in [false, true] {
+            let fixture = Fixture::new();
+            let guard = lock_app(&fixture.app);
+            fs::write(&fixture.a, r#"{"key":"synthetic-managed-key"}"#).unwrap();
+            let target = PendingTarget {
+                cloudrelay_edit: Some(json!({"fixture": true})),
+                ..PendingTarget::default()
+            };
+            let change = FileChange {
+                file: LiveFile::private(&fixture.a),
+                patch: &set_key("new"),
+            };
+            let commit = |_: &PendingTarget| Ok(());
+            failpoint::crash_at(interrupted.then_some("marked"));
+            let result = run(
+                &fixture.store,
+                &guard,
+                state::op::APPLY,
+                &[change],
+                target,
+                &commit,
+            );
+            failpoint::crash_at(None);
+            assert_eq!(result.is_err(), interrupted);
+            if interrupted {
+                assert_eq!(fixture.read(&fixture.a)["key"], "synthetic-managed-key");
+                recover(&fixture.store, &guard, &commit).unwrap();
+            }
+            assert_eq!(fixture.read(&fixture.a)["key"], "new");
+            assert!(!fixture.store.first_write_backup_dir().exists());
         }
     }
 

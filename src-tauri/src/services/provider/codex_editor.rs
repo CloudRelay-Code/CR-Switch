@@ -168,6 +168,7 @@ pub fn view(
     Ok(EditorView {
         inactive: inactive_fields(config_text(settings_config), &doc),
         settings: Value::Object(settings),
+        cloudrelay_provider: None,
     })
 }
 

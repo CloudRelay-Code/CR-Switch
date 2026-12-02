@@ -1,14 +1,31 @@
 use tauri::{AppHandle, Emitter, State};
 
+use crate::app_config::AppType;
 use crate::services::cloudrelay::{providers, CloudRelayError, CloudRelayStatus};
 use crate::store::AppState;
 
-fn public_status(state: &AppState) -> CloudRelayStatus {
+#[tauri::command]
+pub async fn cloudrelay_get_provider_models(
+    state: State<'_, AppState>,
+    app: String,
+    provider_id: String,
+) -> Result<Vec<crate::services::model_fetch::FetchedModel>, String> {
+    let app = app.parse::<AppType>()?;
+    providers::editor_models(state.inner(), &app, &provider_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn public_status(state: &AppState) -> CloudRelayStatus {
     let mut status = state.cloudrelay.status();
     let catalog = state.cloudrelay.catalog();
-    if status.generation == catalog.generation {
+    if status.generation == catalog.generation && !status.keys.is_empty() {
+        let routing_flags = crate::mode::current::proxy_flags(AppType::ALL);
         for key in &mut status.keys {
-            key.clients = providers::key_compatibility(state, &catalog, key);
+            key.provider_id = catalog.account.as_ref().map(|account| {
+                providers::card_id(state.cloudrelay.account_origin(), &account.id, &key.id)
+            });
+            key.clients = providers::key_compatibility(state, &catalog, key, routing_flags);
         }
     }
     status

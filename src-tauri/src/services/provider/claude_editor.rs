@@ -21,7 +21,7 @@ use crate::live::floor;
 use crate::live::patch::json::{self as patch_json, JsonPatch};
 use crate::live::patch::{KeyPath, LivePatch, LiveWriteError};
 use crate::live::project::claude::{direct_patch, project_onto, store_into_row, ClaudeProjection};
-use crate::mode::operation::{AppWrite, FileChange};
+use crate::mode::operation::{AppWrite, FileChange, OperationReport};
 use crate::mode::state::{op, PendingTarget};
 use crate::provider::Provider;
 use crate::store::AppState;
@@ -36,13 +36,15 @@ const INTERNAL_TOP: &[&str] = &[
     "openrouterCompatMode",
 ];
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorView {
     /// 编辑器里显示的完整配置。
     pub settings: Value,
     /// 行里保存着、但不随切换生效的字段（值和显示的不同才列出）。
     pub inactive: Vec<InactiveField>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloudrelay_provider: Option<crate::provider::Provider>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -107,6 +109,12 @@ pub struct EditorSave {
     pub draft: Option<Value>,
     #[serde(default)]
     pub on_conflict: ConflictPolicy,
+    #[serde(default)]
+    pub cloudrelay_base: Option<Provider>,
+    #[serde(default)]
+    pub cloudrelay_scope: Option<crate::provider::CloudRelayEditScope>,
+    #[serde(default)]
+    pub native_model_id: Option<String>,
 }
 
 /// 编辑器显示的内容。`settings_config` 是这个供应商的行（新增时是空对象）。
@@ -115,6 +123,7 @@ pub fn view(state: &AppState, settings_config: &Value) -> Result<EditorView, App
     Ok(EditorView {
         inactive: inactive_fields(settings_config, &settings),
         settings,
+        cloudrelay_provider: None,
     })
 }
 
@@ -249,6 +258,12 @@ impl JsonChange {
 pub(crate) struct EditorPlan {
     pub row_settings: Value,
     changes: Vec<JsonChange>,
+}
+
+impl EditorPlan {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
 }
 
 /// 把编辑器里的完整配置拆开：关键字段、独有字段换进 `stored_row`（新增时为 `None`），
@@ -419,39 +434,60 @@ pub(crate) fn write_live(
     } else {
         op::APPLY
     };
+    // 关键字段的补丁是按调用方读到的行算的：先补完上一次的操作。
+    super::claude_official::with_login_switch(login_target, || {
+        run_with_edits(
+            db,
+            op_name,
+            key_patch.as_ref(),
+            PendingTarget::pointer(pointer),
+            Some(plan),
+            on_conflict,
+        )
+    })?;
+    Ok(())
+}
+
+/// 将全局编辑、关键字段和提交目标交给同一次可恢复写入。
+pub(crate) fn run_with_edits(
+    db: &Database,
+    op_name: &str,
+    key_fields: Option<&JsonPatch>,
+    target: PendingTarget,
+    plan: Option<&EditorPlan>,
+    on_conflict: ConflictPolicy,
+) -> Result<OperationReport, AppError> {
+    let Some(plan) = plan else {
+        return claude_direct::run(db, op_name, key_fields, target);
+    };
     let patch = EditorPatch {
         changes: &plan.changes,
         on_conflict,
-        // 和切换一样：删掉的连接字段先写成空串，开着的会话才跟得上
-        key_fields: key_patch.map(|patch| claude_direct::for_live(op_name, &patch)),
+        // 删掉的连接字段先写成空串，开着的会话才跟得上。
+        key_fields: key_fields.map(|patch| claude_direct::for_live(op_name, patch)),
     };
-
-    // 关键字段的补丁是按调用方读到的行算的：先补完上一次的操作。
-    super::claude_official::with_login_switch(login_target, || {
-        AppWrite::begin(db, AppType::Claude.as_str()).and_then(|write| {
-            let tombstones =
-                claude_direct::note_tombstones(&write.store, patch.key_fields.as_ref());
-            let result = write.run(
-                op_name,
-                &[FileChange {
-                    file: claude_direct::settings_file(),
-                    patch: &patch,
-                }],
-                PendingTarget::pointer(pointer),
-            );
-            claude_direct::after_live_write(
-                &write.guard,
-                patch.key_fields.as_ref(),
-                result.as_ref().ok(),
-                tombstones,
-            );
-            result
+    let write = AppWrite::begin(db, AppType::Claude.as_str())?;
+    let tombstones = claude_direct::note_tombstones(&write.store, patch.key_fields.as_ref());
+    let changes: Vec<FileChange<'_>> = (!patch.changes.is_empty() || patch.key_fields.is_some())
+        .then(|| FileChange {
+            file: claude_direct::settings_file(),
+            patch: &patch,
         })
-    })?;
+        .into_iter()
+        .collect();
+    let result = write.run(op_name, &changes, target);
+    claude_direct::after_live_write(
+        &write.guard,
+        patch.key_fields.as_ref(),
+        result.as_ref().ok(),
+        tombstones,
+    );
+    let report = result?;
+    drop(write);
     // 账号目录里的设置是默认 settings.json 的镜像：写完再同步，编辑器里改的 hooks、
     // permissions 才到得了正在用的账号（切换路径上的同步在写入之前，读到的是旧内容）
     crate::services::claude_account::sync_all_shared(&crate::config::get_app_config_dir());
-    Ok(())
+    Ok(report)
 }
 
 #[cfg(test)]

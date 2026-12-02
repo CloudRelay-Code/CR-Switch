@@ -1,4 +1,6 @@
 import { http, HttpResponse } from "msw";
+import { desktopInstallation, desktopStatus } from "../utils/desktopApps";
+import type { DesktopAppId } from "@/lib/api/desktopApps";
 import type { AppId } from "@/lib/api/types";
 import type { Provider, Settings } from "@/types";
 import {
@@ -44,6 +46,21 @@ const withJson = async <T>(request: Request): Promise<T> => {
 const success = <T>(payload: T) => HttpResponse.json(payload as any);
 
 export const handlers = [
+  http.post(`${TAURI_ENDPOINT}/get_desktop_app_status`, async ({ request }) => {
+    const { id } = await withJson<{ id: DesktopAppId }>(request);
+    return success(
+      id === "claude-desktop"
+        ? desktopStatus(id, {
+            installations: [
+              desktopInstallation("native", {
+                location: "/Applications/Claude.app",
+              }),
+            ],
+            remoteVersions: { native: "7.1.0" },
+          })
+        : desktopStatus(id, { supported: false, remoteVersion: null }),
+    );
+  }),
   http.post(`${TAURI_ENDPOINT}/cloudrelay_get_status`, () =>
     success({
       phase: "signedOut",

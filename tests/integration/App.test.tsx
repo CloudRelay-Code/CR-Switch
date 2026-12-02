@@ -11,6 +11,8 @@ import {
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { providersApi } from "@/lib/api/providers";
+import type { CloudRelayStatus } from "@/lib/api/cloudrelay";
+import type { AppMode } from "@/types/proxy";
 import { version as appVersion } from "../../package.json";
 import {
   getProviders,
@@ -59,6 +61,8 @@ vi.mock("sonner", () => ({
 vi.mock("@/components/providers/ProviderList", () => ({
   ProviderList: ({
     providers,
+    appId,
+    recommendedProviderIds,
     currentProviderId,
     onSwitch,
     onEdit,
@@ -70,7 +74,15 @@ vi.mock("@/components/providers/ProviderList", () => ({
     onRemoveFromConfig,
   }: any) => (
     <div>
-      <div data-testid="provider-list">{JSON.stringify(providers)}</div>
+      <div
+        data-testid="provider-list"
+        data-app={appId}
+        data-recommended={JSON.stringify(
+          Array.from(recommendedProviderIds ?? []).sort(),
+        )}
+      >
+        {JSON.stringify(providers)}
+      </div>
       <div data-testid="current-provider">{currentProviderId}</div>
       <button onClick={() => onSwitch(providers[currentProviderId])}>
         switch
@@ -226,6 +238,20 @@ const renderApp = (AppComponent: ComponentType) => {
   return { ...result, client };
 };
 
+function cloudRelayStatus(keys: CloudRelayStatus["keys"]): CloudRelayStatus {
+  return {
+    phase: "signedIn",
+    account: { id: "42", email: "fixture@example.invalid" },
+    keys,
+    browserAvailable: false,
+    passwordAvailable: true,
+    noticePending: false,
+    generation: 7,
+    persistent: true,
+    syncing: false,
+  };
+}
+
 describe("App integration with MSW", () => {
   beforeEach(() => {
     resetProviderState();
@@ -246,6 +272,71 @@ describe("App integration with MSW", () => {
     windowMocks.onScaleChanged.mockImplementation(listen);
     localStorage.removeItem("cc-switch-last-view");
     localStorage.removeItem("cc-switch-last-app");
+  });
+
+  it("opens Help without leaving the provider page and copies the author's WeChat ID", async () => {
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    const copy = vi.fn();
+    server.use(
+      http.post(
+        "http://tauri.local/copy_text_to_clipboard",
+        async ({ request }) => {
+          copy(await request.json());
+          return HttpResponse.json(null);
+        },
+      ),
+    );
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    expect(await screen.findByTestId("provider-list")).toBeVisible();
+
+    const navigation = within(
+      screen.getByRole("navigation", { name: "nav.mainLabel" }),
+    );
+    const help = navigation.getByRole("button", { name: "help.title" });
+    fireEvent.click(help);
+    const dialog = await screen.findByRole("dialog", { name: "help.title" });
+    expect(within(dialog).getByText("wyhh233")).toBeVisible();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "help.copyWechat" }),
+    );
+    await waitFor(() => expect(copy).toHaveBeenCalledWith({ text: "wyhh233" }));
+    expect(await within(dialog).findByText("help.copied")).toBeVisible();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "common.close" }),
+    );
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(help).toHaveFocus();
+    expect(await screen.findByTestId("provider-list")).toBeVisible();
+
+    fireEvent.click(navigation.getByRole("button", { name: "nav.settings" }));
+    fireEvent.click(navigation.getByRole("button", { name: "help.title" }));
+    expect(
+      await screen.findByRole("dialog", { name: "help.title" }),
+    ).toBeVisible();
+  });
+
+  it("keeps the provider switch error and offers the author's WeChat ID", async () => {
+    server.use(
+      http.post("http://tauri.local/switch_provider", () =>
+        HttpResponse.text("cannot write client config", { status: 500 }),
+      ),
+    );
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    fireEvent.click(await screen.findByText("switch"));
+
+    await waitFor(() => {
+      const [title, options] = toastErrorMock.mock.lastCall ?? [];
+      expect(title).toBe("切换失败");
+      expect(options.description).toContain("cannot write client config");
+      expect(options.description).toContain("wyhh233");
+      expect(options.action.label).toBe("复制");
+    });
   });
 
   it("covers basic provider flows via real hooks", async () => {
@@ -308,6 +399,234 @@ describe("App integration with MSW", () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(toastSuccessMock).toHaveBeenCalled();
   }, 10_000);
+
+  it("refreshes recommendations after saving a CloudRelay provider edit", async () => {
+    const { default: App } = await import("@/App");
+    const providers = getProviders("claude");
+    providers["claude-1"] = {
+      ...providers["claude-1"],
+      meta: { cloudrelay: { name: "Fixture CloudRelay Card" } },
+    };
+    setProviders("claude", providers);
+    setCurrentProviderId("claude", "claude-1");
+    let compatible = true;
+    server.use(
+      http.post("http://tauri.local/cloudrelay_get_status", () =>
+        HttpResponse.json(
+          cloudRelayStatus([
+            {
+              id: "1",
+              providerId: "claude-1",
+              name: "Fixture CloudRelay Key",
+              maskedKey: "••••",
+              status: "active",
+              platform: "anthropic",
+              clients: [{ appId: "claude", compatible }],
+            },
+          ]),
+        ),
+      ),
+      http.post("http://tauri.local/update_provider", () => {
+        compatible = false;
+        return HttpResponse.json(true);
+      }),
+    );
+    renderApp(App);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("provider-list")).toHaveTextContent(
+        "Fixture CloudRelay Card",
+      );
+      expect(screen.getByTestId("provider-list")).toHaveAttribute(
+        "data-recommended",
+        '["claude-1"]',
+      );
+    });
+    fireEvent.click(screen.getByText("edit"));
+    await screen.findByTestId("edit-provider-dialog");
+    fireEvent.click(screen.getByText("confirm-edit"));
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list")).toHaveAttribute(
+        "data-recommended",
+        "[]",
+      ),
+    );
+  });
+
+  it("recommends current-account cards on both list paths using the effective mode", async () => {
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    setProviders("codex", {
+      "cr-codex-a": {
+        id: "cr-codex-a",
+        name: "Current account",
+        settingsConfig: {},
+        meta: { cloudrelay: {} },
+      },
+      "cr-codex-b": {
+        id: "cr-codex-b",
+        name: "Previous account",
+        settingsConfig: {},
+        meta: { cloudrelay: {} },
+      },
+    });
+    setCurrentProviderId("codex", "cr-codex-a");
+    setProviders("kimi", {
+      "cr-kimi": {
+        id: "cr-kimi",
+        name: "Kimi Key",
+        settingsConfig: {},
+        meta: { cloudrelay: {} },
+      },
+      "cr-kimi-secondary": {
+        id: "cr-kimi-secondary",
+        name: "Secondary Kimi Key",
+        settingsConfig: {},
+        meta: { cloudrelay: {} },
+      },
+    });
+    let codexMode: AppMode = "direct";
+    let kimiCompatible = false;
+    server.use(
+      http.post("http://tauri.local/get_app_mode", async ({ request }) => {
+        const { appType } = (await request.json()) as { appType: string };
+        if (appType !== "codex") return;
+        return HttpResponse.json({
+          mode: codexMode,
+          attached: codexMode !== "direct",
+          routeProviderId: "cr-codex-a",
+          directProviderId: "cr-codex-a",
+        });
+      }),
+      http.post("http://tauri.local/cloudrelay_get_status", () =>
+        HttpResponse.json(
+          cloudRelayStatus([
+            {
+              id: "1",
+              providerId: "cr-codex-a",
+              name: "OpenAI Key",
+              maskedKey: "••••",
+              status: "active",
+              platform: "openai",
+              clients: [
+                {
+                  appId: "codex",
+                  compatible: codexMode === "route",
+                  reason: codexMode === "direct" ? "requiresRouting" : null,
+                },
+              ],
+            },
+            {
+              id: "2",
+              providerId: "cr-kimi",
+              name: "Kimi Key",
+              maskedKey: "••••",
+              status: "active",
+              platform: "kimi",
+              clients: [{ appId: "kimi", compatible: kimiCompatible }],
+            },
+            {
+              id: "3",
+              providerId: "cr-kimi-secondary",
+              name: "Secondary Kimi Key",
+              maskedKey: "••••",
+              status: "active",
+              platform: "kimi",
+              clients: [{ appId: "kimi", compatible: kimiCompatible }],
+            },
+          ]),
+        ),
+      ),
+    );
+    const { default: App } = await import("@/App");
+    const { client } = renderApp(App);
+
+    fireEvent.click(sidebarApp("Codex"));
+    await waitFor(() => {
+      const list = screen.getByTestId("provider-list");
+      expect(list).toHaveAttribute("data-app", "codex");
+      expect(list).toHaveTextContent("cr-codex-a");
+      expect(list).toHaveTextContent("cr-codex-b");
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /mode\.names\.route/ }),
+    );
+    await screen.findByRole("button", { name: "mode.activate.route" });
+    expect(screen.getByTestId("provider-list")).toHaveAttribute(
+      "data-recommended",
+      "[]",
+    );
+
+    codexMode = "route";
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["providers", "codex", "mode"],
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list")).toHaveAttribute(
+        "data-recommended",
+        '["cr-codex-a"]',
+      ),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /mode\.names\.direct/ }),
+    );
+    await screen.findByRole("button", { name: "mode.activate.direct" });
+    expect(screen.getByTestId("provider-list")).toHaveAttribute(
+      "data-recommended",
+      '["cr-codex-a"]',
+    );
+
+    kimiCompatible = true;
+    fireEvent.click(sidebarApp("Kimi Code"));
+    await waitFor(() => {
+      const list = screen.getByTestId("provider-list");
+      expect(list).toHaveAttribute("data-app", "kimi");
+      expect(list).toHaveAttribute(
+        "data-recommended",
+        '["cr-kimi","cr-kimi-secondary"]',
+      );
+    });
+
+    const statusQueryKey = ["cloudrelay", "status"] as const;
+    vi.useFakeTimers();
+    try {
+      const expiresAt = new Date(Date.now() + 100).toISOString();
+      act(() => {
+        client.setQueryData<CloudRelayStatus>(
+          statusQueryKey,
+          (status) =>
+            status && {
+              ...status,
+              keys: status.keys.map((key) =>
+                key.providerId === "cr-kimi" ? { ...key, expiresAt } : key,
+              ),
+            },
+        );
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(screen.getByTestId("provider-list")).toHaveAttribute(
+        "data-recommended",
+        '["cr-kimi","cr-kimi-secondary"]',
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(screen.getByTestId("provider-list")).toHaveAttribute(
+        "data-recommended",
+        '["cr-kimi-secondary"]',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("reads CloudRelay client compatibility again after reopening the page", async () => {
     const { default: App } = await import("@/App");
@@ -1011,7 +1330,9 @@ describe("App integration with MSW", () => {
       expect(toastErrorMock).toHaveBeenCalledWith(
         "notifications.removeFromConfigFailed",
         expect.objectContaining({
-          description: "kimi.error.defaultModelInUse",
+          description: expect.stringMatching(
+            /^kimi\.error\.defaultModelInUse\s+.*wyhh233/,
+          ),
         }),
       ),
     );

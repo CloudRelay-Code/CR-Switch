@@ -767,6 +767,9 @@ pub struct ProviderMeta {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudRelayProviderMeta {
+    /// 按客户端保存的模型及普通参数覆盖。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_edits: Option<CloudRelayLocalEdits>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -785,6 +788,67 @@ pub struct CloudRelayProviderMeta {
     pub(crate) native_model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) protocol: Option<crate::services::cloudrelay::compatibility::Protocol>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CloudRelayEditSegment {
+    Key { key: String },
+    Model { key: String, id: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum CloudRelayFieldEdit {
+    Set {
+        path: Vec<CloudRelayEditSegment>,
+        value: Value,
+    },
+    Remove {
+        path: Vec<CloudRelayEditSegment>,
+    },
+    ModelOrder {
+        path: Vec<CloudRelayEditSegment>,
+        key: String,
+        ids: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudRelayModelSeed {
+    pub path: Vec<CloudRelayEditSegment>,
+    pub value: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudRelayLocalEdits {
+    pub version: u8,
+    #[serde(default)]
+    pub fields: Vec<CloudRelayFieldEdit>,
+    #[serde(default)]
+    pub model_seeds: Vec<CloudRelayModelSeed>,
+    #[serde(default)]
+    pub scoped_fields: std::collections::BTreeMap<CloudRelayEditScope, Vec<CloudRelayFieldEdit>>,
+}
+
+impl Default for CloudRelayLocalEdits {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            fields: Vec::new(),
+            model_seeds: Vec::new(),
+            scoped_fields: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CloudRelayEditScope {
+    Direct,
+    Route,
 }
 
 /// Stack 模式下 Claude Code 供应商发布的一个模型。

@@ -10,6 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClaudeDesktopProviderForm } from "@/components/providers/forms/ClaudeDesktopProviderForm";
+import { CloudRelayEditorContext } from "@/components/providers/forms/hooks/useCloudRelayEditor";
 import type { ProviderMeta } from "@/types";
 import { createTestQueryClient } from "../utils/testQueryClient";
 
@@ -100,12 +101,20 @@ function renderForm(
   const queryClient = createTestQueryClient();
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <ClaudeDesktopProviderForm
-        submitLabel="保存"
-        onSubmit={onSubmit}
-        onCancel={vi.fn()}
-        initialData={initialData}
-      />
+      <CloudRelayEditorContext.Provider
+        value={
+          initialData?.meta?.cloudrelay
+            ? { appId: "claude-desktop", providerId: "cloudrelay-desktop" }
+            : null
+        }
+      >
+        <ClaudeDesktopProviderForm
+          submitLabel="保存"
+          onSubmit={onSubmit}
+          onCancel={vi.fn()}
+          initialData={initialData}
+        />
+      </CloudRelayEditorContext.Provider>
     </QueryClientProvider>,
   );
   return { ...view, onSubmit };
@@ -679,6 +688,83 @@ describe("ClaudeDesktopProviderForm", () => {
       ],
     );
   });
+
+  it.each(["notes", "one model", "a cleared model", "1M"] as const)(
+    "shows all imported CloudRelay routes and preserves untouched routes when editing %s",
+    async (field) => {
+      const routes = {
+        "claude-relay-1": {
+          model: "upstream-1",
+          labelOverride: "Upstream One",
+          supports1m: false,
+        },
+        "claude-relay-2": { model: "upstream-2" },
+        "claude-relay-3": { model: "upstream-3" },
+        "claude-relay-4": { model: "upstream-4" },
+        "claude-relay-5": { model: "upstream-5" },
+        "claude-sonnet-team": { model: "upstream-6", supports1m: true },
+        "claude-sonnet-team-preview": {
+          model: "upstream-7",
+          labelOverride: "Team Preview",
+        },
+        ...(field === "notes" ? { "claude-relay-8": { model: "" } } : {}),
+      };
+      const { onSubmit } = renderForm({
+        name: "CloudRelay provider",
+        settingsConfig: {
+          env: { ANTHROPIC_BASE_URL: "https://relay.example" },
+        },
+        meta: {
+          cloudrelay: { nativeModel: "upstream-1" },
+          apiFormat: "openai_responses",
+          claudeDesktopMode: "proxy",
+          claudeDesktopModelRoutes: routes,
+        },
+      });
+
+      for (const [routeId, { model }] of Object.entries(routes)) {
+        if (model) {
+          expect(
+            screen.queryAllByDisplayValue(model).length,
+            model,
+          ).toBeGreaterThan(0);
+        } else {
+          expect(screen.getByText(routeId)).toBeVisible();
+        }
+      }
+      const expectedRoutes: NonNullable<
+        ProviderMeta["claudeDesktopModelRoutes"]
+      > = { ...routes };
+      if (field === "notes") {
+        fireEvent.change(screen.getByLabelText("provider.notes"), {
+          target: { value: "Updated notes" },
+        });
+      } else if (field === "1M") {
+        fireEvent.click(
+          screen.getByRole("checkbox", { name: "1M", checked: true }),
+        );
+        expectedRoutes["claude-sonnet-team"] = {
+          model: "upstream-6",
+          supports1m: undefined,
+        };
+      } else {
+        const model = field === "a cleared model" ? "" : "replacement-model";
+        fireEvent.change(screen.getByDisplayValue("upstream-5"), {
+          target: { value: model },
+        });
+        expectedRoutes["claude-relay-5"] = { model };
+      }
+
+      fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+      const submitted = onSubmit.mock.calls[0][0];
+      expect(submitted.meta.claudeDesktopModelRoutes).toStrictEqual(
+        expectedRoutes,
+      );
+      if (field === "notes") expect(submitted.notes).toBe("Updated notes");
+    },
+  );
 
   it("编辑映射卡只改实际请求模型时，自动填出的菜单显示名跟着更新（#9203）", async () => {
     const onSubmit = vi.fn();

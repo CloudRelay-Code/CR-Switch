@@ -2,6 +2,12 @@
 #[path = "provider_tests.rs"]
 mod tests;
 
+#[path = "provider_edits.rs"]
+pub(crate) mod edits;
+
+#[path = "provider_edit_save.rs"]
+pub(crate) mod save;
+
 use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -19,7 +25,8 @@ use crate::app_config::AppType;
 use crate::error::AppError;
 use crate::live::engine::DeviceStore;
 use crate::provider::{
-    ClaudeDesktopMode, ClaudeDesktopModelRoute, CloudRelayProviderMeta, Provider, ProviderMeta,
+    ClaudeDesktopMode, ClaudeDesktopModelRoute, ClaudeStackModel, CloudRelayProviderMeta, Provider,
+    ProviderMeta,
 };
 use crate::store::AppState;
 use crate::sync_utils::MutexExt;
@@ -152,28 +159,175 @@ fn compatible_models(
     })
 }
 
+fn local_models(app: &AppType, provider: &Provider) -> Vec<Model> {
+    let settings = &provider.settings_config;
+    let catalog_models: Option<Vec<_>> = match app {
+        AppType::Codex => settings
+            .pointer("/modelCatalog/models")
+            .and_then(Value::as_array)
+            .map(|models| {
+                models
+                    .iter()
+                    .map(|model| {
+                        json!({
+                            "id": model.get("model"),
+                            "displayName": model.get("displayName").or_else(|| model.get("display_name")),
+                        })
+                    })
+                    .collect()
+            }),
+        AppType::Claude => provider
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.stack_models.as_ref())
+            .map(|models| {
+                models
+                    .iter()
+                    .map(|model| json!({"id": model.model, "displayName": model.display_name}))
+                    .collect()
+            }),
+        _ => None,
+    };
+    if let Some(mut models) = catalog_models {
+        // Keep the source's default. Local edits then restore any selected model order or removal.
+        if let Some(primary) = managed_meta(provider).and_then(|meta| meta.native_model.as_deref())
+        {
+            match models.iter().position(|model| model["id"] == primary) {
+                Some(index) => models[..=index].rotate_right(1),
+                None => models.insert(0, json!({"id": primary})),
+            }
+        }
+        return compatibility::parse_models(&json!({"data": models}));
+    }
+    let ids: Vec<String> = if let Some(models) = settings.get("models").and_then(Value::as_array) {
+        models
+            .iter()
+            .filter_map(|model| model.get("id").and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect()
+    } else if let Some(models) = settings.get("models").and_then(Value::as_object) {
+        models
+            .iter()
+            .map(|(id, model)| {
+                if app == &AppType::Kimi {
+                    model.get("model").and_then(Value::as_str).unwrap_or(id)
+                } else {
+                    id
+                }
+            })
+            .map(str::to_owned)
+            .collect()
+    } else {
+        managed_meta(provider)
+            .and_then(|meta| meta.native_model.as_ref())
+            .into_iter()
+            .cloned()
+            .collect()
+    };
+    compatibility::parse_models(
+        &json!({"data":ids.into_iter().map(|id|json!({"id":id})).collect::<Vec<_>>()}),
+    )
+}
+
+struct CompatibleModelSelection {
+    protocol: Protocol,
+    models: Vec<Model>,
+    from_saved: bool,
+}
+
+impl CompatibleModelSelection {
+    fn project(
+        &self,
+        app: &AppType,
+        id: &str,
+        key: &CloudRelayKey,
+        base: &str,
+        saved: Option<&Provider>,
+    ) -> Provider {
+        let mut provider = project(app, id, key, base, self.protocol, &self.models);
+        if self.from_saved && app == &AppType::ClaudeDesktop {
+            let saved_routes = saved
+                .filter(|saved| {
+                    managed_meta(saved).and_then(|meta| meta.protocol) == Some(self.protocol)
+                })
+                .and_then(|saved| saved.meta.as_ref())
+                .map(|meta| &meta.claude_desktop_model_routes)
+                .filter(|routes| !routes.is_empty());
+            if let (Some(routes), Some(meta)) = (saved_routes, provider.meta.as_mut()) {
+                // Only fresh discovery can generate a replacement catalogue. Keep every stored
+                // alias, label and capability when recovering this transport from local edits.
+                meta.claude_desktop_model_routes.clone_from(routes);
+            }
+        }
+        provider
+    }
+}
+
+fn compatible_models_for_provider(
+    app: &AppType,
+    catalog: &CloudRelayCatalog,
+    key: &CloudRelayKey,
+    models: Option<&ModelsByEndpoint>,
+    routing: bool,
+    saved: Option<&Provider>,
+) -> Result<CompatibleModelSelection, Reason> {
+    let reason = match compatible_models(app, catalog, key, models, routing) {
+        Ok((protocol, models)) => {
+            return Ok(CompatibleModelSelection {
+                protocol,
+                models,
+                from_saved: false,
+            })
+        }
+        Err(reason @ (Reason::NoCompatibleModel | Reason::ModelCatalogUnavailable)) => reason,
+        Err(reason) => return Err(reason),
+    };
+    let Some(saved) =
+        saved.filter(|saved| managed_meta(saved).is_some_and(|meta| meta.local_edits.is_some()))
+    else {
+        return Err(reason);
+    };
+    let models = local_models(app, saved);
+    if models.is_empty() {
+        return Err(reason);
+    }
+    let allowed = key_protocols(app, catalog, key, routing)?;
+    let protocol = managed_meta(saved)
+        .and_then(|meta| meta.protocol)
+        .filter(|protocol| allowed.contains(protocol))
+        .or_else(|| allowed.first().copied())
+        .ok_or(Reason::UnsupportedProtocol)?;
+    Ok(CompatibleModelSelection {
+        protocol,
+        models,
+        from_saved: true,
+    })
+}
+
 pub(crate) fn key_compatibility(
     state: &AppState,
     catalog: &CloudRelayCatalog,
     key: &CloudRelayKey,
+    routing_flags: [bool; AppType::ALL.len()],
 ) -> Vec<ClientCompatibility> {
     let cache = state.cloudrelay.model_cache.entries.lock_recover();
-    let id = catalog
-        .account
-        .as_ref()
-        .map(|account| card_id(state.cloudrelay.account_origin(), &account.id, &key.id));
-    let models = id
-        .as_ref()
+    let provider_id = key.provider_id.as_deref();
+    let models = provider_id
         .and_then(|id| cache.get(id))
         .map(|cached| &cached.models);
     AppType::ALL
         .into_iter()
-        .map(|app| {
-            let routing = crate::mode::current::is_proxy(&app);
-            let reason = compatible_models(&app, catalog, key, models, routing).err();
+        .zip(routing_flags)
+        .map(|(app, routing)| {
+            let saved =
+                provider_id.and_then(|id| state.db.get_provider_by_id(id, &app).ok().flatten());
+            let reason =
+                compatible_models_for_provider(&app, catalog, key, models, routing, saved.as_ref())
+                    .err();
             let reason = if !routing
                 && reason.is_some()
-                && compatible_models(&app, catalog, key, models, true).is_ok()
+                && compatible_models_for_provider(&app, catalog, key, models, true, saved.as_ref())
+                    .is_ok()
             {
                 Some(Reason::RequiresRouting)
             } else {
@@ -223,6 +377,74 @@ async fn discover_models(
     ))
 }
 
+pub(crate) async fn editor_models(
+    state: &AppState,
+    app: &AppType,
+    provider_id: &str,
+) -> Result<Vec<crate::services::model_fetch::FetchedModel>, AppError> {
+    let provider = state
+        .db
+        .get_provider_by_id(provider_id, app)?
+        .ok_or(CloudRelayError::StaleSession)?;
+    let catalog = state.cloudrelay.catalog();
+    let account = catalog
+        .account
+        .as_ref()
+        .ok_or(CloudRelayError::StaleSession)?;
+    let key = managed_meta(&provider)
+        .and_then(|meta| meta.key_id.as_deref())
+        .and_then(|id| catalog.keys.iter().find(|key| key.id == id))
+        .ok_or(CloudRelayError::StaleSession)?;
+    if provider_id != card_id(state.cloudrelay.account_origin(), &account.id, &key.id) {
+        return Err(CloudRelayError::StaleSession.into());
+    }
+    key_protocols(app, &catalog, key, true)
+        .map_err(|reason| AppError::Config(reason_code(reason)))?;
+    let platform = key
+        .platform
+        .as_deref()
+        .ok_or(CloudRelayError::InvalidResponse)?;
+    let (_, cached) = discover_models(
+        state.cloudrelay.clone(),
+        catalog.generation,
+        provider_id.into(),
+        key.id.clone(),
+        catalog_paths(platform),
+    )
+    .await
+    .ok_or_else(|| AppError::Config(reason_code(Reason::ModelCatalogUnavailable)))?;
+    let selected = compatible_models_for_provider(
+        app,
+        &catalog,
+        key,
+        Some(&cached.models),
+        true,
+        Some(&provider),
+    )
+    .map_err(|reason| AppError::Config(reason_code(reason)))?;
+    let _publication = lock_publication(state);
+    if state.cloudrelay.catalog().generation != catalog.generation {
+        return Err(CloudRelayError::StaleSession.into());
+    }
+    state
+        .cloudrelay
+        .model_cache
+        .entries
+        .lock_recover()
+        .insert(provider_id.into(), cached);
+    let mut result: Vec<_> = selected
+        .models
+        .into_iter()
+        .map(|model| crate::services::model_fetch::FetchedModel {
+            id: model.id,
+            owned_by: None,
+        })
+        .collect();
+    result.sort_by(|first, second| first.id.cmp(&second.id));
+    result.dedup_by(|first, second| first.id == second.id);
+    Ok(result)
+}
+
 pub(crate) async fn reconcile(state: &AppState) -> Result<(), AppError> {
     let _gate = state.cloudrelay.model_cache.reconcile.lock().await;
     let catalog = state.cloudrelay.catalog();
@@ -259,22 +481,36 @@ pub(crate) async fn reconcile(state: &AppState) -> Result<(), AppError> {
         _ => HashMap::new(),
     };
 
-    let _publication = lock_publication(state);
-    if state.cloudrelay.catalog().generation == catalog.generation {
-        publish_catalog(state, &catalog, &models)?;
-        *state.cloudrelay.model_cache.entries.lock_recover() = models;
+    let store = DeviceStore::for_device();
+    loop {
+        let pending = {
+            let _publication = lock_publication(state);
+            if state.cloudrelay.catalog().generation != catalog.generation {
+                return Ok(());
+            }
+            let pending = crate::mode::state::apps_with_pending_cloudrelay_edit(&store)?;
+            if pending.is_empty() {
+                publish_catalog(state, &catalog, &models)?;
+                *state.cloudrelay.model_cache.entries.lock_recover() = models;
+                return Ok(());
+            }
+            pending
+        };
+        // 恢复先拿应用切换锁，再拿 publication。恢复前同步不能用过期行重新生成覆盖。
+        for app in pending {
+            let _switch = crate::mode::controller::lock_settled(state, &app.parse()?).await?;
+        }
     }
-    Ok(())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum PlacementKind {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum PlacementKind {
     Direct,
     Route,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct Placement {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Placement {
     app_id: String,
     kind: PlacementKind,
     projection: Provider,
@@ -363,26 +599,30 @@ pub(crate) fn has_direct_placement(app: &AppType) -> Result<bool, AppError> {
         .any(|row| row.kind == PlacementKind::Direct && row.app_id == app.as_str()))
 }
 
+pub(crate) fn redact_secret(value: &mut Value, secret: &str) {
+    match value {
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|value| redact_secret(value, secret)),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|value| redact_secret(value, secret)),
+        Value::String(text) if text.contains(secret) => *text = text.replace(secret, ""),
+        _ => {}
+    }
+}
+
 pub(crate) fn redact_editor_view(
     state: &AppState,
     app: &AppType,
     value: &mut Value,
 ) -> Result<(), AppError> {
-    fn redact(value: &mut Value, secret: &str) {
-        match value {
-            Value::Object(fields) => fields.values_mut().for_each(|value| redact(value, secret)),
-            Value::Array(items) => items.iter_mut().for_each(|value| redact(value, secret)),
-            Value::String(text) if text.contains(secret) => *text = text.replace(secret, ""),
-            _ => {}
-        }
-    }
-
     for row in placements()?
         .values()
         .filter(|row| row.kind == PlacementKind::Direct && row.app_id == app.as_str())
     {
         let secret = resolve_pinned(&state.cloudrelay, row)?;
-        redact(value, &secret);
+        redact_secret(value, &secret);
     }
     Ok(())
 }
@@ -477,7 +717,15 @@ pub(crate) fn redact_native_settings(app: &AppType, settings: &mut Value) -> Res
         AppType::Gemini | AppType::Agy => {
             remove(settings, "/env", &["GEMINI_API_KEY"]);
             if *app == AppType::Agy {
-                remove(settings, "/gateway", &["customHeaders"]);
+                let headers = settings
+                    .pointer_mut("/gateway/customHeaders")
+                    .and_then(Value::as_object_mut);
+                if let Some(headers) = headers {
+                    headers.retain(|name, _| !save::is_credential_header(name));
+                    if headers.is_empty() {
+                        remove(settings, "/gateway", &["customHeaders"]);
+                    }
+                }
             }
         }
         AppType::Codex | AppType::GrokBuild => {
@@ -569,7 +817,7 @@ pub(crate) fn proxy_credential(
     }
     let rows = placements()?;
     let placement = active_placement(&rows, app, &provider.id)
-        .filter(|row| same_transport(provider, &row.projection))
+        .filter(|row| matches_pinned_connection(app, provider, &row.projection))
         .ok_or(CloudRelayError::UntrustedEndpoint)?;
     if let Some(request_url) = request_url {
         let base = url::Url::parse(&placement.model_base_url)
@@ -581,6 +829,57 @@ pub(crate) fn proxy_credential(
         }
     }
     resolve_pinned(cloudrelay, placement).map(Some)
+}
+
+fn matches_pinned_connection(app: &AppType, candidate: &Provider, pinned: &Provider) -> bool {
+    if candidate.id != pinned.id {
+        return false;
+    }
+    let Some(candidate_meta) = managed_meta(candidate) else {
+        return false;
+    };
+    let Some(pinned_meta) = managed_meta(pinned) else {
+        return false;
+    };
+    let same_key = candidate_meta.key_id == pinned_meta.key_id
+        && candidate_meta.platform == pinned_meta.platform;
+    let detached = candidate_meta.detached
+        && candidate_meta.key_id.is_none()
+        && candidate_meta.platform.is_none();
+    if !same_key && !detached {
+        return false;
+    }
+    match (
+        save::connection_snapshot(app, &candidate.settings_config),
+        save::connection_snapshot(app, &pinned.settings_config),
+    ) {
+        (Ok(candidate), Ok(pinned)) if candidate == pinned => {}
+        _ => return false,
+    }
+    let (Ok(candidate_identity), Ok(pinned_identity)) = (
+        save::connection_identity(candidate),
+        save::connection_identity(pinned),
+    ) else {
+        return false;
+    };
+    if candidate_identity != pinned_identity {
+        return false;
+    }
+    let Some(meta) = candidate.meta.as_ref() else {
+        return false;
+    };
+    meta.custom_endpoints.is_empty()
+        && !meta.endpoint_auto_select.unwrap_or(false)
+        && !meta.is_full_url.unwrap_or(false)
+        && meta
+            .local_proxy_request_overrides
+            .as_ref()
+            .is_none_or(|overrides| {
+                overrides
+                    .headers
+                    .keys()
+                    .all(|name| !save::is_credential_header(name))
+            })
 }
 
 pub(crate) fn live_provider(
@@ -630,9 +929,6 @@ impl Activation {
     pub(crate) fn previous_live(&self) -> Result<Option<Provider>, AppError> {
         let target = native_id(&self.app, &self.projection);
         if let Some(previous) = &self.previous {
-            if native_id(&self.app, &previous.projection) != target {
-                return Err(AppError::Conflict("Remove the active CloudRelay model before enabling a different model on this card".into()));
-            }
             let secret = resolve_pinned(&self.cloudrelay, previous)?;
             return hydrate(&self.app, &previous.projection, &secret).map(Some);
         }
@@ -758,24 +1054,45 @@ fn prepare(
         .get(&provider.id)
         .cloned()
         .filter(|entry| entry.reference == credential.reference);
-    let (protocol, models) = compatible_models(
+    let saved = state
+        .db
+        .get_provider_by_id(&provider.id, app)?
+        .unwrap_or_else(|| provider.clone());
+    let selected = compatible_models_for_provider(
         app,
         &catalog,
         key,
         models.as_ref().map(|entry| &entry.models),
         kind == PlacementKind::Route,
+        Some(&saved),
     )
     .map_err(|reason| AppError::Config(reason_code(reason)))?;
-    let mut projection = project(
+    let mut projection = selected.project(
         app,
         &provider.id,
         key,
         &credential.model_base_url,
-        protocol,
-        &models,
+        Some(&saved),
     );
     projection.created_at = provider.created_at;
     projection.sort_index = provider.sort_index;
+    projection = save::apply_projection(
+        app,
+        projection,
+        &saved,
+        if kind == PlacementKind::Route {
+            crate::provider::CloudRelayEditScope::Route
+        } else {
+            crate::provider::CloudRelayEditScope::Direct
+        },
+        Some(&credential.model_base_url),
+    )?;
+    let projected_protocol = managed_meta(&projection).and_then(|meta| meta.protocol);
+    let allowed = key_protocols(app, &catalog, key, kind == PlacementKind::Route)
+        .map_err(|reason| AppError::Config(reason_code(reason)))?;
+    if projected_protocol.is_none_or(|protocol| !allowed.contains(&protocol)) {
+        return Err(AppError::Config(reason_code(Reason::UnsupportedProtocol)));
+    }
     projection
         .meta
         .get_or_insert_with(Default::default)
@@ -959,6 +1276,20 @@ fn publish_catalog(
     let mut updates = Vec::new();
     let mut removals = Vec::new();
     let placements = placements()?;
+    let current_references = {
+        let session = state.cloudrelay.state();
+        catalog
+            .keys
+            .iter()
+            .filter_map(|key| {
+                state
+                    .cloudrelay
+                    .validate_active_key(&session, catalog.generation, &key.id)
+                    .ok()
+                    .map(|entry| (key.id.as_str(), entry.reference.clone()))
+            })
+            .collect::<HashMap<_, _>>()
+    };
     for app in AppType::ALL {
         let mut saved = state.db.get_provider_rows(&app)?.readable;
         let mut candidates = HashMap::new();
@@ -967,16 +1298,44 @@ fn publish_catalog(
                 let id = card_id(state.cloudrelay.account_origin(), &account.id, &key.id);
                 let discovered = models.get(&id).map(|cached| &cached.models);
                 candidates.insert(
-                    id,
-                    (key, compatible_models(&app, catalog, key, discovered, true)),
+                    id.clone(),
+                    (
+                        key,
+                        compatible_models_for_provider(
+                            &app,
+                            catalog,
+                            key,
+                            discovered,
+                            true,
+                            saved.get(&id),
+                        ),
+                    ),
                 );
             }
             for (id, (key, result)) in &candidates {
-                let Ok((protocol, discovered)) = result else {
+                let Ok(selected) = result else {
                     continue;
                 };
-                let mut provider = project(&app, id, key, base, *protocol, discovered);
-                let requires_routing = !compatibility::native_protocols(&app).contains(protocol);
+                let previous = saved.shift_remove(id);
+                let mut provider = selected.project(&app, id, key, base, previous.as_ref());
+                let placement = active_placement(&placements, &app, id);
+                let local = previous.as_ref().or(placement.map(|row| &row.projection));
+                let scope = match placement.map(|row| row.kind) {
+                    Some(PlacementKind::Route) => crate::provider::CloudRelayEditScope::Route,
+                    Some(PlacementKind::Direct) => crate::provider::CloudRelayEditScope::Direct,
+                    None if !app.spec().additive && crate::mode::current::is_proxy(&app) => {
+                        crate::provider::CloudRelayEditScope::Route
+                    }
+                    None => crate::provider::CloudRelayEditScope::Direct,
+                };
+                if let Some(local) = local {
+                    provider = save::apply_projection(&app, provider, local, scope, Some(base))?;
+                }
+                let effective_protocol = managed_meta(&provider)
+                    .and_then(|meta| meta.protocol)
+                    .unwrap_or(selected.protocol);
+                let requires_routing =
+                    !compatibility::native_protocols(&app).contains(&effective_protocol);
                 if requires_routing {
                     if let Some(meta) = provider
                         .meta
@@ -987,15 +1346,13 @@ fn publish_catalog(
                             Some(reason_code(Reason::RequiresRouting));
                     }
                 }
-                let previous = saved.shift_remove(id);
-                let placement = active_placement(&placements, &app, id);
                 if let Some(placement) = placement {
                     let applied = &placement.projection;
                     let reference_changed = state
                         .cloudrelay
                         .placement_reference(&placement.pin_id)
                         .as_deref()
-                        != models.get(id).map(|entry| entry.reference.as_str());
+                        != current_references.get(key.id.as_str()).map(String::as_str);
                     let needs_routing = placement.kind == PlacementKind::Direct && requires_routing;
                     let protocol_changed = applied_format(applied)
                         .zip(applied_format(&provider))
@@ -1006,13 +1363,24 @@ fn publish_catalog(
                         Some("credentialChanged".to_string())
                     } else if protocol_changed {
                         Some("protocolChanged".to_string())
-                    } else if !same_transport(applied, &provider) {
+                    } else if placement.model_base_url != *base
+                        || !matches_pinned_connection(&app, &provider, applied)
+                    {
                         Some("credentialChanged".to_string())
                     } else {
                         None
                     };
                     if let Some(reason) = reason {
                         provider = retain_projection(applied, Some(key), &reason);
+                        if let Some(local) = local {
+                            provider = save::apply_projection(
+                                &app,
+                                provider,
+                                local,
+                                scope,
+                                Some(&placement.model_base_url),
+                            )?;
+                        }
                     }
                     if app.spec().additive {
                         provider
@@ -1038,13 +1406,19 @@ fn publish_catalog(
                     .get(&id)
                     .and_then(|(_, result)| result.as_ref().err().copied())
                     .map(reason_code);
+                let retained = retain_projection(
+                    &placement.projection,
+                    key,
+                    why.as_deref().unwrap_or("detached"),
+                );
+                let scope = if placement.kind == PlacementKind::Route {
+                    crate::provider::CloudRelayEditScope::Route
+                } else {
+                    crate::provider::CloudRelayEditScope::Direct
+                };
                 updates.push((
                     app.clone(),
-                    retain_projection(
-                        &placement.projection,
-                        key,
-                        why.as_deref().unwrap_or("detached"),
-                    ),
+                    edits::apply_provider(&app, retained, &previous, scope)?,
                 ));
             } else {
                 removals.push((app.clone(), id));
@@ -1165,6 +1539,17 @@ fn project(
                         )
                     })
                     .collect();
+            } else {
+                meta.stack_models = Some(
+                    models
+                        .iter()
+                        .map(|model| ClaudeStackModel {
+                            model: model.id.clone(),
+                            display_name: Some(model.label.clone()),
+                            one_m: false,
+                        })
+                        .collect(),
+                );
             }
             let endpoint = if protocol == Protocol::Messages {
                 &base
@@ -1183,7 +1568,11 @@ fn project(
             model_provider["name"] = toml_edit::value("CloudRelay");
             model_provider["base_url"] = toml_edit::value(versioned.as_str());
             model_provider["wire_api"] = toml_edit::value("responses");
-            json!({"auth": {}, "config": config.to_string()})
+            let catalog: Vec<_> = models
+                .iter()
+                .map(|model| json!({"model": model.id, "displayName": model.label}))
+                .collect();
+            json!({"auth": {}, "config": config.to_string(), "modelCatalog": {"models": catalog}})
         }
         AppType::GrokBuild => {
             let mut config = toml_edit::DocumentMut::new();
@@ -1230,7 +1619,7 @@ fn project(
         }
         AppType::Hermes => json!({"name":key.name,"base_url":versioned,"api_mode":match protocol {
             Protocol::Messages=>"anthropic_messages",Protocol::Responses=>"codex_responses",_=>"chat_completions"
-        },"model":primary.id,"models":model_map}),
+        },"model":primary.id,"models":model_list}),
         AppType::WorkBuddy => {
             json!({"vendor":"CloudRelay","url":format!("{versioned}/chat/completions"),"models":[{"id":primary.id,"name":primary.label}]})
         }
@@ -1258,7 +1647,11 @@ fn project(
     provider
 }
 
-fn hydrate(app: &AppType, projection: &Provider, secret: &str) -> Result<Provider, AppError> {
+pub(crate) fn hydrate(
+    app: &AppType,
+    projection: &Provider,
+    secret: &str,
+) -> Result<Provider, AppError> {
     if secret.is_empty() || secret.chars().any(char::is_control) {
         return Err(CloudRelayError::InvalidResponse.into());
     }

@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { FormLabel } from "@/components/ui/form";
@@ -17,11 +21,7 @@ import {
 import { toast } from "@/lib/toast";
 import { Plus, Trash2, ChevronDown, ChevronRight } from "lucide-react";
 import { ApiKeySection, GptContextWindowHint, ModelDropdown } from "./shared";
-import {
-  fetchModelsForConfig,
-  showFetchModelsError,
-  type FetchedModel,
-} from "@/lib/api/model-fetch";
+import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
 import { opencodeNpmPackages } from "@/config/opencodeProviderPresets";
 import { cn } from "@/lib/utils";
 import { isPlainObject } from "@/lib/requestOverrides";
@@ -53,6 +53,8 @@ import { useModelMetadataFill } from "@/hooks/useModelMetadataFill";
 import type { PresetModelSource } from "@/lib/modelMetadata";
 import { opencodePresetModelSources } from "@/config/presetModelMetadata";
 import { fillOpenCodeModel, metadataFilledAnything } from "./modelMetadataFill";
+
+const CLOUDRELAY_LIMIT_DEFAULTS = { context: 65_536, output: 8_192 };
 
 /**
  * Model ID input with local state to prevent focus loss.
@@ -328,6 +330,8 @@ export function OpenCodeFormFields({
   onExtraOptionsChange,
 }: OpenCodeFormFieldsProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
 
   const [fetchedModels, setFetchedModels] = useState<FetchedModel[]>([]);
   const [isFetchingModels, setIsFetchingModels] = useState(false);
@@ -348,7 +352,7 @@ export function OpenCodeFormFields({
     const requestHeaders = normalizeRequestHeaders(headers);
     const hasCredentials =
       Boolean(apiKey) || Object.keys(requestHeaders).length > 0;
-    if (!baseUrl || !hasCredentials) {
+    if (!cloudRelay && (!baseUrl || !hasCredentials)) {
       showFetchModelsError(null, t, {
         hasApiKey: hasCredentials,
         hasBaseUrl: Boolean(baseUrl),
@@ -393,7 +397,7 @@ export function OpenCodeFormFields({
           setIsFetchingModels(false);
         }
       });
-  }, [baseUrl, apiKey, headers, t]);
+  }, [baseUrl, apiKey, cloudRelay, fetchModelsForConfig, headers, t]);
 
   // Track which models have expanded options panel
   const [expandedModels, setExpandedModels] = useState<Set<string>>(new Set());
@@ -521,6 +525,11 @@ export function OpenCodeFormFields({
       const parsed = Number(trimmedValue);
       if (!Number.isFinite(parsed) || parsed < 0) return;
       nextLimit[limitKey] = Math.trunc(parsed);
+      // A native OpenCode limit requires both fields once the user sets one.
+      if (cloudRelay?.appId === "opencode") {
+        const sibling = limitKey === "context" ? "output" : "context";
+        nextLimit[sibling] ??= CLOUDRELAY_LIMIT_DEFAULTS[sibling];
+      }
     }
 
     const nextModel = { ...model };
@@ -754,6 +763,7 @@ export function OpenCodeFormFields({
         </FormLabel>
         <ImeSafeInput
           id="opencode-baseurl"
+          readOnly={Boolean(cloudRelay)}
           value={baseUrl}
           onValueChange={onBaseUrlChange}
           placeholder="https://api.example.com/v1"

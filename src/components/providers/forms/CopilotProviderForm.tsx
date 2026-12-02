@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -21,11 +25,7 @@ import { useLatestRef } from "@/hooks/useLatestRef";
 import { useModelMetadataFill } from "@/hooks/useModelMetadataFill";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import {
-  fetchModelsForConfig,
-  showFetchModelsError,
-  type FetchedModel,
-} from "@/lib/api/model-fetch";
+import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
 import { resolveManagedAccountId } from "@/lib/authBinding";
 import { useProvidersQuery } from "@/lib/query/queries";
 import type { ProviderFormData } from "@/lib/schemas/provider";
@@ -292,6 +292,8 @@ export function CopilotProviderForm({
   onManageAuthAccounts,
 }: ProviderFormProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
   const isEdit = Boolean(initialData);
   const initialConfig = initialData?.settingsConfig;
   const [presetId, setPresetId] = useState(
@@ -444,7 +446,7 @@ export function CopilotProviderForm({
     const requestHeaders = normalizeRequestHeaders(
       JSON.parse(headersKey) as Record<string, string>,
     );
-    if (!url || !credential) {
+    if (!cloudRelay && (!url || !credential)) {
       showFetchModelsError(null, t, {
         hasApiKey: Boolean(credential),
         hasBaseUrl: Boolean(url),
@@ -482,7 +484,15 @@ export function CopilotProviderForm({
       .finally(() => {
         if (generation === fetchGeneration.current) setIsFetchingModels(false);
       });
-  }, [baseUrl, credential, headersKey, providerType, t]);
+  }, [
+    baseUrl,
+    cloudRelay,
+    credential,
+    fetchModelsForConfig,
+    headersKey,
+    providerType,
+    t,
+  ]);
 
   // 选中的模型按 Pi 预设和 models.dev 补上下文 / 输出上限（只补没填的）
   const fillModelMetadata = useModelMetadataFill({

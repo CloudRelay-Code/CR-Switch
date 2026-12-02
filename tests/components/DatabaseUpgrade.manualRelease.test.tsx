@@ -33,6 +33,7 @@ describe("manual database recovery", () => {
     );
     expect(screen.getByText(/Database v300.*v200/)).toBeVisible();
     expect(screen.getByText(/\/example\/cc-switch\.db/)).toBeVisible();
+    expect(screen.getByText("wyhh233")).toBeVisible();
     expect(invoke).not.toHaveBeenCalled();
     expect(screen.getByText(/back up/i)).toBeVisible();
     await userEvent.click(

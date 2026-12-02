@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { authorContactToastOptions } from "@/lib/crSwitch";
 import { Button } from "@/components/ui/button";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
@@ -217,6 +218,7 @@ export function AddProviderDialog({
           t("universalProvider.addFailed", {
             defaultValue: "统一供应商添加失败",
           }),
+          authorContactToastOptions(t),
         );
         return;
       }
@@ -237,6 +239,7 @@ export function AddProviderDialog({
           t("universalProvider.addedButSyncFailed", {
             defaultValue: "统一供应商已添加，但同步失败",
           }),
+          authorContactToastOptions(t),
         );
       }
 

@@ -48,24 +48,30 @@ export function useDragSort(providers: Record<string, Provider>, appId: AppId) {
   );
 
   const handleDragEnd = useCallback(
-    async (event: DragEndEvent) => {
+    async (event: DragEndEvent, groupIds?: ReadonlySet<string>) => {
       const { active, over } = event;
       if (!over || active.id === over.id) {
         return;
       }
 
-      const oldIndex = sortedProviders.findIndex(
-        (provider) => provider.id === active.id,
-      );
-      const newIndex = sortedProviders.findIndex(
-        (provider) => provider.id === over.id,
-      );
+      const group = groupIds
+        ? sortedProviders.filter((provider) => groupIds.has(provider.id))
+        : sortedProviders;
+      const oldIndex = group.findIndex((provider) => provider.id === active.id);
+      const newIndex = group.findIndex((provider) => provider.id === over.id);
 
       if (oldIndex === -1 || newIndex === -1) {
         return;
       }
 
-      const reordered = arrayMove(sortedProviders, oldIndex, newIndex);
+      const moved = arrayMove(group, oldIndex, newIndex);
+      let groupIndex = 0;
+      const reordered = groupIds
+        ? sortedProviders.map((provider) => {
+            if (!groupIds.has(provider.id)) return provider;
+            return moved[groupIndex++];
+          })
+        : moved;
       const updates = reordered.map((provider, index) => ({
         id: provider.id,
         sortIndex: index,

@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,8 +8,6 @@ import {
   PointerSensor,
   useSensor,
   useSensors,
-  type DraggableAttributes,
-  type DraggableSyntheticListeners,
   type DragEndEvent,
   type Modifier,
 } from "@dnd-kit/core";
@@ -25,17 +15,14 @@ import {
   arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
-  useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import {
   AlertTriangle,
   ArrowUpCircle,
   ChevronDown,
   Copy,
   Download,
-  GripVertical,
   Info,
   LayoutGrid,
   Loader2,
@@ -76,15 +63,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AppPageHeader } from "@/components/shell/AppPageHeader";
-import {
-  APP_DISPLAY_NAME,
-  AppGlyph,
-  type AppGlyphBadge,
-} from "@/components/shell/AppGlyph";
+import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ToolUpgradeConfirmDialog } from "@/components/settings/ToolUpgradeConfirmDialog";
 import { ToolInstallRow } from "@/components/settings/ToolInstallRow";
 import { ToolErrorMessage } from "@/components/settings/ToolErrorMessage";
 import { ToolUninstallConfirmDialog } from "./ToolUninstallConfirmDialog";
+import { APP_ROW_GRID, AppRow, SortableAppRow } from "./AppRow";
+import { DesktopAppRow } from "./DesktopAppRow";
+import { desktopInstalled, useDesktopApps } from "./useDesktopApps";
 import { ManualUninstallDialog } from "./ManualUninstallDialog";
 import {
   ENV_BADGE_CONFIG,
@@ -114,7 +100,7 @@ const SOURCE_LABEL: Record<string, string> = {
   desktop: "OpenCode Desktop",
 };
 
-// WorkBuddy 是桌面应用、自己负责更新，这里和 Claude Desktop 一样只管侧栏显示
+// 每个侧栏应用拥有一个可排序的主行。
 type Row =
   | { kind: "tool"; tool: ToolName }
   | { kind: "desktop" }
@@ -153,15 +139,6 @@ const verticalDragModifiers: Modifier[] = [
   },
 ];
 
-type DragHandle = {
-  attributes: DraggableAttributes;
-  listeners: DraggableSyntheticListeners;
-  isDragging: boolean;
-};
-
-/** 可拖动的行把拖动把手交给里面的 `AppRow`（ToolRow 自己渲染 AppRow，不必逐层传参）。 */
-const DragHandleContext = createContext<DragHandle | null>(null);
-
 /** 本机有这个命令行应用：探到了版本、装了但跑不起来，或安装清单里有安装位置（和「卸载」出现的条件一致）。 */
 function isToolPresent(
   info: { version?: string | null; installed_but_broken?: boolean } | undefined,
@@ -173,10 +150,6 @@ function isToolPresent(
       (report?.installs?.length ?? 0) > 0,
   );
 }
-
-// 表头和应用行共用列宽；操作列宽取各行按钮和表头量宽按钮的最大值，最后一列是行尾的「⋯」菜单。
-const APP_ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_168px_var(--apps-actions-width,0px)_56px_28px] items-center gap-x-4";
 
 function formatCheckedAt(timestamp: number, locale: string): string {
   const date = new Date(timestamp);
@@ -197,9 +170,10 @@ function formatCheckedAt(timestamp: number, locale: string): string {
 export function AppsPage() {
   const { t, i18n } = useTranslation();
   const tools = useToolManagement();
+  const desktops = useDesktopApps();
   const { settings, updateSettings, autoSaveSettings } = useSettings();
   const tableRef = useRef<HTMLDivElement>(null);
-  const { data: desktopStatus, isPending: isDesktopStatusPending } = useQuery({
+  const { data: providerStatus, refetch: refreshProviderStatus } = useQuery({
     queryKey: ["claude-desktop-status"],
     queryFn: () => providersApi.getClaudeDesktopStatus(),
     staleTime: 30_000,
@@ -226,11 +200,11 @@ export function AppsPage() {
     staleTime: 30_000,
   });
 
-  // 按「已安装 / 未安装」分两组。Claude Desktop 没有命令可探，用后端按数据目录 / 应用包推断的结果。
+  // 桌面应用按系统安装记录分组。供应商配置单独显示。
   // 首次探测还没出结果时不分组，免得各行探完一个跳一个；之后重新检查时沿用上次结果，位置不动。
-  const rowInstalled = (row: Row): boolean | null => {
+  const rowInstalled = (row: Row): boolean | "unknown" | null => {
     if (row.kind === "desktop") {
-      return isDesktopStatusPending ? null : Boolean(desktopStatus?.installed);
+      return desktopInstalled(desktops.apps["claude-desktop"]);
     }
     // WorkBuddy 同样没有命令可探，按配置目录（~/.workbuddy）在不在判断
     if (row.kind === "workbuddy") {
@@ -254,6 +228,11 @@ export function AppsPage() {
     } else {
       cliInstalled = isToolPresent(info, report);
     }
+    if (row.tool === "codex") {
+      const appInstalled = desktopInstalled(desktops.apps["chatgpt-desktop"]);
+      if (cliInstalled === true || appInstalled === true) return true;
+      return cliInstalled === null ? null : appInstalled;
+    }
     // Antigravity Desktop 挂在 Antigravity CLI 下方共用一行：只要任一端已安装就归入「已安装」
     if (row.tool === "agy") {
       if (cliInstalled === true) return true;
@@ -275,6 +254,7 @@ export function AppsPage() {
         [
           { key: "installed", installed: true },
           { key: "notInstalled", installed: false },
+          { key: "unknown", installed: "unknown" },
         ] as const
       )
         .map(({ key, installed }) => {
@@ -284,9 +264,11 @@ export function AppsPage() {
           return {
             key,
             title: t(
-              installed
-                ? "appsPage.sectionInstalled"
-                : "appsPage.sectionNotInstalled",
+              installed === "unknown"
+                ? "appsPage.desktop.sectionUnknown"
+                : installed
+                  ? "appsPage.sectionInstalled"
+                  : "appsPage.sectionNotInstalled",
               { count: rows.length },
             ),
             rows,
@@ -377,6 +359,9 @@ export function AppsPage() {
     ? settledUpdatableCount.current
     : tools.updatableToolNames.length;
 
+  const checking =
+    tools.isLoadingTools ||
+    Object.values(desktops.apps).some((app) => app.checking);
   const lastChecked = tools.lastCheckedAt
     ? t("appsPage.lastChecked", {
         time: formatCheckedAt(tools.lastCheckedAt, i18n.language),
@@ -499,24 +484,11 @@ export function AppsPage() {
         visibility={visibilitySwitch("workbuddy")}
       />
     ) : row.kind === "desktop" ? (
-      <AppRow
+      <DesktopAppRow
         key="claude-desktop"
-        app="claude-desktop"
-        name={
-          <span className="truncate">{APP_DISPLAY_NAME["claude-desktop"]}</span>
-        }
-        version={
-          <span className="inline-flex items-center gap-1 text-caption text-fg-2">
-            {desktopStatus?.supported === false
-              ? t("appsPage.desktopUnsupported")
-              : desktopStatus?.configured
-                ? t("appsPage.desktopConnected")
-                : t("appsPage.desktopNotConnected")}
-            <HelpTip title={APP_DISPLAY_NAME["claude-desktop"]} align="end">
-              {t("appsPage.desktopHelp")}
-            </HelpTip>
-          </span>
-        }
+        id="claude-desktop"
+        desktops={desktops}
+        providerStatus={providerStatus}
         visibility={visibilitySwitch("claude-desktop")}
       />
     ) : (
@@ -533,7 +505,13 @@ export function AppsPage() {
           }))
         }
         visibility={visibilitySwitch(TOOL_APP_IDS[row.tool])}
-        subRow={row.tool === "agy" ? agyDesktopSubRow : undefined}
+        subRow={
+          row.tool === "codex" ? (
+            <DesktopAppRow id="chatgpt-desktop" desktops={desktops} />
+          ) : row.tool === "agy" ? (
+            agyDesktopSubRow
+          ) : undefined
+        }
       />
     );
 
@@ -577,29 +555,28 @@ export function AppsPage() {
             <Button
               variant="neutral"
               size="regular"
-              disabled={tools.isLoadingTools || tools.isAnyBusy}
+              disabled={checking || tools.isAnyBusy}
               onClick={() => {
                 void tools.checkForUpdates();
                 void refetchAgyDesktopStatus();
+                void desktops.refreshAll();
+                void refreshProviderStatus();
               }}
             >
               <RefreshCw
-                className={cn(
-                  "h-3.5 w-3.5",
-                  tools.isLoadingTools && "animate-spin",
-                )}
+                className={cn("h-3.5 w-3.5", checking && "animate-spin")}
               />
               {/* 两种文案叠在同一格，按钮按较宽的那个定宽，切换时不改变宽度 */}
               <span className="grid justify-items-center [&>*]:col-start-1 [&>*]:row-start-1">
                 <span
-                  aria-hidden={tools.isLoadingTools}
-                  className={cn(tools.isLoadingTools && "invisible")}
+                  aria-hidden={checking}
+                  className={cn(checking && "invisible")}
                 >
                   {t("appsPage.checkUpdates")}
                 </span>
                 <span
-                  aria-hidden={!tools.isLoadingTools}
-                  className={cn(!tools.isLoadingTools && "invisible")}
+                  aria-hidden={!checking}
+                  className={cn(!checking && "invisible")}
                 >
                   {t("appsPage.checking")}
                 </span>
@@ -785,83 +762,6 @@ export function AppsPage() {
         onCancel={tools.handleCancelUpgrade}
       />
     </>
-  );
-}
-
-function AppRow({
-  app,
-  badge,
-  name,
-  meta,
-  version,
-  action,
-  visibility,
-  menu,
-  footer,
-  subRow,
-}: {
-  app: AppId;
-  badge?: AppGlyphBadge;
-  name: React.ReactNode;
-  meta?: React.ReactNode;
-  version?: React.ReactNode;
-  action?: React.ReactNode;
-  visibility: React.ReactNode;
-  menu?: React.ReactNode;
-  footer?: React.ReactNode;
-  subRow?: React.ReactNode;
-}) {
-  const { t } = useTranslation();
-  const dragHandle = useContext(DragHandleContext);
-  return (
-    <div data-tool-row={app} className="group relative px-4 py-3">
-      {dragHandle && (
-        // 放在行首的内边距里，不占列宽，表头和各列照旧对齐
-        <button
-          type="button"
-          className={cn(
-            "absolute start-0 top-3 flex h-10 w-4 cursor-grab items-center justify-center text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing",
-            dragHandle.isDragging && "cursor-grabbing opacity-100",
-          )}
-          aria-label={t("appsPage.dragHandle", { name: APP_DISPLAY_NAME[app] })}
-          {...dragHandle.attributes}
-          {...dragHandle.listeners}
-        >
-          <GripVertical className="h-4 w-4" />
-        </button>
-      )}
-      <div className={cn(APP_ROW_GRID, "min-h-10")}>
-        <div className="flex min-w-0 items-center gap-4">
-          <AppGlyph
-            app={app}
-            size={20}
-            badge={badge}
-            badgeClassName="bg-surface"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5 text-strong text-fg-1">
-              {name}
-            </div>
-            {meta && (
-              <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-fg-2">
-                {meta}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="text-end">{version}</div>
-        <div
-          data-tool-actions
-          className="flex w-max items-center justify-self-end gap-2 [&>button]:shrink-0"
-        >
-          {action}
-        </div>
-        <div className="flex justify-end">{visibility}</div>
-        <div className="flex justify-end">{menu}</div>
-      </div>
-      {footer && <div className="ms-9 mt-2">{footer}</div>}
-      {subRow}
-    </div>
   );
 }
 
@@ -1125,7 +1025,7 @@ function ToolRow({
   return (
     <AppRow
       app={TOOL_APP_IDS[tool]}
-      badge={tool === "agy" ? "terminal" : undefined}
+      badge={tool === "agy" || tool === "codex" ? "terminal" : undefined}
       name={
         <>
           <span className="truncate">{toolDisplayName(tool)}</span>
@@ -1198,40 +1098,6 @@ function ElapsedTime({ since }: { since: number }) {
     <span className="shrink-0 tabular-nums">
       {t("appsPage.toolElapsed", { time: formatElapsed(now - since) })}
     </span>
-  );
-}
-
-function SortableAppRow({
-  id,
-  children,
-}: {
-  id: AppId;
-  children: React.ReactNode;
-}) {
-  const {
-    setNodeRef,
-    attributes,
-    listeners,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id });
-  const style: CSSProperties = {
-    transform: CSS.Translate.toString(transform),
-    transition,
-    position: "relative",
-    zIndex: isDragging ? 10 : undefined,
-  };
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={cn(isDragging && "bg-surface shadow-v7-md")}
-    >
-      <DragHandleContext.Provider value={{ attributes, listeners, isDragging }}>
-        {children}
-      </DragHandleContext.Provider>
-    </div>
   );
 }
 

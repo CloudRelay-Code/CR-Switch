@@ -1224,6 +1224,31 @@ pub fn set_provider(id: &str, config: Value) -> Result<(), AppError> {
     })
 }
 
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    _previous: &crate::provider::Provider,
+    target: &crate::provider::Provider,
+) -> Result<String, AppError> {
+    let mut document = if source.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(source)
+            .map_err(|_| AppError::Config("Cannot parse the ZCode provider config".into()))?
+    };
+    let typed = serde_json::from_value::<ZCodeProviderConfig>(target.settings_config.clone());
+    let rule = match &typed {
+        Ok(settings) => provider_config_to_rule(&target.id, settings),
+        Err(_) => raw_value_to_rule(&target.id, &target.settings_config),
+    };
+    upsert_provider_rule(
+        &mut document,
+        &target.id,
+        rule,
+        typed.as_ref().ok().map(|settings| &settings.models),
+    )?;
+    serde_json::to_string_pretty(&document).map_err(|source| AppError::JsonSerialize { source })
+}
+
 /// 移除一个 provider 条目（规则 + providerOrder）
 pub fn remove_provider(id: &str) -> Result<(), AppError> {
     let path = get_zcode_provider_config_path();
@@ -1374,6 +1399,58 @@ mod tests {
     use crate::provider::{ZCodeModel, ZCodeProviderOptions};
     use serde_json::json;
     use std::collections::HashMap;
+
+    #[test]
+    fn cloudrelay_edit_content_keeps_foreign_rules_and_updates_model_limits() {
+        let mut document = json!({"futureTopLevel":{"keep":true}});
+        let original = provider(
+            "Other",
+            "openai",
+            "https://other.test/v1",
+            "fixture",
+            &["other-model"],
+        );
+        upsert_provider_rule(
+            &mut document,
+            "other",
+            provider_config_to_rule("other", &original),
+            Some(&original.models),
+        )
+        .unwrap();
+        let mut settings = serde_json::to_value(provider(
+            "Relay",
+            "openai",
+            "https://relay.test/v1",
+            "fixture",
+            &["custom-model"],
+        ))
+        .unwrap();
+        settings["models"]["custom-model"]["limit"] = json!({"context":200000, "output":8192});
+        let previous =
+            crate::provider::Provider::with_id("relay".into(), "Relay".into(), json!({}), None);
+        let mut target = previous.clone();
+        target.settings_config = settings;
+        let rendered = cloudrelay_edit_content(
+            &serde_json::to_string(&document).unwrap(),
+            &previous,
+            &target,
+        )
+        .unwrap();
+        let after: Value = serde_json::from_str(&rendered).unwrap();
+        assert_eq!(after["futureTopLevel"], document["futureTopLevel"]);
+        let rules = read_provider_rules(&after);
+        assert_eq!(rules[0], read_provider_rules(&document)[0]);
+        let (_, restored) =
+            provider_rule_to_config(&rules[1], after.pointer("/config/modelConfigRules")).unwrap();
+        assert_eq!(
+            restored.models["custom-model"]
+                .limit
+                .as_ref()
+                .unwrap()
+                .context,
+            Some(200000)
+        );
+    }
 
     #[test]
     fn file_lock_exists_during_write_and_is_removed_afterward() {

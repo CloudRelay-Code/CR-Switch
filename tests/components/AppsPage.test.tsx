@@ -6,6 +6,10 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { server } from "../msw/server";
+import { desktopStatus } from "../utils/desktopApps";
+import type { DesktopAppId } from "@/lib/api/desktopApps";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DndContextProps, DragEndEvent } from "@dnd-kit/core";
 import { APP_IDS } from "@/config/appSpecs";
@@ -188,11 +192,15 @@ describe("AppsPage layout, grouping and diagnostics", () => {
   });
 
   it("puts Claude Desktop under not installed when it is not on this machine", async () => {
-    mocks.desktopStatus = {
-      supported: true,
-      installed: false,
-      configured: false,
-    };
+    server.use(
+      http.post(
+        "http://tauri.local/get_desktop_app_status",
+        async ({ request }) => {
+          const { id } = (await request.json()) as { id: DesktopAppId };
+          return HttpResponse.json(desktopStatus(id));
+        },
+      ),
+    );
     await renderApps();
     expect(rowApps("appsPage.sectionNotInstalled")).toEqual(["claude-desktop"]);
   });
@@ -601,7 +609,7 @@ describe("AppsPage visibility column", () => {
     }
   });
 
-  it("gives WorkBuddy only the sidebar switch, like Claude Desktop", async () => {
+  it("gives WorkBuddy only the sidebar switch and connection help", async () => {
     vi.resetModules();
     await renderApps();
     const row = screen
@@ -609,7 +617,7 @@ describe("AppsPage visibility column", () => {
       .closest("[data-tool-row]") as HTMLElement;
     expect(row).not.toBeNull();
     expect(within(row).getByRole("switch")).toBeInTheDocument();
-    // 和 Claude Desktop 一样：接入状态 + 说明，没有操作按钮
+    // WorkBuddy 自己更新，仅显示接入状态和说明。
     expect(
       await within(row).findByText("appsPage.desktopConnected"),
     ).toBeInTheDocument();

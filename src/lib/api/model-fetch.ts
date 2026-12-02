@@ -151,6 +151,7 @@ export function showFetchModelsError(
   t: TFunction,
   opts?: { hasApiKey: boolean; hasBaseUrl: boolean },
 ): void {
+  if (err instanceof DOMException && err.name === "AbortError") return;
   // 前端预检：缺少必填字段
   if (opts && !opts.hasBaseUrl && !opts.hasApiKey) {
     toast.error(t("providerForm.fetchModelsNeedConfig"));

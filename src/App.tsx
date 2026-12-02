@@ -33,10 +33,13 @@ import { piApi } from "@/lib/api/pi";
 import { providersApi } from "@/lib/api/providers";
 import { settingsApi } from "@/lib/api/settings";
 import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
+import { authorContactToastOptions } from "@/lib/crSwitch";
+import { isCloudRelayKeyRecommended } from "@/lib/cloudrelay/recommendations";
 import type { AppId, ProviderSwitchEvent } from "@/lib/api";
 import { checkAllEnvConflicts, checkEnvConflicts } from "@/lib/api/env";
 import { useProviderActions } from "@/hooks/useProviderActions";
 import { useCloudRelay } from "@/hooks/useCloudRelay";
+import { useCloudRelayExpiry } from "@/hooks/useCloudRelayExpiry";
 import {
   getWindowVisibility,
   subscribeWindowVisibility,
@@ -247,12 +250,24 @@ function App() {
   const [currentView, setCurrentView] = useState<View>(readStoredView);
   const cloudRelay = useCloudRelay();
   const refreshCloudRelayStatus = cloudRelay.refreshStatus;
-  useEffect(() => {
-    if (currentView === "cloudrelay") {
-      // 取消返回页面前已发出的刷新，避免沿用旧路由模式的兼容状态。
-      void refreshCloudRelayStatus();
+  const cloudRelayKeys =
+    currentView === "providers" ? (cloudRelay.status?.keys ?? []) : [];
+  const cloudRelayNow = useCloudRelayExpiry(cloudRelayKeys);
+  const recommendedProviderIds = new Set<string>();
+  for (const key of cloudRelayKeys) {
+    if (
+      key.providerId &&
+      isCloudRelayKeyRecommended(key, activeApp, cloudRelayNow)
+    ) {
+      recommendedProviderIds.add(key.providerId);
     }
-  }, [currentView, refreshCloudRelayStatus]);
+  }
+
+  useEffect(() => {
+    if (currentView === "cloudrelay" || currentView === "providers") {
+      void refreshCloudRelayStatus().catch(() => undefined);
+    }
+  }, [activeApp, currentView, refreshCloudRelayStatus]);
   const [cloudRelayLoginOpen, setCloudRelayLoginOpen] = useState(false);
   const [deepLinkBlocking, setDeepLinkBlocking] = useState(true);
   const [startupNoticeBlocking, setStartupNoticeBlocking] = useState(true);
@@ -1159,6 +1174,9 @@ function App() {
     editorSave?: ProviderEditorSave;
   }) => {
     await updateProvider(provider, originalId, editorSave);
+    if (provider.meta?.cloudrelay && !provider.meta.cloudrelay.detached) {
+      void refreshCloudRelayStatus().catch(() => undefined);
+    }
   };
 
   // 累加式应用的「已添加」和「默认」都现读客户端文件，移除前后重读一遍
@@ -1184,10 +1202,10 @@ function App() {
               : "") || detail;
         // 默认模型可能在客户端里改过、页面还是旧的：失败了也重读，让「默认」和移除按钮跟上
         void refreshAdditiveLiveState(activeApp).catch(() => undefined);
-        toast.error(t("notifications.removeFromConfigFailed"), {
-          description: description || t("common.unknown"),
-          closeButton: true,
-        });
+        toast.error(
+          t("notifications.removeFromConfigFailed"),
+          authorContactToastOptions(t, description || t("common.unknown")),
+        );
         return;
       }
       await refreshAdditiveLiveState(activeApp);
@@ -1477,7 +1495,7 @@ function App() {
     } catch (error) {
       toast.error(
         t("settings.saveFailedGeneric", { defaultValue: "保存失败，请重试" }),
-        { description: extractErrorMessage(error) || undefined },
+        authorContactToastOptions(t, extractErrorMessage(error)),
       );
     }
   };
@@ -1671,8 +1689,7 @@ function App() {
 
   const listCallbacks = {
     onEdit: (provider: Provider) => {
-      if (!provider.meta?.cloudrelay)
-        editProviderStore.open(provider, currentModeView);
+      editProviderStore.open(provider, currentModeView);
     },
     onDelete: (provider: Provider) =>
       setConfirmAction({ provider, action: "delete" }),
@@ -1713,6 +1730,8 @@ function App() {
           }
           onNeedsRouteHandled={() => setTrayNeedsRoute(null)}
           onViewChange={handleProviderModeViewChange}
+          recommendedProviderIds={recommendedProviderIds}
+          onCloudRelayModeChange={refreshCloudRelayStatus}
           startupFailure={startupFailure}
           onDismissStartupFailure={() =>
             setStartupFailures((list) =>
@@ -1736,6 +1755,7 @@ function App() {
             providers={providers}
             currentProviderId={currentProviderId}
             appId={activeApp}
+            recommendedProviderIds={recommendedProviderIds}
             isLoading={isLoading}
             onSwitch={(provider) =>
               void (appHas(activeApp, "piFamily")
@@ -1841,7 +1861,10 @@ function App() {
     switch (currentView) {
       case "cloudrelay": {
         const showError = (error: unknown) => {
-          toast.error(t(cloudRelayErrorKey(error)));
+          toast.error(
+            t(cloudRelayErrorKey(error)),
+            authorContactToastOptions(t),
+          );
         };
         return (
           <CloudRelayPage

@@ -357,6 +357,52 @@ fn update_cloudrelay_model(
     expected: Option<&Provider>,
     commit: impl FnOnce() -> Result<(), AppError>,
 ) -> Result<(), AppError> {
+    let _guard = MODELS_LOCK.lock()?;
+    let snapshot = read_optional_text(path)?;
+    let content = cloudrelay_model_content(
+        path,
+        snapshot.as_deref().unwrap_or_default(),
+        replacement,
+        expected,
+    )?;
+    let native_id = |provider: &Provider| {
+        crate::services::cloudrelay::providers::managed_meta(provider)
+            .and_then(|meta| meta.native_model.clone())
+            .ok_or_else(|| AppError::Config("Missing CloudRelay WorkBuddy model".into()))
+    };
+    let new_id = native_id(
+        replacement
+            .or(expected)
+            .ok_or_else(|| AppError::Config("Missing CloudRelay WorkBuddy model".into()))?,
+    )?;
+    let old_id = expected
+        .map(native_id)
+        .transpose()?
+        .unwrap_or_else(|| new_id.clone());
+    commit_private_config(path, snapshot.as_deref(), &content, || {
+        crate::codebuddy_config::commit_model_selection(
+            &path.with_file_name("settings.json"),
+            &old_id,
+            &new_id,
+            commit,
+        )
+    })
+}
+
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    previous: &Provider,
+    target: &Provider,
+) -> Result<String, AppError> {
+    cloudrelay_model_content(&config_path(), source, Some(target), Some(previous))
+}
+
+fn cloudrelay_model_content(
+    path: &Path,
+    source: &str,
+    replacement: Option<&Provider>,
+    expected: Option<&Provider>,
+) -> Result<String, AppError> {
     let replacement = replacement.map(cloudrelay_entry).transpose()?;
     let expected = expected.map(cloudrelay_entry).transpose()?;
     let id = replacement
@@ -370,44 +416,63 @@ fn update_cloudrelay_model(
             "This WorkBuddy model is occupied or was edited outside CR-Switch".into(),
         )
     };
-    if expected
+    let old_id = expected
         .as_ref()
         .and_then(model_id)
-        .is_some_and(|old_id| old_id != id)
-    {
-        return Err(conflict());
-    }
+        .unwrap_or(&id)
+        .to_owned();
 
-    let _guard = MODELS_LOCK.lock()?;
-    let snapshot = read_optional_text(path)?;
-    let mut document = parse_models(path, snapshot.as_deref().unwrap_or_default())?;
+    let mut document = parse_models(path, source)?;
     let mut models = models_of(&document)?.to_vec();
     let mut matching = models
         .iter()
         .enumerate()
-        .filter(|(_, value)| model_id(value) == Some(id.as_str()));
+        .filter(|(_, value)| model_id(value) == Some(old_id.as_str()));
     let current = matching.next();
     if matching.next().is_some()
-        || current.is_some_and(|(_, entry)| Some(entry) != expected.as_ref())
+        || current.is_some_and(|(_, entry)| {
+            Some(entry) != expected.as_ref()
+                && !(expected.is_some() && Some(entry) == replacement.as_ref())
+        })
     {
         return Err(conflict());
     }
+    if old_id != id {
+        let mut destinations = models.iter().filter(|value| model_id(value) == Some(&id));
+        if let Some(destination) = destinations.next() {
+            if destinations.next().is_some()
+                || current.is_some()
+                || Some(destination) != replacement.as_ref()
+            {
+                return Err(conflict());
+            }
+            return Ok(source.to_owned());
+        }
+    }
     let position = current.map(|(position, _)| position);
     match (position, replacement) {
-        (Some(position), Some(entry)) => models[position] = entry,
+        (Some(position), Some(entry)) => {
+            models[position] = entry;
+            if old_id != id {
+                update_available_models(
+                    &mut document,
+                    std::slice::from_ref(&old_id),
+                    std::slice::from_ref(&id),
+                );
+            }
+        }
         (None, Some(entry)) => {
             models.push(entry);
-            update_available_models(&mut document, &[], &[id]);
+            update_available_models(&mut document, &[], std::slice::from_ref(&id));
         }
         (Some(position), None) => {
             models.remove(position);
-            update_available_models(&mut document, &[id], &[]);
+            update_available_models(&mut document, std::slice::from_ref(&id), &[]);
         }
-        (None, None) => return commit(),
+        (None, None) => return Ok(source.to_owned()),
     }
     document.insert("models".into(), Value::Array(models));
-    let content = serialize_models(document)?;
-    commit_private_config(path, snapshot.as_deref(), &content, commit)
+    serialize_models(document)
 }
 
 pub(crate) fn switch_cloudrelay_model(
@@ -484,6 +549,73 @@ mod tests {
         card.meta =
             Some(serde_json::from_value(json!({"cloudrelay":{"nativeModel":"gpt-5"}})).unwrap());
         card
+    }
+
+    #[test]
+    fn cloudrelay_edit_workbuddy_migrates_model_identity_and_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("models.json");
+        let settings = dir.path().join("settings.json");
+        let before = cloudrelay_card("stable-card", "synthetic-key");
+        let mut after = before.clone();
+        after.settings_config["models"][0]["id"] = json!("custom-model");
+        after
+            .meta
+            .as_mut()
+            .unwrap()
+            .cloudrelay
+            .as_mut()
+            .unwrap()
+            .native_model = Some("custom-model".into());
+        fs::write(&path, r#"{"models":[],"availableModels":["other"]}"#).unwrap();
+        update_cloudrelay_model(&path, Some(&before), None, || Ok(())).unwrap();
+        fs::write(
+            &settings,
+            "{\n  // selection\n  \"model\": \"custom-local:gpt-5\",\n  \"other\": true\n}\n",
+        )
+        .unwrap();
+        let old_models = fs::read_to_string(&path).unwrap();
+        let old_settings = fs::read_to_string(&settings).unwrap();
+        assert!(
+            update_cloudrelay_model(&path, Some(&after), Some(&before), || {
+                Err(AppError::Database("synthetic commit failure".into()))
+            })
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), old_models);
+        assert_eq!(fs::read_to_string(&settings).unwrap(), old_settings);
+
+        update_cloudrelay_model(&path, Some(&after), Some(&before), || Ok(())).unwrap();
+        let document = read(&path).unwrap();
+        assert_eq!(document["models"].as_array().unwrap().len(), 1);
+        assert_eq!(document["models"][0]["id"], "custom-model");
+        assert_eq!(
+            document["availableModels"],
+            json!(["other", "custom-model"])
+        );
+        let selected =
+            crate::jsonc_document::JsoncDocument::parse(&fs::read_to_string(&settings).unwrap())
+                .unwrap();
+        assert_eq!(selected.value()["model"], "custom-local:custom-model");
+        assert_eq!(selected.value()["other"], true);
+        assert!(fs::read_to_string(&settings)
+            .unwrap()
+            .contains("// selection"));
+
+        update_cloudrelay_model(&path, Some(&after), Some(&before), || Ok(())).unwrap();
+        assert_eq!(read(&path).unwrap()["models"].as_array().unwrap().len(), 1);
+        let mut occupied = read(&path).unwrap();
+        occupied["models"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"gpt-5"}));
+        fs::write(&path, serialize_models(occupied).unwrap()).unwrap();
+        let current = fs::read_to_string(&path).unwrap();
+        assert!(matches!(
+            update_cloudrelay_model(&path, Some(&before), Some(&after), || panic!("occupied")),
+            Err(AppError::Conflict(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), current);
     }
 
     #[test]

@@ -15,6 +15,10 @@ describe("CR-Switch about page", () => {
     render(<AboutSection isPortable />);
     expect(await screen.findByText(/v4\.0\.45/)).toBeVisible();
     expect(screen.getByText("CR-Switch")).toBeVisible();
+    expect(screen.getByText("wyhh233")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "help.copyWechat" }),
+    ).toBeVisible();
     expect(screen.queryByRole("switch")).toBeNull();
     expect(api.openExternal).not.toHaveBeenCalled();
     await userEvent.click(

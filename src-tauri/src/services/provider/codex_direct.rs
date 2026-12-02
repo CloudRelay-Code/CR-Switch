@@ -1381,10 +1381,25 @@ pub(crate) fn write_direct(
     target: Option<&Provider>,
     pending: PendingTarget,
 ) -> Result<OperationReport, AppError> {
+    write_direct_with_edits(db, manager, op, owner, target, pending, None)
+}
+
+pub(crate) fn write_direct_with_edits(
+    db: &Database,
+    manager: &Arc<CodexOAuthManager>,
+    op: &str,
+    owner: Owner<'_>,
+    target: Option<&Provider>,
+    pending: PendingTarget,
+    edits: Option<&super::editor_toml::TomlEdits>,
+) -> Result<OperationReport, AppError> {
     let target = Target::Direct(target);
     let prepared = prepare(manager, &owner, &target)?;
     let planned = plan(db, &owner, &target, &prepared)?;
-    run(db, op, planned, &prepared, pending)
+    match edits {
+        Some(edits) => run_with_edits(db, op, planned, &prepared, pending, Some(edits)),
+        None => run(db, op, planned, &prepared, pending),
+    }
 }
 
 /// 只校验，不写：切换前用它挡住会被拒绝的目标（行有问题时指针不能先动）。

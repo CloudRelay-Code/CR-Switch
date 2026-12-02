@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -14,11 +18,7 @@ import { useLatestRef } from "@/hooks/useLatestRef";
 import { useModelMetadataFill } from "@/hooks/useModelMetadataFill";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import {
-  fetchModelsForConfig,
-  showFetchModelsError,
-  type FetchedModel,
-} from "@/lib/api/model-fetch";
+import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
 import { useProvidersQuery } from "@/lib/query/queries";
 import type { ProviderFormData } from "@/lib/schemas/provider";
 import {
@@ -111,6 +111,8 @@ export function CodebuddyProviderForm({
   onSubmitReadyChange,
 }: ProviderFormProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
   const isDarkMode = useDarkMode();
   const [config, setConfig] = useState<CodebuddyModelConfig>(
     initialData?.settingsConfig
@@ -136,16 +138,18 @@ export function CodebuddyProviderForm({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // The key is the model `id` in models.json and the value of `/model`, so it
-  // is fixed once the model exists.
   const isEdit = Boolean(initialData);
-  const [modelId, setModelId] = useState(providerId ?? "");
+  // CloudRelay keeps its card ID while editing the native models.json ID.
+  const modelIdEditable = !isEdit || Boolean(cloudRelay);
+  const [modelId, setModelId] = useState(
+    initialData?.meta?.cloudrelay?.nativeModel ?? providerId ?? "",
+  );
   const { data: existing } = useProvidersQuery("codebuddy");
   const trimmedId = modelId.trim();
   const keyTaken =
     !isEdit &&
     Object.prototype.hasOwnProperty.call(existing?.providers ?? {}, trimmedId);
-  const keyInvalid = !isEdit && modelId !== "" && trimmedId !== modelId;
+  const keyInvalid = modelIdEditable && modelId !== "" && trimmedId !== modelId;
   const form = useForm<ProviderFormData>({
     defaultValues: {
       name: initialData?.name ?? "",
@@ -164,7 +168,7 @@ export function CodebuddyProviderForm({
     : Boolean(
         jsonValid &&
           name.trim() &&
-          (isEdit || (trimmedId && !keyInvalid && !keyTaken)) &&
+          (!modelIdEditable || (trimmedId && !keyInvalid && !keyTaken)) &&
           url.trim() &&
           !urlInvalid,
       );
@@ -239,7 +243,7 @@ export function CodebuddyProviderForm({
   const handleFetchModels = useCallback(() => {
     const endpoint = url.trim();
     const key = apiKey.trim();
-    if (!endpoint || !key) {
+    if (!cloudRelay && (!endpoint || !key)) {
       showFetchModelsError(null, t, {
         hasApiKey: Boolean(key),
         hasBaseUrl: Boolean(endpoint),
@@ -270,7 +274,7 @@ export function CodebuddyProviderForm({
       .finally(() => {
         if (generation === fetchGeneration.current) setIsFetchingModels(false);
       });
-  }, [url, apiKey, t]);
+  }, [url, apiKey, cloudRelay, fetchModelsForConfig, t]);
 
   const fillModelMetadata = useModelMetadataFill({
     baseUrl: url,
@@ -339,6 +343,7 @@ export function CodebuddyProviderForm({
               name: identity.name.trim(),
               meta: initialData?.meta,
               providerKey: isEdit ? providerId : trimmedId,
+              ...(cloudRelay ? { nativeModelId: trimmedId } : {}),
               presetCategory: category,
               settingsConfig: JSON.stringify(settings),
             });
@@ -437,7 +442,7 @@ export function CodebuddyProviderForm({
                       {t("codebuddy.modelsHint")}
                     </HelpTip>
                   </div>
-                  {!isEdit && (
+                  {modelIdEditable && (
                     <Button
                       type="button"
                       variant="outline"
@@ -487,14 +492,14 @@ export function CodebuddyProviderForm({
                           id="codebuddy-model-id"
                           value={modelId}
                           onChange={(event) => setModelId(event.target.value)}
-                          disabled={isEdit}
+                          disabled={!modelIdEditable}
                           placeholder="deepseek-chat"
                           aria-label={t("opencode.modelId")}
                           aria-invalid={keyTaken || keyInvalid}
                           autoComplete="off"
                           className="min-w-0 flex-1"
                         />
-                        {!isEdit && fetchedModels.length > 0 && (
+                        {modelIdEditable && fetchedModels.length > 0 && (
                           <ModelDropdown
                             models={fetchedModels}
                             onSelect={selectFetchedModel}

@@ -997,32 +997,54 @@ fn save_paths_and_commit<T>(
     };
     let mut files = vec![credentials_path.to_path_buf()];
     files.extend(paths.iter().cloned());
-    let authoritative = authoritative_index(paths);
     edit_files_and_commit(
         &files,
-        |texts| {
-            let profile_texts = &texts[1..];
-            if create {
-                ensure_provider_key_is_free(paths, profile_texts, id)?;
-            } else {
-                ensure_provider_copies_agree(paths, authoritative, profile_texts, id)?;
-            }
-            let (credentials, native) = native_provider(id, &config, &texts[0])?;
-            let mut next = vec![];
-            for (path, text) in paths.iter().zip(profile_texts) {
-                let text = update_provider(text, id, Some(native.clone()), create)?;
-                next.push(restore_headless_credentials(
-                    path,
-                    &text,
-                    &native,
-                    &credentials,
-                )?);
-            }
-            next.insert(0, credentials);
-            Ok(next)
-        },
+        |texts| plan_provider_contents(paths, texts, id, &config, create),
         commit,
     )
+}
+
+fn plan_provider_contents(
+    paths: &[PathBuf],
+    texts: &[String],
+    id: &str,
+    config: &Value,
+    create: bool,
+) -> Result<Vec<String>, AppError> {
+    let authoritative = authoritative_index(paths);
+    let profile_texts = &texts[1..];
+    if create {
+        ensure_provider_key_is_free(paths, profile_texts, id)?;
+    } else {
+        ensure_provider_copies_agree(paths, authoritative, profile_texts, id)?;
+    }
+    let (credentials, native) = native_provider(id, config, &texts[0])?;
+    let mut next = vec![];
+    for (path, text) in paths.iter().zip(profile_texts) {
+        let text = update_provider(text, id, Some(native.clone()), create)?;
+        next.push(restore_headless_credentials(
+            path,
+            &text,
+            &native,
+            &credentials,
+        )?);
+    }
+    next.insert(0, credentials);
+    Ok(next)
+}
+
+pub(crate) fn cloudrelay_edit_contents(
+    paths: &[PathBuf],
+    texts: &[String],
+    target: &crate::provider::Provider,
+) -> Result<Vec<String>, AppError> {
+    ensure_providers_not_shadowed(&home_patch_path())?;
+    if texts.len() != paths.len() + 1 {
+        return Err(AppError::Config(
+            "Invalid DeepSeek Harness file plan".into(),
+        ));
+    }
+    plan_provider_contents(paths, texts, &target.id, &target.settings_config, false)
 }
 
 /// Seed a newly encountered profile once. Keep the receipt beside the native profiles, rather

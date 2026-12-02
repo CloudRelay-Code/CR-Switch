@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import type { CloudRelayStatus } from "@/lib/api/cloudrelay";
 import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
+import { authorContactHint } from "@/lib/crSwitch";
 
 interface CloudRelayLoginDialogProps {
   open: boolean;
@@ -103,9 +104,12 @@ function LoginForm({
   return (
     <div className="space-y-3 px-6 pb-4 pt-2">
       {currentError && (
-        <p role="alert" className="text-sm text-danger-text">
-          {t(cloudRelayErrorKey(currentError))}
-        </p>
+        <div role="alert" className="space-y-1 text-sm">
+          <p className="text-danger-text">
+            {t(cloudRelayErrorKey(currentError))}
+          </p>
+          <p className="text-fg-2">{authorContactHint(t)}</p>
+        </div>
       )}
       {(checking || browserPending) && (
         <p role="status" className="flex items-center gap-2 text-sm text-fg-2">

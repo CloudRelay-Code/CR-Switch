@@ -30,6 +30,7 @@ import { initializeWindowActivity } from "@/lib/windowActivity";
 import { initializeInputModality } from "@/lib/inputModality";
 import { initializeInterfacePrefs } from "@/lib/interfacePrefs";
 import { disableContextMenu } from "@/lib/disableContextMenu";
+import { authorContactHint } from "@/lib/crSwitch";
 
 installGlobalErrorHandlers();
 disableContextMenu();
@@ -63,21 +64,19 @@ async function handleConfigLoadError(
 ): Promise<void> {
   const path = payload?.path ?? "~/.cc-switch/config.json";
   const detail = payload?.error ?? "Unknown error";
+  const explanation = i18n.t("errors.configLoadFailedMessage", {
+    path,
+    detail,
+    defaultValue:
+      "无法读取配置文件：\n{{path}}\n\n错误详情：\n{{detail}}\n\n请手动检查 JSON 是否有效，或从同目录的备份文件（如 config.json.bak）恢复。\n\n应用将退出以便您进行修复。",
+  });
 
-  await message(
-    i18n.t("errors.configLoadFailedMessage", {
-      path,
-      detail,
-      defaultValue:
-        "无法读取配置文件：\n{{path}}\n\n错误详情：\n{{detail}}\n\n请手动检查 JSON 是否有效，或从同目录的备份文件（如 config.json.bak）恢复。\n\n应用将退出以便您进行修复。",
+  await message(`${explanation}\n\n${authorContactHint(i18n.t)}`, {
+    title: i18n.t("errors.configLoadFailedTitle", {
+      defaultValue: "配置加载失败",
     }),
-    {
-      title: i18n.t("errors.configLoadFailedTitle", {
-        defaultValue: "配置加载失败",
-      }),
-      kind: "error",
-    },
-  );
+    kind: "error",
+  });
 
   await exit(1);
 }
