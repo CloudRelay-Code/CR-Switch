@@ -76,6 +76,38 @@ describe("CodexAuthSettings session compression toggle", () => {
     diskUsageMock.mockReset();
   });
 
+  it("shows the on default while loading and honors a saved opt-out without writing", async () => {
+    let finishRead!: (enabled: boolean) => void;
+    getCompressionMock.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        finishRead = resolve;
+      }),
+    );
+    diskUsageMock.mockResolvedValue(0);
+    const onChange = await renderWith(false);
+    const toggle = screen.getByRole("switch", { name: COMPRESSION });
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeDisabled();
+
+    await act(async () => finishRead(false));
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(setCompressionMock).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the switch disabled and shows a failed config read", async () => {
+    getCompressionMock.mockRejectedValue(new Error("invalid TOML"));
+    diskUsageMock.mockResolvedValue(0);
+    await renderWith(false);
+
+    expect(screen.getByRole("switch", { name: COMPRESSION })).toBeDisabled();
+    expect(
+      screen.getByText("settings.codexSessionCompressionFailed"),
+    ).toBeInTheDocument();
+    expect(setCompressionMock).not.toHaveBeenCalled();
+  });
+
   it("reflects config.toml and shows the sessions disk usage", async () => {
     getCompressionMock.mockResolvedValue(true);
     diskUsageMock.mockResolvedValue(3 * 1024 * 1024 * 1024);
@@ -118,20 +150,25 @@ describe("CodexAuthSettings session compression toggle", () => {
     expect(getCompressionMock).toHaveBeenCalledTimes(2);
   });
 
-  it("writes the feature through its own command, not the settings form", async () => {
-    getCompressionMock.mockResolvedValue(false);
-    diskUsageMock.mockResolvedValue(0);
-    setCompressionMock.mockResolvedValue(true);
-    const onChange = await renderWith(false);
+  it.each([true, false])(
+    "saves the toggle when the stored value is %s",
+    async (before) => {
+      getCompressionMock.mockResolvedValue(before);
+      diskUsageMock.mockResolvedValue(0);
+      setCompressionMock.mockResolvedValue(!before);
+      const onChange = await renderWith(false);
 
-    const toggle = screen.getByRole("switch", { name: COMPRESSION });
-    await waitFor(() => expect(getCompressionMock).toHaveBeenCalled());
-    fireEvent.click(toggle);
+      const toggle = screen.getByRole("switch", { name: COMPRESSION });
+      await waitFor(() => expect(getCompressionMock).toHaveBeenCalled());
+      fireEvent.click(toggle);
 
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
-    expect(setCompressionMock).toHaveBeenCalledWith(true);
-    expect(onChange).not.toHaveBeenCalled();
-  });
+      await waitFor(() =>
+        expect(toggle).toHaveAttribute("aria-checked", String(!before)),
+      );
+      expect(setCompressionMock).toHaveBeenCalledWith(!before);
+      expect(onChange).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("CodexAuthSettings unified session history toggle", () => {

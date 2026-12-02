@@ -71,6 +71,7 @@ pub async fn save_settings(
 ) -> Result<bool, String> {
     let existing = crate::settings::get_settings();
     let merged = merge_settings_for_save(settings, &existing);
+    let codex_dir_changed = merged.codex_config_dir != existing.codex_config_dir;
     let unify_codex_changed =
         merged.unify_codex_session_history != existing.unify_codex_session_history;
     let unify_codex_enabled = merged.unify_codex_session_history;
@@ -230,6 +231,11 @@ pub async fn save_settings(
             }
         }
     }
+    if codex_dir_changed {
+        if let Err(err) = get_codex_session_compression(state).await {
+            log::warn!("初始化新配置目录的 Codex 会话压缩设置失败: {err}");
+        }
+    }
     Ok(true)
 }
 
@@ -261,8 +267,15 @@ pub async fn codex_forces_multi_agent_v2() -> Result<bool, String> {
 
 /// Codex 会话压缩开关（`[features] local_thread_store_compression`）当前是否开启。
 #[tauri::command]
-pub async fn get_codex_session_compression() -> Result<bool, AppError> {
-    crate::services::codex_session_compression::is_enabled()
+pub async fn get_codex_session_compression(
+    state: tauri::State<'_, crate::store::AppState>,
+) -> Result<bool, String> {
+    let db = state.db.clone();
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        crate::services::codex_session_compression::ensure_default(&db)
+    })
+    .await
+    .map_err(|e| e.to_string())??)
 }
 
 /// 开关 Codex 会话压缩，返回写入后的状态。

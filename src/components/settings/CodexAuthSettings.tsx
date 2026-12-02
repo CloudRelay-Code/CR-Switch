@@ -28,7 +28,9 @@ export function CodexAuthSettings({
   const [showDisableConfirm, setShowDisableConfirm] = useState(false);
   const [hasUnifyBackup, setHasUnifyBackup] = useState(false);
   // 会话压缩开关以 config.toml 为准，不走设置表单的自动保存
-  const [sessionCompression, setSessionCompression] = useState(false);
+  const [sessionCompression, setSessionCompression] = useState<
+    boolean | "loading" | "error"
+  >("loading");
   const [sessionCompressionSaving, setSessionCompressionSaving] =
     useState(false);
   const [sessionsBytes, setSessionsBytes] = useState<number | null>(null);
@@ -36,10 +38,11 @@ export function CodexAuthSettings({
   // 后端按已保存的目录读写 config.toml，同页保存新目录后要跟着重读
   useEffect(() => {
     let cancelled = false;
+    setSessionCompression("loading");
     setSessionsBytes(null);
     void settingsApi
       .getCodexSessionCompression()
-      .catch(() => false)
+      .catch(() => "error" as const)
       .then((enabled) => {
         if (!cancelled) setSessionCompression(enabled);
       });
@@ -166,14 +169,20 @@ export function CodexAuthSettings({
           body: t("settings.codexSessionCompressionDescription"),
         }}
         description={
-          sessionsBytes === null
-            ? undefined
-            : t("settings.codexSessionCompressionUsage", {
-                size: formatBytes(sessionsBytes),
-              })
+          sessionCompression === "error"
+            ? t("settings.codexSessionCompressionFailed")
+            : sessionsBytes === null
+              ? undefined
+              : t("settings.codexSessionCompressionUsage", {
+                  size: formatBytes(sessionsBytes),
+                })
         }
-        checked={sessionCompression}
-        disabled={sessionCompressionSaving}
+        checked={
+          sessionCompression === "loading" || sessionCompression === true
+        }
+        disabled={
+          typeof sessionCompression !== "boolean" || sessionCompressionSaving
+        }
         onCheckedChange={(value) => void handleSessionCompressionChange(value)}
       />
 

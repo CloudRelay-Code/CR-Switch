@@ -906,6 +906,10 @@ pub fn run() {
                 Err(e) => log::warn!("✗ Failed to seed official providers: {e}"),
             }
 
+            if let Err(err) = crate::services::codex_session_compression::ensure_default(&app_state.db) {
+                log::warn!("初始化 Codex 会话压缩设置失败: {err}");
+            }
+
             {
                 let db_for_codex_history_migration = app_state.db.clone();
                 tauri::async_runtime::spawn_blocking(move || {
@@ -1437,6 +1441,7 @@ pub fn run() {
                 // The first interval tick runs startup maintenance; later ticks
                 // run daily, without a catch-up burst after sleep.
                 let db_for_timer = state.db.clone();
+                let archive_cache = app_handle.path().app_cache_dir().ok();
                 tauri::async_runtime::spawn(async move {
                     const PERIODIC_MAINTENANCE_INTERVAL_SECS: u64 = 24 * 60 * 60;
                     let mut interval = tokio::time::interval(std::time::Duration::from_secs(
@@ -1446,7 +1451,16 @@ pub fn run() {
                     loop {
                         interval.tick().await;
                         let db = db_for_timer.clone();
-                        match tauri::async_runtime::spawn_blocking(move || db.periodic_backup_if_needed()).await {
+                        let cache_dir = archive_cache.clone();
+                        match tauri::async_runtime::spawn_blocking(move || {
+                            let backup = db.periodic_backup_if_needed();
+                            if let Some(cache_dir) = cache_dir {
+                                if let Err(err) = crate::services::codex_session_compression::maintenance::run(&cache_dir) {
+                                    log::warn!("Codex archive maintenance failed: {err}");
+                                }
+                            }
+                            backup
+                        }).await {
                             Ok(Ok(())) => {}
                             Ok(Err(e)) => log::warn!("Periodic maintenance failed: {e}"),
                             Err(e) => log::warn!("Periodic maintenance task failed: {e}"),
