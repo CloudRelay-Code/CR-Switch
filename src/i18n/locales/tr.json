@@ -1,4 +1,17 @@
 {
+  "appUpdate": {
+    "check": "Güncellemeleri kontrol et",
+    "available": "CR-Switch v{{version}} hazır",
+    "upToDate": "En son sürümü kullanıyorsun",
+    "install": "Yükle ve yeniden başlat",
+    "download": "Güncellemeyi indir",
+    "confirm": "CR-Switch güncellemeyi indirip doğrulayacak ve yeniden başlayacak. Etkin yönlendirme ve mobil bağlantılar kısa süreliğine kesilebilir.",
+    "downloading": "Güncelleme indiriliyor…",
+    "installing": "Güncelleme yükleniyor…",
+    "checkFailed": "Güncellemeler kontrol edilemedi. Biraz sonra tekrar dene.",
+    "installFailed": "Güncelleme yüklenemedi. Tekrar dene veya sürüm sayfasından indir.",
+    "releaseChanged": "Kullanılabilir sürüm değişti. Yüklemeden önce güncellemeyi kontrol et."
+  },
   "app": {
     "title": "CR-Switch",
     "description": "Claude Code, Codex ve Gemini CLI için Hepsi Bir Arada Asistan"

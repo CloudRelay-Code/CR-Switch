@@ -43,5 +43,5 @@ jobs:
           tests/components/DeepLinkImportDialog.test.tsx tests/components/EditProviderDialog.test.tsx
           tests/components/UniversalProviderFormModal.test.tsx tests/integration/App.test.tsx
           tests/components/NewLayoutDialog.test.tsx
-          tests/integration/manualReleaseStartup.test.tsx tests/components/AboutSection.manualRelease.test.tsx
+          tests/integration/appUpdateStartup.test.tsx tests/components/AboutSection.update.test.tsx
           tests/components/DatabaseUpgrade.manualRelease.test.tsx

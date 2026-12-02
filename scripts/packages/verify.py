@@ -83,8 +83,7 @@ def fixture(create):
             raise ValueError("The package upgrade changed existing data or backups")
 
 
-def hashes():
-    assets = Path("release-assets")
+def hashes(assets=Path("release-assets")):
     files = sorted(p for p in assets.iterdir() if p.is_file() and p.name != "SHA256SUMS")
     if not files:
         raise ValueError("No packages to hash")

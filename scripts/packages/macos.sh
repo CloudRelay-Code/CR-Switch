@@ -30,6 +30,10 @@ codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
 mkdir -p release-assets
 prefix="release-assets/CR-Switch-v$version-macOS"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$prefix.zip"
+COPYFILE_DISABLE=1 tar -czf "$prefix.app.tar.gz" -C "$(dirname "$app")" "$name"
+updater_stage=$(mktemp -d)
+tar -xzf "$prefix.app.tar.gz" -C "$updater_stage"
+codesign --verify --strict "$updater_stage/$name"
 stage=$(mktemp -d)
 ditto "$app" "$stage/$name"
 ln -s /Applications "$stage/Applications"

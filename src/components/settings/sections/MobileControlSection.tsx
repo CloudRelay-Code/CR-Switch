@@ -96,7 +96,9 @@ export function MobileControlSection() {
                 },
           );
         } else {
-          const result = await mobileControlApi[action]();
+          const result = await (action === "start"
+            ? mobileControlApi.start()
+            : mobileControlApi.stop());
           client.setQueryData(statusKey, result.running);
           if (result.running !== (action === "start"))
             throw new Error("Gateway state mismatch");

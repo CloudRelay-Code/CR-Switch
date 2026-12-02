@@ -3,6 +3,13 @@
   "items": [
     {
       "type": "new",
+      "zh": "自动检查新版，在「设置 → 关于」确认安装。",
+      "zh-TW": "自動檢查新版，在「設定 → 關於」確認安裝。",
+      "en": "CR-Switch checks for updates automatically. Install them from Settings → About.",
+      "ja": "更新を自動で確認し、設定画面からインストールできます。"
+    },
+    {
+      "type": "new",
       "zh": "用密码或浏览器登录 CloudRelay，导入账号已有的 API Key。",
       "zh-TW": "用密碼或瀏覽器登入 CloudRelay，匯入帳號已有的 API Key。",
       "en": "Sign in to CloudRelay with a password or browser and import your existing API keys.",

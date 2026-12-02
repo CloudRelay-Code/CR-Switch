@@ -1,4 +1,17 @@
 {
+  "appUpdate": {
+    "check": "更新を確認",
+    "available": "CR-Switch v{{version}} が利用可能です",
+    "upToDate": "最新バージョンです",
+    "install": "インストールして再起動",
+    "download": "更新をダウンロード",
+    "confirm": "更新をダウンロードして検証した後、CR-Switch を再起動します。ルーティングやモバイル接続が一時的に切断される場合があります。",
+    "downloading": "更新をダウンロード中…",
+    "installing": "更新をインストール中…",
+    "checkFailed": "更新を確認できませんでした。しばらくしてから再試行してください。",
+    "installFailed": "更新をインストールできませんでした。再試行するか、リリースページからダウンロードしてください。",
+    "releaseChanged": "利用可能なバージョンが変わりました。内容を確認してからインストールしてください。"
+  },
   "app": {
     "title": "CR-Switch",
     "description": "Claude Code・Codex・Gemini CLI のためのオールインワンアシスタント"

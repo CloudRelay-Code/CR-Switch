@@ -3,6 +3,7 @@ mod agy_config;
 mod agy_smoke_tests;
 mod app_config;
 mod app_store;
+mod app_update;
 mod auto_launch;
 mod claude_desktop_config;
 mod claude_mcp;
@@ -572,6 +573,8 @@ pub fn run() {
             }
         })
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(app_update::AppUpdates::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
@@ -1576,6 +1579,7 @@ pub fn run() {
                 }
             }
 
+            app_update::start_background_checks(app.handle().clone());
 
             Ok(())
         })
@@ -1622,6 +1626,9 @@ pub fn run() {
             commands::reveal_app_log_file,
             commands::read_live_provider_settings,
             commands::get_settings,
+            app_update::get_app_update_status,
+            app_update::check_app_update,
+            app_update::install_app_update,
             commands::save_settings,
             commands::has_codex_unify_history_backup,
             commands::codex_forces_multi_agent_v2,

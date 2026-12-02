@@ -58,6 +58,16 @@
     }
   },
   "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDNkJDRDE4QkYyRUY4NjkKUldScCtDNi9HTTFyM0pqNnlkZHIvRnVJeFZPeHFmL21SWGZJZmNoVlNMUmZVK0hkV2NuNm9sMXgK",
+      "endpoints": [
+        "https://github.com/CloudRelay-Code/CR-Switch/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installerArgs": ["REBOOT=ReallySuppress"]
+      }
+    },
     "deep-link": {
       "desktop": {
         "schemes": ["ccswitch"]

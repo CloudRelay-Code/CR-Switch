@@ -1,4 +1,17 @@
 {
+  "appUpdate": {
+    "check": "檢查更新",
+    "available": "發現 CR-Switch v{{version}}",
+    "upToDate": "已是最新版本",
+    "install": "安裝並重新啟動",
+    "download": "下載新版",
+    "confirm": "CR-Switch 會下載並驗證新版，然後重新啟動。使用中的路由或手機連線可能暫時中斷。",
+    "downloading": "正在下載新版…",
+    "installing": "正在安裝新版…",
+    "checkFailed": "檢查更新失敗，請稍後再試。",
+    "installFailed": "安裝更新失敗。請再試一次，或前往發佈頁下載安裝程式。",
+    "releaseChanged": "可用版本已變更，請確認新版後再安裝。"
+  },
   "app": {
     "title": "CR-Switch",
     "description": "Claude Code / Codex / Gemini CLI 全方位輔助工具"
