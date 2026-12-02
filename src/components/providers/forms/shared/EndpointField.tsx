@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { HelpTip } from "@/components/ui/help-tip";
 import { Zap } from "lucide-react";
 import { REQUIRED_LABEL } from "../BasicFormFields";
+import { useCloudRelayEditor } from "../hooks/useCloudRelayEditor";
 
 interface EndpointFieldProps {
   id: string;
@@ -34,6 +35,7 @@ export function EndpointField({
   manageButtonLabel,
 }: EndpointFieldProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
 
   const defaultManageLabel = t("providerForm.manageAndTest", {
     defaultValue: "管理和测速",
@@ -53,7 +55,7 @@ export function EndpointField({
             <HelpTip title={label}>{help.replace(/^💡\s*/u, "")}</HelpTip>
           ) : null}
         </div>
-        {showManageButton && onManageClick ? (
+        {!cloudRelay && showManageButton && onManageClick ? (
           <button
             type="button"
             onClick={onManageClick}
@@ -68,6 +70,7 @@ export function EndpointField({
         id={id}
         type="text"
         value={value}
+        readOnly={Boolean(cloudRelay)}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         autoComplete="off"

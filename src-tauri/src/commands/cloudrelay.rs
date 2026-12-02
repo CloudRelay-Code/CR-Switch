@@ -3,6 +3,18 @@ use tauri::{AppHandle, Emitter, State};
 use crate::services::cloudrelay::{providers, CloudRelayError, CloudRelayStatus};
 use crate::store::AppState;
 
+#[tauri::command]
+pub async fn cloudrelay_get_provider_models(
+    state: State<'_, AppState>,
+    app: String,
+    provider_id: String,
+) -> Result<Vec<crate::services::model_fetch::FetchedModel>, String> {
+    let app = app.parse::<crate::app_config::AppType>()?;
+    providers::editor_models(state.inner(), &app, &provider_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 fn public_status(state: &AppState) -> CloudRelayStatus {
     let mut status = state.cloudrelay.status();
     let catalog = state.cloudrelay.catalog();

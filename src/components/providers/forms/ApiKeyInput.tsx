@@ -6,6 +6,7 @@ import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { REQUIRED_LABEL } from "./BasicFormFields";
+import { useCloudRelayEditor } from "./hooks/useCloudRelayEditor";
 
 interface ApiKeyInputProps {
   value: string;
@@ -33,6 +34,9 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
   hint,
 }) => {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const isDisabled = disabled || Boolean(cloudRelay);
+  const isRequired = required && !cloudRelay;
   const [showKey, setShowKey] = useState(false);
   // 复制和显示条件都按 trim 后判断，与表单「是否已填」的校验保持一致
   const trimmedValue = value.trim();
@@ -53,14 +57,14 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
           htmlFor={id}
           className={cn(
             "block text-caption font-medium text-fg-1",
-            required && REQUIRED_LABEL,
+            isRequired && REQUIRED_LABEL,
           )}
         >
           {label}
         </label>
         {/* 复制在前、获取链接在后：Key 为空时复制按钮消失，链接不跳位 */}
         <div className="flex items-center gap-3">
-          {!disabled && trimmedValue && (
+          {!isDisabled && trimmedValue && (
             <button
               type="button"
               onClick={handleCopy}
@@ -70,7 +74,7 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
               {t("common.copy")}
             </button>
           )}
-          {labelAside}
+          {!cloudRelay && labelAside}
         </div>
       </div>
       <div className="relative">
@@ -79,11 +83,15 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
           id={id}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder ?? t("apiKeyInput.placeholder")}
-          disabled={disabled}
+          placeholder={
+            cloudRelay
+              ? t("cloudrelay.managedKeyPlaceholder")
+              : (placeholder ?? t("apiKeyInput.placeholder"))
+          }
+          disabled={isDisabled}
           // 只标给读屏，不用原生 required：空 Key 由表单校验弹「仍要保存」确认，
           // 原生校验会抢先拦下提交
-          aria-required={required || undefined}
+          aria-required={isRequired || undefined}
           autoComplete="off"
           // 切成明文后手打 Key，macOS 会把首字母改成大写
           autoCorrect="off"
@@ -92,10 +100,10 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
           className={cn(
             fieldClass,
             "h-8 pe-10",
-            disabled && "border-border bg-subtle text-fg-3 opacity-100",
+            isDisabled && "border-border bg-subtle text-fg-3 opacity-100",
           )}
         />
-        {!disabled && value && (
+        {!isDisabled && value && (
           <button
             type="button"
             onClick={() => setShowKey(!showKey)}

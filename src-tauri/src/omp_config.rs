@@ -846,6 +846,14 @@ pub(crate) fn change_and_commit<T>(
     write_and_commit(&path, before.as_deref(), after.as_bytes(), || commit(old))
 }
 
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    _previous: &crate::provider::Provider,
+    target: &crate::provider::Provider,
+) -> Result<String, AppError> {
+    edit_provider(source, &target.id, Some(&target.settings_config))
+}
+
 pub(crate) fn provider_base_url(config: &Value) -> Result<String, AppError> {
     fn nonempty(value: Option<&Value>) -> Option<&str> {
         value.and_then(Value::as_str).filter(|s| !s.is_empty())
@@ -1032,6 +1040,21 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cloudrelay_edit_omp_plans_with_existing_yaml_editor() {
+        let before =
+            crate::provider::Provider::with_id("relay".into(), "Relay".into(), provider(), None);
+        let mut after = before.clone();
+        after.settings_config["models"] = json!([{"id":"custom","contextWindow":123456,"reasoning":false,"input":["text","image"]}]);
+        let source = "# user config\nproviders:\n  other:\n    baseUrl: https://other.example\nextra: true\n";
+        let rendered = cloudrelay_edit_content(source, &before, &after).unwrap();
+        assert!(rendered.contains("# user config"));
+        assert!(rendered.contains("  other:\n    baseUrl: https://other.example\n"));
+        let value = parse(&rendered).unwrap();
+        assert_eq!(providers(&value).unwrap()["relay"], after.settings_config);
+        assert_eq!(value["extra"], true);
+    }
+
     use super::*;
     use serde_json::json;
 

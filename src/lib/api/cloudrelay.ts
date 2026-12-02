@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AppId } from "./types";
+import type { FetchedModel } from "./model-fetch";
 
 export interface CloudRelayKeyMetadata {
   name?: string | null;
@@ -8,6 +9,7 @@ export interface CloudRelayKeyMetadata {
   groupRateMultiplier?: string | null;
   detached?: boolean;
   activationDisabledReason?: string | null;
+  nativeModel?: string | null;
 }
 
 export function isCloudRelayReenableReason(
@@ -72,6 +74,11 @@ export function cloudRelayErrorKey(error: unknown): string {
 }
 
 export const cloudRelayApi = {
+  models: (app: AppId, providerId: string) =>
+    invoke<FetchedModel[]>("cloudrelay_get_provider_models", {
+      app,
+      providerId,
+    }),
   status: () => invoke<CloudRelayStatus>("cloudrelay_get_status"),
   acknowledgeStartupPrompt: () =>
     invoke<void>("cloudrelay_acknowledge_startup_prompt"),

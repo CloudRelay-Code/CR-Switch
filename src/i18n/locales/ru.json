@@ -4,6 +4,8 @@
     "description": "Универсальный помощник для Claude Code, Codex и Gemini CLI"
   },
   "cloudrelay": {
+    "managedConnection": "API-ключ и адрес сервиса управляются аккаунтом CloudRelay",
+    "managedKeyPlaceholder": "Управляется аккаунтом CloudRelay",
     "signInTitle": "Войти в CloudRelay",
     "signInDescription": "Подключите аккаунт CloudRelay для синхронизации ключей API с поддерживаемыми клиентами.",
     "later": "Позже",
@@ -122,6 +124,8 @@
     "actions": "Действия",
     "deleting": "Удаление...",
     "auto": "Авто",
+    "supported": "Поддерживается",
+    "unsupported": "Не поддерживается",
     "enabled": "Включено",
     "notSet": "Не задано",
     "collapse": "Свернуть",

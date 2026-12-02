@@ -24,6 +24,15 @@ const HERMES_DEFAULT_CONFIG_OBJ = {
   api_key: "",
 } as const;
 
+const normalizeHermesModels = (value: unknown): HermesModel[] => {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).map(([id, model]) => ({
+    ...(model && typeof model === "object" ? model : {}),
+    id,
+  }));
+};
+
 export const HERMES_DEFAULT_CONFIG = JSON.stringify(
   HERMES_DEFAULT_CONFIG_OBJ,
   null,
@@ -116,7 +125,7 @@ export function useHermesFormState({
 
   const [hermesModels, setHermesModels] = useState<HermesModel[]>(() => {
     if (appId !== "hermes") return [];
-    return parseHermesField<HermesModel[]>(initialData, "models", []);
+    return normalizeHermesModels(parseHermesField(initialData, "models", []));
   });
 
   const [hermesRateLimitDelay, setHermesRateLimitDelay] = useState<
@@ -203,7 +212,7 @@ export function useHermesFormState({
       setHermesBaseUrl(config?.base_url || "");
       setHermesApiKey(config?.api_key || "");
       setHermesApiMode(config?.api_mode ?? HERMES_DEFAULT_API_MODE);
-      setHermesModels(config?.models ?? []);
+      setHermesModels(normalizeHermesModels(config?.models));
       setHermesRateLimitDelay(parseRateLimitDelay(config?.rate_limit_delay));
     },
     [],

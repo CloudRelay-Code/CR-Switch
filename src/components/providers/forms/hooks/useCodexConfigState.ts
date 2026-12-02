@@ -40,9 +40,8 @@ function pickCodexApiKey(
 // 任一侧丢字段都会静默清空供应商的逐模型声明（reasoningLevels、
 // baseInstructions 等），且 UI 无可察觉。
 export const mapCodexCatalogModelForForm = (item: any): CodexCatalogModel => {
-  // 隐藏字段（原生 Responses profile 用）不在行 UI 暴露，但必须 load→save
-  // 原样保留，否则编辑保存 MiMo/MiniMax 等会丢官方 base_instructions、
-  // 并行工具、图像模态。DB SSOT 为 camelCase、live 反解兜底可能为 snake_case，
+  // 逐模型能力必须 load→save 原样保留，包括图片输入声明、官方
+  // base_instructions 和并行工具。DB SSOT 为 camelCase、live 反解兜底可能为 snake_case，
   // 双格式兼容（与 displayName/contextWindow 一致）。
   const supportsParallelToolCalls =
     typeof item?.supportsParallelToolCalls === "boolean"

@@ -103,7 +103,11 @@ pub(crate) fn read(path: &Path) -> Result<Value, AppError> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
         Err(error) => return Err(AppError::io(path, error)),
     };
-    let value: Value = toml::from_str(&text)
+    parse_config(&text)
+}
+
+fn parse_config(text: &str) -> Result<Value, AppError> {
+    let value: Value = toml::from_str(text)
         .map_err(|_| AppError::Config("Invalid Kimi Code TOML configuration".into()))?;
     if !value.is_object()
         || ["providers", "models"]
@@ -257,44 +261,61 @@ pub(crate) fn validate_provider(id: &str, config: &Value) -> Result<(), AppError
 
 /// Preserve TOML comments and all tables outside the edited provider's nodes.
 fn write(path: &Path, before: &Value, after: &Value) -> Result<(), AppError> {
-    let text = {
-        let original = fs::read_to_string(path).unwrap_or_default();
-        let mut document = original
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|_| AppError::Config("Invalid Kimi Code TOML configuration".into()))?;
-        let serialized = toml::to_string(after).map_err(|e| AppError::Config(e.to_string()))?;
-        let next = serialized
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|e| AppError::Config(e.to_string()))?;
-        for section in ["providers", "models", "services"] {
-            let old = before.get(section).and_then(Value::as_object);
-            let new = after.get(section).and_then(Value::as_object);
-            if old == new {
-                continue;
-            }
-            if document.get(section).is_none() {
-                document[section] = toml_edit::Item::Table(toml_edit::Table::new());
-            }
-            let table = document[section]
-                .as_table_like_mut()
-                .ok_or_else(|| AppError::Config("Invalid Kimi Code table".into()))?;
-            for (key, _) in old.into_iter().flatten() {
-                if new.is_none_or(|map| !map.contains_key(key)) {
-                    table.remove(key);
-                }
-            }
-            for (key, value) in new.into_iter().flatten() {
-                if old.and_then(|map| map.get(key)) != Some(value) {
-                    table.insert(key, next[section][key].clone());
-                }
-            }
-        }
-        if before.get("default_model") != after.get("default_model") {
-            document["default_model"] = next["default_model"].clone();
-        }
-        document.to_string()
-    };
+    let original = fs::read_to_string(path).unwrap_or_default();
+    let text = render_update(&original, before, after)?;
     atomic_write_private(path, text.as_bytes())
+}
+
+fn render_update(original: &str, before: &Value, after: &Value) -> Result<String, AppError> {
+    let mut document = original
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|_| AppError::Config("Invalid Kimi Code TOML configuration".into()))?;
+    let serialized = toml::to_string(after).map_err(|e| AppError::Config(e.to_string()))?;
+    let next = serialized
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|e| AppError::Config(e.to_string()))?;
+    for section in ["providers", "models", "services"] {
+        let old = before.get(section).and_then(Value::as_object);
+        let new = after.get(section).and_then(Value::as_object);
+        if old == new {
+            continue;
+        }
+        if document.get(section).is_none() {
+            document[section] = toml_edit::Item::Table(toml_edit::Table::new());
+        }
+        let table = document[section]
+            .as_table_like_mut()
+            .ok_or_else(|| AppError::Config("Invalid Kimi Code table".into()))?;
+        for (key, _) in old.into_iter().flatten() {
+            if new.is_none_or(|map| !map.contains_key(key)) {
+                table.remove(key);
+            }
+        }
+        for (key, value) in new.into_iter().flatten() {
+            if old.and_then(|map| map.get(key)) != Some(value) {
+                table.insert(key, next[section][key].clone());
+            }
+        }
+    }
+    if before.get("default_model") != after.get("default_model") {
+        document["default_model"] = next["default_model"].clone();
+    }
+    Ok(document.to_string())
+}
+
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    _previous: &Provider,
+    target: &Provider,
+) -> Result<String, AppError> {
+    let before = parse_config(source)?;
+    let after = apply_provider(
+        &before,
+        &target.id,
+        Some(target.settings_config.clone()),
+        false,
+    )?;
+    render_update(source, &before, &after)
 }
 
 fn update(path: &Path, id: &str, config: Option<Value>, create: bool) -> Result<(), AppError> {
@@ -780,6 +801,31 @@ pub(crate) fn save_oauth_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloudrelay_edit_content_preserves_comments_and_selected_model() {
+        let source = "# keep this header\ndefault_model = 'relay-model'\n[providers.relay]\ntype = 'openai'\nbase_url = 'https://relay.test/v1'\napi_key = 'fixture'\n[models.relay-model]\nprovider = 'relay'\nmodel = 'original'\nmax_context_size = 128000\n[agent]\n# keep this setting\nmax_steps = 12\n";
+        let previous = Provider::with_id("relay".into(), "Relay".into(), json!({}), None);
+        let mut target = previous.clone();
+        target.settings_config = json!({
+            "provider": {"type":"openai", "base_url":"https://relay.test/v1", "api_key":"fixture"},
+            "models": {"relay-model":{"model":"custom-model", "max_context_size":200000, "capabilities":["thinking","image_in"]}}
+        });
+        let rendered = cloudrelay_edit_content(source, &previous, &target).unwrap();
+        let document: Value = toml::from_str(&rendered).unwrap();
+        assert!(rendered.contains("# keep this header"));
+        assert!(rendered.contains("# keep this setting"));
+        assert_eq!(document["default_model"], "relay-model");
+        assert_eq!(document["agent"]["max_steps"], 12);
+        assert_eq!(document["models"]["relay-model"]["model"], "custom-model");
+        assert_eq!(
+            document["models"]["relay-model"]["max_context_size"],
+            200000
+        );
+        target.settings_config["models"] =
+            json!({"another-model":{"model":"custom-model", "max_context_size":200000}});
+        assert!(cloudrelay_edit_content(source, &previous, &target).is_err());
+    }
 
     #[test]
     fn official_card_names_follow_nickname_then_provider_key() {

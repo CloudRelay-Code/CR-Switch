@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
@@ -80,11 +84,7 @@ import {
   type PiThinkingLevel,
   type PiThinkingLevelMap,
 } from "@/config/piThinkingProfiles";
-import {
-  fetchModelsForConfig,
-  showFetchModelsError,
-  type FetchedModel,
-} from "@/lib/api/model-fetch";
+import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { useLatestRef } from "@/hooks/useLatestRef";
 import { useModelMetadataFill } from "@/hooks/useModelMetadataFill";
@@ -520,6 +520,8 @@ export function PiProviderForm({
   showButtons = true,
 }: ProviderFormProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
   const isOmp = appId === "omp";
   const rootControlledKeys = isOmp
     ? OMP_ROOT_CONTROLLED_KEYS
@@ -1216,7 +1218,7 @@ export function PiProviderForm({
     const requestHeaders = normalizeRequestHeaders(providerHeaders);
     const hasCredentials =
       Boolean(apiKey) || Object.keys(requestHeaders).length > 0;
-    if (!endpoint || !hasCredentials) {
+    if (!cloudRelay && (!endpoint || !hasCredentials)) {
       showFetchModelsError(null, t, {
         hasApiKey: hasCredentials,
         hasBaseUrl: Boolean(endpoint),
@@ -1264,7 +1266,15 @@ export function PiProviderForm({
           setIsFetchingModels(false);
         }
       });
-  }, [api, apiKey, baseUrl, providerHeaders, t]);
+  }, [
+    api,
+    apiKey,
+    baseUrl,
+    cloudRelay,
+    fetchModelsForConfig,
+    providerHeaders,
+    t,
+  ]);
 
   const handleApiChange = useCallback(
     (value: string) => {

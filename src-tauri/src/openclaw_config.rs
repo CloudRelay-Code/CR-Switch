@@ -233,6 +233,10 @@ impl OpenClawConfigDocument {
             None
         };
 
+        Self::from_source(path, original_source)
+    }
+
+    fn from_source(path: PathBuf, original_source: Option<String>) -> Result<Self, AppError> {
         let source = original_source
             .clone()
             .unwrap_or_else(|| OPENCLAW_DEFAULT_SOURCE.to_string());
@@ -679,7 +683,12 @@ pub fn get_provider(id: &str) -> Result<Option<Value>, AppError> {
 /// 写入到 `models.providers`
 pub fn set_provider(id: &str, provider_config: Value) -> Result<OpenClawWriteOutcome, AppError> {
     let mut full_config = read_openclaw_config()?;
-    let root = ensure_object(&mut full_config);
+    let models = apply_provider(&mut full_config, id, provider_config);
+    write_root_section("models", &models)
+}
+
+fn apply_provider(full_config: &mut Value, id: &str, provider_config: Value) -> Value {
+    let root = ensure_object(full_config);
     let models = root.entry("models".to_string()).or_insert_with(|| {
         json!({
             "mode": "merge",
@@ -691,13 +700,39 @@ pub fn set_provider(id: &str, provider_config: Value) -> Result<OpenClawWriteOut
         .or_insert_with(|| Value::Object(Map::new()));
     ensure_object(providers).insert(id.to_string(), provider_config);
 
-    let models_value = root.get("models").cloned().unwrap_or_else(|| {
+    root.get("models").cloned().unwrap_or_else(|| {
         json!({
             "mode": "merge",
             "providers": {}
         })
-    });
-    write_root_section("models", &models_value)
+    })
+}
+
+pub(crate) fn cloudrelay_edit_content(
+    source: &str,
+    _previous: &crate::provider::Provider,
+    target: &crate::provider::Provider,
+) -> Result<String, AppError> {
+    let source = if source.trim().is_empty() {
+        OPENCLAW_DEFAULT_SOURCE
+    } else {
+        source
+    };
+    let mut full_config: Value = json5::from_str(source)
+        .map_err(|error| AppError::Config(format!("Invalid OpenClaw config: {error}")))?;
+    let models = apply_provider(&mut full_config, &target.id, target.settings_config.clone());
+    let mut document =
+        OpenClawConfigDocument::from_source(PathBuf::new(), Some(source.to_owned()))?;
+    document.set_root_section("models", &models)?;
+    let rendered = document.text.to_string();
+    let actual: Value = json5::from_str(&rendered)
+        .map_err(|_| AppError::Config("Cannot validate the new OpenClaw config".into()))?;
+    if actual != full_config {
+        return Err(AppError::Config(
+            "OpenClaw config round-trip changed unrelated values".into(),
+        ));
+    }
+    Ok(rendered)
 }
 
 /// 删除供应商配置
@@ -934,6 +969,30 @@ pub fn set_tools_config(tools: &OpenClawToolsConfig) -> Result<OpenClawWriteOutc
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cloudrelay_edit_openclaw_plans_without_losing_other_sections() {
+        let before = crate::provider::Provider::with_id(
+            "relay".into(),
+            "Relay".into(),
+            json!({"models":[]}),
+            None,
+        );
+        let mut after = before.clone();
+        after.settings_config = json!({"api":"openai-completions","models":[{"id":"custom","contextWindow":123456,"reasoning":false,"input":["text","image"]}]});
+        let source = "{\n  /* user config */\n  tools: {profile: 'coding'},\n  models: {mode: 'merge', providers: {other: {api: 'openai-completions'}}},\n}\n";
+        let rendered = cloudrelay_edit_content(source, &before, &after).unwrap();
+        assert!(rendered.contains("/* user config */"));
+        assert!(rendered.contains("tools: {profile: 'coding'}"));
+        let value: Value = json5::from_str(&rendered).unwrap();
+        assert_eq!(value["models"]["providers"]["relay"], after.settings_config);
+        assert_eq!(
+            value["models"]["providers"]["other"]["api"],
+            "openai-completions"
+        );
+        assert_eq!(value["models"]["mode"], "merge");
+        assert!(cloudrelay_edit_content("[]", &before, &after).is_err());
+    }
+
     use super::*;
     use crate::sync_utils::MutexExt;
     use serial_test::serial;

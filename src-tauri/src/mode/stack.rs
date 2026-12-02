@@ -474,7 +474,12 @@ fn window_label(window: u64) -> Option<String> {
 /// 一家 Stack 供应商发布给客户端的模型 id。Codex 路由那家的整张目录就是默认路由的目录行，
 /// 不再带前缀发布；Claude 路由那家整张列表照常发布（它的第一个模型同时占着四档别名，见
 /// [`claude_route_default`]）。
-fn model_ids_of(app: &AppType, key: &str, provider: &Provider, route: bool) -> Vec<String> {
+pub(crate) fn model_ids_of(
+    app: &AppType,
+    key: &str,
+    provider: &Provider,
+    route: bool,
+) -> Vec<String> {
     match app {
         AppType::Claude => claude_models(key, provider)
             .into_iter()

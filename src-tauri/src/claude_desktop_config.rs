@@ -13,7 +13,7 @@ use crate::live::engine::{lock_app, DeviceStore, LiveFile};
 use crate::live::floor;
 use crate::live::patch::json::{self as patch_json, ClearScope, JsonPatch};
 use crate::live::patch::{KeyPath, LivePatch, LiveWriteError};
-use crate::mode::operation::{self, FileChange};
+use crate::mode::operation::{self, AppWrite, FileChange};
 use crate::mode::stack::DesktopStackModel;
 use crate::mode::state::{self, PendingTarget};
 use crate::provider::{ClaudeDesktopMode, Provider};
@@ -189,6 +189,10 @@ pub fn run(
     target: PendingTarget,
 ) -> Result<(), AppError> {
     if write.is_none() {
+        if target.cloudrelay_edit.is_some() {
+            AppWrite::begin(db, AppType::ClaudeDesktop.as_str())?.run(op, &[], target)?;
+            return Ok(());
+        }
         // 不碰文件，平台不支持时也能落定模式。
         return operation::commit_target(
             db,

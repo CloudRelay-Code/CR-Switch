@@ -158,6 +158,160 @@ describe("EditProviderDialog", () => {
     apiMocks.getOpenClawLiveProvider.mockReset();
   });
 
+  it("keeps the CloudRelay opening snapshot through background synchronization", async () => {
+    const provider: Provider = {
+      id: "cloudrelay-fixture",
+      name: "Before sync",
+      settingsConfig: {
+        models: [{ id: "custom-model", contextWindow: 64000 }],
+      },
+      meta: { cloudrelay: {} },
+    };
+    const onSubmit = vi.fn();
+    const props = {
+      open: true,
+      appId: "opencode" as const,
+      modeView: "stack" as const,
+      provider,
+      onOpenChange: vi.fn(),
+      onSubmit,
+    };
+    const { rerender } = render(<EditProviderDialog {...props} />);
+    await screen.findByTestId("settings-config");
+    rerender(
+      <EditProviderDialog
+        {...props}
+        provider={{
+          ...provider,
+          name: "After sync",
+          settingsConfig: {
+            models: [{ id: "custom-model", contextWindow: 96000 }],
+          },
+          meta: { cloudrelay: { name: "New source metadata" } },
+        }}
+      />,
+    );
+    expect(screen.getByTestId("settings-config")).toHaveTextContent("64000");
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: expect.objectContaining({
+            id: provider.id,
+            name: provider.name,
+          }),
+          editorSave: expect.objectContaining({
+            cloudrelayBase: provider,
+            cloudrelayScope: "direct",
+          }),
+        }),
+      ),
+    );
+  });
+
+  it("opens an enabled CloudRelay OpenClaw provider from its stored projection", async () => {
+    const provider: Provider = {
+      id: "cloudrelay-fixture",
+      name: "CloudRelay OpenClaw",
+      settingsConfig: { baseUrl: "https://relay.example.test/v1", models: [] },
+      meta: { cloudrelay: {} },
+    };
+    apiMocks.getOpenClawLiveProvider.mockResolvedValue({
+      ...provider.settingsConfig,
+      apiKey: "fixture-native-secret",
+    });
+    const onSubmit = vi.fn();
+    render(
+      <EditProviderDialog
+        open
+        isCurrent
+        appId="openclaw"
+        provider={provider}
+        onOpenChange={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(apiMocks.getOpenClawLiveProvider).not.toHaveBeenCalled();
+    const [{ provider: submitted, editorSave }] = onSubmit.mock.calls[0];
+    expect(submitted.settingsConfig).toEqual(provider.settingsConfig);
+    expect(editorSave.base).toEqual(provider.settingsConfig);
+    expect(editorSave.cloudrelayScope).toBe("direct");
+  });
+
+  it.each([
+    ["codex", "direct", true, "direct"],
+    ["codex", "route", false, "route"],
+    ["claude-desktop", "stack", false, "route"],
+  ] as const)(
+    "uses the %s %s tab's CloudRelay projection for display and save",
+    async (appId, modeView, isProxyTakeover, expectedScope) => {
+      const provider: Provider = {
+        id: "cloudrelay-fixture",
+        name: "List snapshot",
+        category: "third_party",
+        settingsConfig: { model: "list-model" },
+        meta: { cloudrelay: {}, apiFormat: "openai_responses" },
+      };
+      const scopedProvider: Provider = {
+        ...provider,
+        name: "Scoped snapshot",
+        settingsConfig: { model: "scoped-model" },
+        meta: { cloudrelay: {}, apiFormat: "openai_chat" },
+      };
+      const displayed = {
+        ...scopedProvider.settingsConfig,
+        custom: "projected",
+      };
+      apiMocks.getEditorView.mockResolvedValue({
+        settings: displayed,
+        inactive: [],
+        cloudrelayProvider: scopedProvider,
+      });
+      const props = {
+        open: true,
+        appId,
+        modeView,
+        isProxyTakeover,
+        provider,
+        onOpenChange: vi.fn(),
+        onSubmit: vi.fn(),
+      };
+      const { rerender } = render(<EditProviderDialog {...props} />);
+      expect(await screen.findByTestId("settings-config")).toHaveTextContent(
+        "scoped-model",
+      );
+      const request = apiMocks.getEditorView.mock.calls[0];
+      expect(request?.[3]).toBe(provider.id);
+      expect(request?.[5]).toBe(expectedScope);
+
+      rerender(
+        <EditProviderDialog
+          {...props}
+          modeView={expectedScope === "route" ? "direct" : "route"}
+          provider={{ ...provider, settingsConfig: { model: "after-sync" } }}
+        />,
+      );
+      expect(apiMocks.getEditorView).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+      await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+      const [{ provider: submitted, editorSave }] =
+        props.onSubmit.mock.calls[0];
+      expect(submitted).toMatchObject({
+        id: provider.id,
+        name: scopedProvider.name,
+        meta: scopedProvider.meta,
+        settingsConfig: displayed,
+      });
+      expect(editorSave).toMatchObject({
+        base: displayed,
+        cloudrelayBase: scopedProvider,
+        cloudrelayScope: expectedScope,
+      });
+    },
+  );
+
   it.each([
     ["https://apinebula.ai/VjM74M", "https://apinebula.ai"],
     [
@@ -403,6 +557,7 @@ describe("EditProviderDialog", () => {
       "aggregator",
       provider.id,
       undefined,
+      undefined,
     );
     expect(apiMocks.getLiveProviderSettings).not.toHaveBeenCalled();
 
@@ -454,6 +609,7 @@ describe("EditProviderDialog", () => {
           provider.category,
           provider.id,
           provider.meta,
+          undefined,
         ),
       );
       fireEvent.click(screen.getByRole("button", { name: "common.save" }));
@@ -517,6 +673,7 @@ describe("EditProviderDialog", () => {
         provider.settingsConfig,
         "custom",
         provider.id,
+        undefined,
         undefined,
       );
       expect(apiMocks.getCurrent).not.toHaveBeenCalled();
@@ -604,6 +761,7 @@ describe("EditProviderDialog", () => {
       provider.settingsConfig,
       "custom",
       provider.id,
+      undefined,
       undefined,
     );
   });

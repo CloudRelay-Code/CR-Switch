@@ -1,8 +1,13 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -12,11 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Plus, Trash2, ChevronRight } from "lucide-react";
 import { toast } from "@/lib/toast";
-import {
-  fetchModelsForConfig,
-  showFetchModelsError,
-  type FetchedModel,
-} from "@/lib/api/model-fetch";
+import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
 import {
   FetchedModelPicker,
   type FetchedModelSelection,
@@ -120,6 +121,8 @@ export function ZCodeFormFields({
   onModelsChange,
 }: ZCodeFormFieldsProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
 
   // Track which models have expanded details panel
   const [expandedModels, setExpandedModels] = useState<Set<string>>(new Set());
@@ -142,7 +145,7 @@ export function ZCodeFormFields({
   }, [baseUrl, apiKey, kind]);
 
   const handleFetchModels = useCallback(() => {
-    if (!baseUrl || !apiKey) {
+    if (!cloudRelay && (!baseUrl || !apiKey)) {
       showFetchModelsError(null, t, {
         hasApiKey: Boolean(apiKey),
         hasBaseUrl: Boolean(baseUrl),
@@ -176,7 +179,7 @@ export function ZCodeFormFields({
           setIsFetchingModels(false);
         }
       });
-  }, [baseUrl, apiKey, kind, t]);
+  }, [baseUrl, apiKey, cloudRelay, fetchModelsForConfig, kind, t]);
 
   // 预设不带窗口参数：只从 models.dev 补。手填的在 Model ID 提交（blur）那一刻补，
   // 从列表选的在加入时补。
@@ -480,6 +483,59 @@ export function ZCodeFormFields({
 
                 {expandedModels.has(key) && (
                   <div className="ml-9 pl-4 border-l-2 border-muted space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <FormLabel htmlFor={`zcode-${key}-images`}>
+                        {t("kimi.capabilities.image_in")}
+                      </FormLabel>
+                      <Switch
+                        id={`zcode-${key}-images`}
+                        checked={
+                          model.modalities?.input?.includes("image") ?? false
+                        }
+                        onCheckedChange={(checked) =>
+                          onModelsChange({
+                            ...models,
+                            [key]: {
+                              ...model,
+                              modalities: {
+                                ...model.modalities,
+                                input: checked
+                                  ? [
+                                      ...new Set([
+                                        ...(model.modalities?.input ?? [
+                                          "text",
+                                        ]),
+                                        "image",
+                                      ]),
+                                    ]
+                                  : (
+                                      model.modalities?.input ?? ["text"]
+                                    ).filter((input) => input !== "image"),
+                                output: model.modalities?.output ?? ["text"],
+                              },
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <FormLabel htmlFor={`zcode-${key}-reasoning`}>
+                        {t("kimi.capabilities.thinking")}
+                      </FormLabel>
+                      <Switch
+                        id={`zcode-${key}-reasoning`}
+                        checked={model.reasoning?.enabled ?? false}
+                        onCheckedChange={(enabled) =>
+                          onModelsChange({
+                            ...models,
+                            [key]: {
+                              ...model,
+                              reasoning: { ...model.reasoning, enabled },
+                            },
+                          })
+                        }
+                      />
+                    </div>
                     <div className="space-y-2">
                       <span className="text-xs font-medium text-muted-foreground">
                         {t("zcode.modelLimits", {

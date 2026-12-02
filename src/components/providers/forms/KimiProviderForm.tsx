@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -19,11 +23,7 @@ import {
 } from "@/components/ui/select";
 import { useLatestRef } from "@/hooks/useLatestRef";
 import { useModelMetadataFill } from "@/hooks/useModelMetadataFill";
-import {
-  fetchModelsForConfig,
-  showFetchModelsError,
-  type FetchedModel,
-} from "@/lib/api/model-fetch";
+import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
 import { kimiOAuthApi } from "@/lib/api/kimiOAuth";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -119,6 +119,8 @@ export function KimiProviderForm({
   onManageAuthAccounts,
 }: ProviderFormProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
   const [config, setConfig] = useState<KimiProviderConfig>(() =>
     kimiConfigSchema.parse(initialData?.settingsConfig ?? emptyKimiConfig()),
   );
@@ -181,7 +183,8 @@ export function KimiProviderForm({
       !duplicate &&
       ((isEdit && !config.provider.base_url) ||
         /^https?:\/\//.test(config.provider.base_url ?? "")) &&
-      (config.provider.api_key?.trim() ||
+      (cloudRelay ||
+        config.provider.api_key?.trim() ||
         config.provider.oauth?.key ||
         config.provider.api_key_env ||
         Object.entries(config.provider.env ?? {}).some(
@@ -284,7 +287,7 @@ export function KimiProviderForm({
     );
     const hasCredentials =
       Boolean(apiKey) || Object.keys(requestHeaders).length > 0;
-    if (!endpoint || !hasCredentials) {
+    if (!cloudRelay && (!endpoint || !hasCredentials)) {
       showFetchModelsError(null, t, {
         hasApiKey: hasCredentials,
         hasBaseUrl: Boolean(endpoint),
@@ -321,7 +324,17 @@ export function KimiProviderForm({
           setIsFetchingModels(false);
         }
       });
-  }, [apiKey, baseUrl, headersKey, isOfficial, providerId, providerType, t]);
+  }, [
+    apiKey,
+    baseUrl,
+    cloudRelay,
+    fetchModelsForConfig,
+    headersKey,
+    isOfficial,
+    providerId,
+    providerType,
+    t,
+  ]);
 
   const fillModelMetadata = useModelMetadataFill({
     baseUrl,

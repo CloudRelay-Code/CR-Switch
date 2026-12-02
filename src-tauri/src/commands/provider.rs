@@ -110,7 +110,16 @@ pub async fn update_provider(
         let state = app_handle
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态不可用".to_string())?;
-        if app_type == AppType::Agy && originalId.as_ref().is_none_or(|id| id == &provider.id) {
+        let managed = state
+            .db
+            .get_provider_by_id(originalId.as_deref().unwrap_or(&provider.id), &app_type)
+            .map_err(|error| error.to_string())?
+            .as_ref()
+            .is_some_and(|row| crate::services::cloudrelay::providers::managed_meta(row).is_some());
+        if !managed
+            && app_type == AppType::Agy
+            && originalId.as_ref().is_none_or(|id| id == &provider.id)
+        {
             return agy_direct::save_from_editor(
                 state.inner(),
                 &app_handle.state::<AgyAccountState>().0,
@@ -143,6 +152,7 @@ pub async fn get_provider_editor_view(
     category: Option<String>,
     #[allow(non_snake_case)] providerId: Option<String>,
     meta: Option<ProviderMeta>,
+    #[allow(non_snake_case)] cloudrelayScope: Option<crate::provider::CloudRelayEditScope>,
 ) -> Result<EditorView, String> {
     let app_type = AppType::from_str(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -155,13 +165,14 @@ pub async fn get_provider_editor_view(
             providerId.as_deref(),
             category,
         )?;
-        ProviderService::editor_view_with_meta(
+        ProviderService::editor_view_with_meta_scoped(
             state.inner(),
             app_type,
             &settingsConfig,
             category.as_deref(),
             providerId.as_deref(),
             meta.as_ref(),
+            cloudrelayScope,
         )
         .map_err(|e| e.to_string())
     })

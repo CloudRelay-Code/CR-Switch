@@ -3,6 +3,7 @@ import { FormLabel } from "@/components/ui/form";
 import { Switch } from "@/components/ui/switch";
 import { HelpTip } from "@/components/ui/help-tip";
 import { cn } from "@/lib/utils";
+import { useCloudRelayEditor } from "../hooks/useCloudRelayEditor";
 
 interface FullUrlToggleProps {
   checked: boolean;
@@ -23,6 +24,7 @@ export function FullUrlToggle({
   className,
 }: FullUrlToggleProps) {
   const { t } = useTranslation();
+  if (useCloudRelayEditor()) return null;
   const label = t("providerForm.fullUrlLabel", { defaultValue: "完整 URL" });
 
   return (

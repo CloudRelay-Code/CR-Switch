@@ -1671,8 +1671,7 @@ function App() {
 
   const listCallbacks = {
     onEdit: (provider: Provider) => {
-      if (!provider.meta?.cloudrelay)
-        editProviderStore.open(provider, currentModeView);
+      editProviderStore.open(provider, currentModeView);
     },
     onDelete: (provider: Provider) =>
       setConfirmAction({ provider, action: "delete" }),

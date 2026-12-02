@@ -1,4 +1,8 @@
 import {
+  CloudRelayEditorContext,
+  useCloudRelayEditor,
+} from "./hooks/useCloudRelayEditor";
+import {
   useEffect,
   useMemo,
   useState,
@@ -395,6 +399,28 @@ function CodexConfigEditorWithName({
 }
 
 export function ProviderForm(props: ProviderFormProps) {
+  const { t } = useTranslation();
+  const managed = Boolean(
+    props.initialData?.meta?.cloudrelay && props.providerId,
+  );
+  const connection = useMemo(
+    () =>
+      managed ? { appId: props.appId, providerId: props.providerId! } : null,
+    [managed, props.appId, props.providerId],
+  );
+  return (
+    <CloudRelayEditorContext.Provider value={connection}>
+      {managed && (
+        <p className="mb-4 text-caption text-fg-2">
+          {t("cloudrelay.managedConnection")}
+        </p>
+      )}
+      <ProviderFormForApp {...props} />
+    </CloudRelayEditorContext.Provider>
+  );
+}
+
+function ProviderFormForApp(props: ProviderFormProps) {
   if (props.appId === "kimi") return <KimiProviderForm {...props} />;
   if (props.appId === "copilot") return <CopilotProviderForm {...props} />;
   if (props.appId === "mcode" || props.appId === "dsh")
@@ -438,6 +464,7 @@ function ProviderFormFull({
   }
 
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
   const isEditMode = Boolean(initialData);
   const initialCodexOfficialIdentity =
     appId === "codex" && initialData
@@ -1466,7 +1493,7 @@ function ProviderFormFull({
   ]);
 
   const isProviderKeyLockStateLoading = useMemo(() => {
-    if (!isEditMode) return false;
+    if (!isEditMode || cloudRelay) return false;
     if (appId === "opencode" && !isAnyOmoCategory) {
       return isOpencodeLiveProviderIdsLoading;
     }
@@ -1484,6 +1511,7 @@ function ProviderFormFull({
     appId,
     isAnyOmoCategory,
     isEditMode,
+    cloudRelay,
     isHermesLiveProviderIdsLoading,
     isOpenclawLiveProviderIdsLoading,
     isOpencodeLiveProviderIdsLoading,
@@ -1491,6 +1519,7 @@ function ProviderFormFull({
   ]);
 
   const isProviderKeyLocked = useMemo(() => {
+    if (cloudRelay) return true;
     if (!isEditMode || !providerId) return false;
     if (appId === "opencode" && !isAnyOmoCategory) {
       return opencodeLiveProviderIds.includes(providerId);
@@ -1508,6 +1537,7 @@ function ProviderFormFull({
     return false;
   }, [
     appId,
+    cloudRelay,
     hermesLiveProviderIds,
     isAnyOmoCategory,
     isEditMode,
@@ -1705,7 +1735,11 @@ function ProviderFormFull({
         toast.error(t("zcode.providerKeyDuplicate"));
         return;
       }
-      if (zcodeForm.zcodeApiKeyRequired && !zcodeForm.zcodeApiKey.trim()) {
+      if (
+        !cloudRelay &&
+        zcodeForm.zcodeApiKeyRequired &&
+        !zcodeForm.zcodeApiKey.trim()
+      ) {
         issues.push(t("zcode.apiKeyRequired"));
       }
       if (!zcodeForm.zcodeBaseUrl.trim()) {
@@ -1897,6 +1931,7 @@ function ProviderFormFull({
           !isCopilotProviderAtSubmit &&
           !isClaudeCodexOauthProvider &&
           !isXaiOauthProvider &&
+          !cloudRelay &&
           !submitApiKey.trim()
         ) {
           issues.push(
@@ -1915,7 +1950,12 @@ function ProviderFormFull({
             }),
           );
         }
-        if (!isCopilotProvider && !isXaiOauthProvider && !codexApiKey.trim()) {
+        if (
+          !cloudRelay &&
+          !isCopilotProvider &&
+          !isXaiOauthProvider &&
+          !codexApiKey.trim()
+        ) {
           issues.push(
             t("providerForm.apiKeyRequired", {
               defaultValue: "非官方供应商请填写 API Key",
@@ -1949,7 +1989,7 @@ function ProviderFormFull({
             }),
           );
         }
-        if (!geminiApiKey.trim()) {
+        if (!cloudRelay && !geminiApiKey.trim()) {
           issues.push(
             t("providerForm.apiKeyRequired", {
               defaultValue: "非官方供应商请填写 API Key",
@@ -3606,6 +3646,7 @@ function ProviderFormFull({
 }
 
 export type ProviderFormValues = ProviderFormData & {
+  nativeModelId?: string;
   presetId?: string;
   presetCategory?: ProviderCategory;
   meta?: ProviderMeta;

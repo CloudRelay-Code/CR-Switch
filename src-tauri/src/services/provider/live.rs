@@ -458,6 +458,23 @@ pub(crate) fn write_live_for_state(
 ) -> Result<(), AppError> {
     let managed = cloudrelay::live_provider(state, app_type, provider)?;
     if let Some(managed) = &managed {
+        let editor_plan = super::CloudRelayEditorPlan::persisted(
+            state,
+            app_type,
+            managed,
+            crate::provider::CloudRelayEditScope::Direct,
+        )?;
+        if !editor_plan.is_empty() {
+            return super::cloudrelay_edit_live::write_direct(
+                state,
+                app_type,
+                crate::mode::state::op::APPLY,
+                Some(managed),
+                managed,
+                &editor_plan,
+                crate::mode::state::PendingTarget::default(),
+            );
+        }
         match app_type {
             AppType::WorkBuddy => {
                 return crate::workbuddy_config::switch_cloudrelay_model(
@@ -976,7 +993,8 @@ pub(crate) fn sync_current_provider_for_app_respecting_mode(
     state: &AppState,
     app_type: &AppType,
 ) -> Result<Option<LiveSyncOutcome>, AppError> {
-    let _switch_guard = crate::mode::controller::lock_settled_blocking(state, app_type)?;
+    let _switch_guard =
+        futures::executor::block_on(crate::mode::controller::lock_settled(state, app_type))?;
     let current_id = match crate::mode::current::provider_for(
         &state.db,
         app_type,

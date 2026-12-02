@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FormLabel } from "@/components/ui/form";
@@ -8,7 +12,6 @@ import { toast } from "@/lib/toast";
 import EndpointSpeedTest from "./EndpointSpeedTest";
 import { ApiKeySection, EndpointField, ModelInputWithFetch } from "./shared";
 import {
-  fetchModelsForConfig,
   getAgyModels,
   showFetchModelsError,
   type FetchedModel,
@@ -74,6 +77,8 @@ export function GeminiFormFields({
   speedTestEndpoints,
 }: GeminiFormFieldsProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
 
   const [fetchedModels, setFetchedModels] = useState<FetchedModel[]>([]);
   const [isFetchingModels, setIsFetchingModels] = useState(false);
@@ -83,7 +88,7 @@ export function GeminiFormFields({
     // 第三方卡不走这里：网关只认模型 ID，在 AgyGatewayFields 里直接问接口。
     const agy = appId === "agy";
     const modelBaseUrl = baseUrl.trim();
-    if (!agy && (!modelBaseUrl || !apiKey)) {
+    if (!cloudRelay && !agy && (!modelBaseUrl || !apiKey)) {
       showFetchModelsError(null, t, {
         hasApiKey: !!apiKey,
         hasBaseUrl: !!modelBaseUrl,
@@ -91,7 +96,7 @@ export function GeminiFormFields({
       return;
     }
     setIsFetchingModels(true);
-    (agy
+    (!cloudRelay && agy
       ? getAgyModels({ apiKey, baseUrl: modelBaseUrl })
       : // Gemini CLI 只说 Gemini 原生协议（v1beta + x-goog-api-key），能被它用的
         // 网关也必然认这一套；按默认的 Bearer + /v1/models 取，官方 401、网关回 0 条（#8546）。
@@ -121,7 +126,7 @@ export function GeminiFormFields({
         showFetchModelsError(err, t);
       })
       .finally(() => setIsFetchingModels(false));
-  }, [appId, baseUrl, apiKey, t]);
+  }, [appId, baseUrl, apiKey, cloudRelay, fetchModelsForConfig, t]);
 
   // 检测是否为 Google 官方（使用 OAuth）
   const isGoogleOfficial = authKind === "google_official";

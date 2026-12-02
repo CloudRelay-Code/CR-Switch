@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -51,7 +55,6 @@ import {
 import {
   fetchCodexOauthModels,
   claudeModelFetchApiFormat,
-  fetchModelsForConfig,
   fetchXaiOauthModels,
   showFetchModelsError,
   type FetchedModel,
@@ -262,6 +265,8 @@ export function ClaudeDesktopProviderForm({
   onManageAuthAccounts,
 }: ClaudeDesktopProviderFormProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
   const initialMode = isOAuthProviderType(initialData?.meta?.providerType)
     ? "proxy"
     : (initialData?.meta?.claudeDesktopMode ?? "direct");
@@ -700,7 +705,7 @@ export function ClaudeDesktopProviderForm({
       await handleFetchManagedModels();
       return;
     }
-    if (!baseUrl.trim() || !apiKey.trim()) {
+    if (!cloudRelay && (!baseUrl.trim() || !apiKey.trim())) {
       showFetchModelsError(null, t, {
         hasBaseUrl: Boolean(baseUrl.trim()),
         hasApiKey: Boolean(apiKey.trim()),
@@ -854,7 +859,7 @@ export function ClaudeDesktopProviderForm({
       );
       return;
     }
-    if (!usesManagedOAuth && !apiKey.trim()) {
+    if (!cloudRelay && !usesManagedOAuth && !apiKey.trim()) {
       toast.error(
         t("providerForm.fetchModelsNeedApiKey", {
           defaultValue: "请先填写 API Key",

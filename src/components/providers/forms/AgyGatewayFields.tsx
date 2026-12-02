@@ -1,3 +1,7 @@
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, Plus, Trash2 } from "lucide-react";
@@ -15,11 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "@/lib/toast";
-import {
-  fetchModelsForConfig,
-  showFetchModelsError,
-  type FetchedModel,
-} from "@/lib/api/model-fetch";
+import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
 import {
   FetchedModelPicker,
   type FetchedModelSelection,
@@ -126,12 +126,14 @@ export function AgyGatewayFields({
   baseUrl,
 }: AgyGatewayFieldsProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
   const [fetchedModels, setFetchedModels] = useState<FetchedModel[]>([]);
   const [isFetching, setIsFetching] = useState(false);
 
   const handleFetch = useCallback(() => {
     const url = baseUrl.trim() || GOOGLE_GEMINI_API_URL;
-    if (!apiKey.trim()) {
+    if (!cloudRelay && !apiKey.trim()) {
       showFetchModelsError(null, t, { hasApiKey: false, hasBaseUrl: true });
       return;
     }
@@ -161,7 +163,14 @@ export function AgyGatewayFields({
         showFetchModelsError(err, t);
       })
       .finally(() => setIsFetching(false));
-  }, [apiKey, baseUrl, value.wireProtocol, t]);
+  }, [
+    apiKey,
+    baseUrl,
+    cloudRelay,
+    fetchModelsForConfig,
+    value.wireProtocol,
+    t,
+  ]);
 
   const setRows = (models: AgyModelRow[]) => onChange({ ...value, models });
   const updateRow = (rowId: string, id: string) =>

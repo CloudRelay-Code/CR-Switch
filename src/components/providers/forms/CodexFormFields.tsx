@@ -1,4 +1,8 @@
 import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -91,7 +95,6 @@ import {
   COPILOT_AUTO_MODEL_ID,
 } from "@/lib/copilot-model-options";
 import {
-  fetchModelsForConfig,
   fetchXaiOauthModels,
   modelFetchRequestHeaders,
   showFetchModelsError,
@@ -726,6 +729,8 @@ export function CodexFormFields({
   directModeFormatNotice,
 }: CodexFormFieldsProps) {
   const { t } = useTranslation();
+  const cloudRelay = useCloudRelayEditor();
+  const fetchModelsForConfig = useProviderModelFetch();
 
   const [fetchedModels, setFetchedModels] = useState<FetchedModel[]>([]);
   const [isFetchingModels, setIsFetchingModels] = useState(false);
@@ -1063,7 +1068,7 @@ export function CodexFormFields({
       return;
     }
 
-    if (!codexBaseUrl || !codexApiKey) {
+    if (!cloudRelay && (!codexBaseUrl || !codexApiKey)) {
       showFetchModelsError(null, t, {
         hasApiKey: !!codexApiKey,
         hasBaseUrl: !!codexBaseUrl,
@@ -1088,6 +1093,8 @@ export function CodexFormFields({
   }, [
     runModelFetch,
     receiveFetchedModels,
+    cloudRelay,
+    fetchModelsForConfig,
     codexBaseUrl,
     codexApiKey,
     codexModel,
@@ -1555,7 +1562,7 @@ export function CodexFormFields({
     </div>
   );
 
-  const anthropicAuthFieldSelect = (
+  const anthropicAuthFieldSelect = !cloudRelay && (
     <div className="space-y-1.5">
       {labelWithHelp(
         t("codexConfig.anthropicAuthFieldLabel", { defaultValue: "认证字段" }),
@@ -1915,6 +1922,44 @@ export function CodexFormFields({
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </HoverTip>
+                  <div className="col-span-full flex items-center gap-3 text-xs text-fg-2">
+                    <span>{t("kimi.capabilities.image_in")}</span>
+                    <Select
+                      value={
+                        row.inputModalities === undefined
+                          ? "auto"
+                          : row.inputModalities.includes("image")
+                            ? "supported"
+                            : "unsupported"
+                      }
+                      onValueChange={(mode) =>
+                        handleUpdateCatalogRow(index, {
+                          inputModalities:
+                            mode === "auto"
+                              ? undefined
+                              : mode === "supported"
+                                ? ["text", "image"]
+                                : ["text"],
+                        })
+                      }
+                    >
+                      <SelectTrigger
+                        className="h-8 w-32"
+                        aria-label={t("kimi.capabilities.image_in")}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="auto">{t("common.auto")}</SelectItem>
+                        <SelectItem value="supported">
+                          {t("common.supported")}
+                        </SelectItem>
+                        <SelectItem value="unsupported">
+                          {t("common.unsupported")}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                   {!isCopilotPreset &&
                     effectiveApiFormat === "openai_responses" && (
                       <div className="col-span-full flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-fg-2">
@@ -2032,7 +2077,7 @@ export function CodexFormFields({
 
   // 完整 URL 跟着地址框（托管 OAuth 端点由 adapter 硬定向，没有这个开关）。
   const showFullUrlToggle =
-    shouldShowSpeedTest && !isCopilotPreset && !isXaiOauthPreset;
+    !cloudRelay && shouldShowSpeedTest && !isCopilotPreset && !isXaiOauthPreset;
   const fullUrlToggle = (
     <FullUrlToggle
       checked={isFullUrl}

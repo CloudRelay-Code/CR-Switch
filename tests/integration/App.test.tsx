@@ -248,6 +248,28 @@ describe("App integration with MSW", () => {
     localStorage.removeItem("cc-switch-last-app");
   });
 
+  it("opens the editor from a CloudRelay provider card", async () => {
+    const { default: App } = await import("@/App");
+    const providers = getProviders("claude");
+    providers["claude-1"] = {
+      ...providers["claude-1"],
+      meta: { cloudrelay: { name: "Fixture CloudRelay Card" } },
+    };
+    setProviders("claude", providers);
+    setCurrentProviderId("claude", "claude-1");
+    renderApp(App);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list")).toHaveTextContent(
+        "Fixture CloudRelay Card",
+      ),
+    );
+    fireEvent.click(screen.getByText("edit"));
+    expect(
+      await screen.findByTestId("edit-provider-dialog"),
+    ).toBeInTheDocument();
+  });
+
   it("covers basic provider flows via real hooks", async () => {
     const { default: App } = await import("@/App");
     renderApp(App);

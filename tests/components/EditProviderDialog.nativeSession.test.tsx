@@ -1,7 +1,10 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { EditProviderDialog } from "@/components/providers/EditProviderDialog";
+import { providersApi } from "@/lib/api";
 import type { Provider } from "@/types";
+import { server } from "../msw/server";
 import { renderWithQueryClient } from "../utils/testQueryClient";
 
 vi.mock("@/components/JsonEditor", () => ({ default: () => null }));
@@ -24,6 +27,117 @@ function deferred() {
   });
   return { promise, resolve };
 }
+
+it.each([
+  ["pi.form.contextWindow", "222222", { context: 222222, output: 8192 }, {}],
+  [
+    "pi.form.maxTokens",
+    "16384",
+    { context: 65536, output: 16384 },
+    {
+      endpointAutoSelect: false,
+      isFullUrl: false,
+      apiKeyField: "ANTHROPIC_API_KEY",
+    },
+  ],
+] as const)(
+  "saves CloudRelay OpenCode %s with both required limits from the normal editor footer",
+  async (label, value, limit, connectionMeta) => {
+    const managed = {
+      ...provider,
+      id: "cloudrelay-fixture",
+      settingsConfig: {
+        npm: "@ai-sdk/openai",
+        options: { baseURL: "https://relay.example.test/v1" },
+        models: { "source-model": { name: "Source model" } },
+      },
+      meta: { cloudrelay: {}, ...connectionMeta },
+    };
+    const submitted = vi.fn();
+    server.use(
+      http.post("http://tauri.local/update_provider", async ({ request }) => {
+        submitted(await request.json());
+        return HttpResponse.json(true);
+      }),
+    );
+    const onOpenChange = vi.fn();
+    renderWithQueryClient(
+      <EditProviderDialog
+        open
+        appId="opencode"
+        provider={managed}
+        onOpenChange={onOpenChange}
+        onSubmit={async ({ provider, originalId, editorSave }) => {
+          await providersApi.update(
+            provider,
+            "opencode",
+            originalId,
+            editorSave,
+          );
+        }}
+      />,
+    );
+
+    const modelId = screen.getByDisplayValue("source-model");
+    fireEvent.change(modelId, { target: { value: "manual-model" } });
+    fireEvent.blur(modelId);
+    fireEvent.change(screen.getByDisplayValue("Source model"), {
+      target: { value: "My manual model" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle model details" }),
+    );
+    fireEvent.change(screen.getByLabelText(label), {
+      target: { value },
+    });
+    fireEvent.click(screen.getByRole("switch", { name: "pi.form.reasoning" }));
+    fireEvent.click(screen.getByRole("switch", { name: "pi.form.imageInput" }));
+
+    const save = screen.getByRole<HTMLButtonElement>("button", {
+      name: "common.save",
+    });
+    expect(save.form).toBe(document.getElementById("provider-form"));
+    fireEvent.click(save);
+    await waitFor(() => expect(submitted).toHaveBeenCalledOnce());
+    const submittedMeta = submitted.mock.calls[0][0].provider.meta;
+    const connectionFields = [
+      "endpointAutoSelect",
+      "isFullUrl",
+      "apiKeyField",
+      "custom_endpoints",
+      "authKind",
+      "authBinding",
+      "githubAccountId",
+      "providerType",
+    ];
+    expect(
+      Object.fromEntries(
+        Object.entries(submittedMeta).filter(([key]) =>
+          connectionFields.includes(key),
+        ),
+      ),
+    ).toEqual(connectionMeta);
+    expect(submitted.mock.calls[0][0]).toMatchObject({
+      app: "opencode",
+      originalId: managed.id,
+      provider: {
+        id: managed.id,
+        settingsConfig: {
+          models: {
+            "manual-model": {
+              name: "My manual model",
+              limit,
+              reasoning: true,
+              modalities: { input: ["text", "image"] },
+            },
+          },
+        },
+      },
+      editorSave: { cloudrelayBase: managed, cloudrelayScope: "direct" },
+    });
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  },
+);
 
 describe.each(["dsh", "mcode"] as const)("%s editor sessions", (appId) => {
   it.each([true, false])(

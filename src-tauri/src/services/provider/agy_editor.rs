@@ -56,6 +56,7 @@ pub fn view(
         return Ok(EditorView {
             settings: row,
             inactive: Vec::new(),
+            cloudrelay_provider: None,
         });
     };
 
@@ -72,6 +73,7 @@ pub fn view(
     Ok(EditorView {
         settings: Value::Object(shown),
         inactive: Vec::new(),
+        cloudrelay_provider: None,
     })
 }
 

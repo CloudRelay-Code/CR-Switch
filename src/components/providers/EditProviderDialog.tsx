@@ -20,6 +20,7 @@ import {
   type AuthCenterTarget,
 } from "@/lib/api";
 import type {
+  CloudRelayEditScope,
   EditorConflictPolicy,
   ProviderEditorSave,
   ProviderEditorView,
@@ -65,6 +66,12 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
+interface LoadedEditor {
+  token: number;
+  settings?: Record<string, unknown>;
+  view?: ProviderEditorView;
+}
+
 export function EditProviderDialog({
   open,
   provider,
@@ -92,6 +99,20 @@ export function EditProviderDialog({
   );
   const currentFormSessionToken = useRef(formSessionToken);
   currentFormSessionToken.current = formSessionToken;
+  const { openedProvider, openedModeView, openedScope } = useMemo(() => {
+    const mode = modeView ?? (isProxyTakeover ? "route" : "direct");
+    const scope: CloudRelayEditScope =
+      appHas(appId, "routeMode") && mode !== "direct" ? "route" : "direct";
+    return {
+      openedProvider: provider,
+      openedModeView: modeView,
+      openedScope: scope,
+    };
+  }, [formSessionToken]);
+  const isCloudRelay = Boolean(openedProvider?.meta?.cloudrelay);
+  const needsEditorView =
+    appHas(appId, "editorView") || (isCloudRelay && appHas(appId, "routeMode"));
+  const skipNativeRead = isCloudRelay || isProxyTakeover;
   // The host stays mounted between edits. A pending save from a closed form
   // must neither disable the next editor nor clear its own pending submission.
   const [formSubmittingState, setFormSubmittingState] = useState({
@@ -126,17 +147,12 @@ export function EditProviderDialog({
     [formSessionToken],
   );
 
-  // 默认使用传入的 provider.settingsConfig，若当前编辑对象是"当前生效供应商"，则尝试读取实时配置替换初始值
-  const [liveSettings, setLiveSettings] = useState<Record<
-    string,
-    unknown
-  > | null>(null);
-
-  // 使用 ref 标记是否已经加载过，防止重复读取覆盖用户编辑
-  const [hasLoadedLive, setHasLoadedLive] = useState(false);
-
-  // Claude：底部 JSON 显示「切到这个供应商之后 settings.json 的样子」，保存时拿它做三方比较。
-  const [editorView, setEditorView] = useState<ProviderEditorView | null>(null);
+  const [loaded, setLoaded] = useState<LoadedEditor>();
+  const openedEditor = loaded?.token === formSessionToken ? loaded : undefined;
+  const editorView = openedEditor?.view;
+  const formProvider = isCloudRelay
+    ? (editorView?.cloudrelayProvider ?? openedProvider)
+    : provider;
   const { submitWithConflictRetry, conflictDialog } =
     useLiveEditConflict(formSessionToken);
 
@@ -154,57 +170,44 @@ export function EditProviderDialog({
   }, [authSettingsTarget, closeDialog]);
 
   useEffect(() => {
+    const source = isCloudRelay ? openedProvider : provider;
+    if (!open || !source) {
+      setLoaded(undefined);
+      return;
+    }
+    if (openedEditor) return;
+
     let cancelled = false;
+    const finish = (
+      settings?: Record<string, unknown>,
+      view?: ProviderEditorView,
+    ) => {
+      if (!cancelled) setLoaded({ token: formSessionToken, settings, view });
+    };
     const load = async () => {
-      if (!open || !provider) {
-        setLiveSettings(null);
-        setEditorView(null);
-        setHasLoadedLive(false);
-        return;
-      }
-
-      // 关键修复：只在首次打开时加载一次
-      if (hasLoadedLive) {
-        return;
-      }
-
-      // 切换式应用：编辑任何供应商都显示切换投影（关键字段、独有字段来自这一行，其余
-      // 来自 live），代理模式下也一样，关键字段显示的是这个供应商自己的值。
-      if (appHas(appId, "editorView")) {
+      if (needsEditorView) {
         try {
           const view = await providersApi.getEditorView(
             appId,
-            asRecord(provider.settingsConfig) ?? {},
-            provider.category,
-            provider.id,
-            appId === "codex" ? provider.meta : undefined,
+            asRecord(source.settingsConfig) ?? {},
+            source.category,
+            source.id,
+            appId === "codex" ? source.meta : undefined,
+            isCloudRelay ? openedScope : undefined,
           );
-          if (!cancelled) {
-            setEditorView(view);
-            setLiveSettings(view.settings);
-          }
+          if (isCloudRelay && !view.cloudrelayProvider) finish();
+          else finish(view.settings, view);
         } catch (error) {
-          // 读不了配置文件（比如手改坏了）：退回显示保存的供应商配置。
-          if (!cancelled) {
-            setEditorView(null);
-            setLiveSettings(null);
-            toastEditorViewFailed(t, error);
-          }
-        } finally {
-          if (!cancelled) {
-            setHasLoadedLive(true);
-          }
+          finish();
+          if (!cancelled) toastEditorViewFailed(t, error);
         }
         return;
       }
 
-      // 代理接管模式：Live 配置已被代理改写，读取 live 会导致编辑界面展示代理地址/占位符等内容
-      // 因此直接回退到 SSOT（数据库）配置，避免用户困惑与误保存
-      if (isProxyTakeover) {
-        if (!cancelled) {
-          setLiveSettings(null);
-          setHasLoadedLive(true);
-        }
+      // CloudRelay stores a credential-free projection for additive clients.
+      // Proxy takeover also displays the stored provider's own connection.
+      if (skipNativeRead) {
+        finish();
         return;
       }
 
@@ -223,96 +226,69 @@ export function EditProviderDialog({
         appId === "codebuddy" ||
         appId === "zcode"
       ) {
-        if (!cancelled) {
-          setLiveSettings(null);
-          setHasLoadedLive(true);
-        }
+        finish();
         return;
       }
 
       if (appId === "openclaw") {
         try {
-          const live = await openclawApi.getLiveProvider(provider.id);
-          if (!cancelled && live && typeof live === "object") {
-            setLiveSettings(live);
-          } else if (!cancelled) {
-            setLiveSettings(null);
-          }
+          finish(
+            asRecord(await openclawApi.getLiveProvider(source.id)) ?? undefined,
+          );
         } catch {
-          if (!cancelled) {
-            setLiveSettings(null);
-          }
-        } finally {
-          if (!cancelled) {
-            setHasLoadedLive(true);
-          }
+          finish();
         }
         return;
       }
 
       try {
         const currentId = await providersApi.getCurrent(appId);
-        if (currentId && provider.id === currentId) {
-          try {
-            const live = (await vscodeApi.getLiveProviderSettings(
-              appId,
-            )) as Record<string, unknown>;
-            if (!cancelled && live && typeof live === "object") {
-              setLiveSettings(live);
-              setHasLoadedLive(true);
-            }
-          } catch {
-            // 读取实时配置失败则回退到 SSOT（不打断编辑流程）
-            if (!cancelled) {
-              setLiveSettings(null);
-              setHasLoadedLive(true);
-            }
-          }
-        } else {
-          if (!cancelled) {
-            setLiveSettings(null);
-            setHasLoadedLive(true);
-          }
-        }
-      } finally {
-        // no-op
+        const live =
+          source.id === currentId && !cancelled
+            ? asRecord(await vscodeApi.getLiveProviderSettings(appId))
+            : null;
+        finish(live ?? undefined);
+      } catch {
+        finish();
       }
     };
     void load();
     return () => {
       cancelled = true;
     };
-  }, [open, provider?.id, appId, hasLoadedLive, isProxyTakeover]); // 只依赖 provider.id，不依赖整个 provider 对象
+    // Reload only for a new session; provider list refreshes must not reset the draft.
+  }, [formSessionToken, openedEditor, skipNativeRead, needsEditorView]);
 
   const initialSettingsConfig = useMemo(
-    () => liveSettings ?? asRecord(provider?.settingsConfig) ?? {},
-    [liveSettings, provider?.settingsConfig],
+    () =>
+      openedEditor?.settings ?? asRecord(formProvider?.settingsConfig) ?? {},
+    [openedEditor?.settings, formProvider?.settingsConfig],
   ); // 只依赖表单初始化所需字段，不依赖整个 provider
 
   // 固定 initialData，防止 provider 对象更新时重置表单
   const initialData = useMemo(() => {
-    if (!provider) return null;
+    if (!formProvider) return null;
     return {
-      name: provider.name,
-      notes: provider.notes,
+      name: formProvider.name,
+      notes: formProvider.notes,
       websiteUrl:
-        provider.websiteUrl && neutralProviderLink(provider.websiteUrl),
+        formProvider.websiteUrl && neutralProviderLink(formProvider.websiteUrl),
       settingsConfig: initialSettingsConfig,
-      category: provider.category,
-      meta: provider.meta,
-      icon: provider.icon,
-      iconColor: provider.iconColor,
+      category: formProvider.category,
+      meta: formProvider.meta,
+      icon: formProvider.icon,
+      iconColor: formProvider.iconColor,
     };
   }, [
     open, // 修复：编辑保存后再次打开显示旧数据，依赖 open 确保每次打开时重新读取最新 provider 数据
-    provider?.id, // 只依赖 ID，provider 对象更新不会触发重新计算
-    provider?.meta, // 供应商元数据变化时重新初始化表单
+    formProvider?.id,
+    formProvider?.meta,
     initialSettingsConfig,
   ]);
 
   const handleSubmit = useCallback(
     async (values: ProviderFormValues) => {
-      if (!provider) return;
+      if (!formProvider) return;
 
       // 注意：values.settingsConfig 已经是最终的配置字符串
       // ProviderForm 已经为不同的 app 类型（Claude/Codex/Gemini）正确组装了配置
@@ -321,13 +297,30 @@ export function EditProviderDialog({
         unknown
       >;
       const nextProviderId =
+        !formProvider.meta?.cloudrelay &&
         (appId === "opencode" || appId === "openclaw" || appId === "pi") &&
         values.providerKey?.trim()
           ? values.providerKey.trim()
-          : provider.id;
+          : formProvider.id;
+      const savedMeta = formProvider.meta;
+      // Ordinary forms default connection flags even when the sender only edits a model.
+      const meta = savedMeta?.cloudrelay
+        ? {
+            ...(values.meta ?? savedMeta),
+            cloudrelay: savedMeta.cloudrelay,
+            custom_endpoints: savedMeta.custom_endpoints,
+            endpointAutoSelect: savedMeta.endpointAutoSelect,
+            isFullUrl: savedMeta.isFullUrl,
+            authKind: savedMeta.authKind,
+            authBinding: savedMeta.authBinding,
+            apiKeyField: savedMeta.apiKeyField,
+            githubAccountId: savedMeta.githubAccountId,
+            providerType: savedMeta.providerType,
+          }
+        : values.meta;
 
       const updatedProvider: Provider = {
-        ...provider,
+        ...formProvider,
         id: nextProviderId,
         name: values.name.trim(),
         notes: values.notes?.trim() || undefined,
@@ -337,16 +330,26 @@ export function EditProviderDialog({
         iconColor: values.iconColor?.trim() || undefined,
         ...(values.presetCategory ? { category: values.presetCategory } : {}),
         // 保留或更新 meta 字段
-        ...(values.meta ? { meta: values.meta } : {}),
+        ...(meta ? { meta } : {}),
       };
 
       const submit = async (onConflict: EditorConflictPolicy) => {
         await onSubmit({
           provider: updatedProvider,
-          originalId: provider.id,
-          ...(editorView
-            ? { editorSave: { base: editorView.settings, onConflict } }
-            : {}),
+          originalId: formProvider.id,
+          ...(formProvider.meta?.cloudrelay
+            ? {
+                editorSave: {
+                  base: editorView?.settings ?? formProvider.settingsConfig,
+                  onConflict,
+                  cloudrelayBase: formProvider,
+                  cloudrelayScope: openedScope,
+                  nativeModelId: values.nativeModelId,
+                },
+              }
+            : editorView
+              ? { editorSave: { base: editorView.settings, onConflict } }
+              : {}),
         });
         if (currentFormSessionToken.current === formSessionToken) closeDialog();
       };
@@ -356,7 +359,8 @@ export function EditProviderDialog({
       appId,
       onSubmit,
       closeDialog,
-      provider,
+      formProvider,
+      openedScope,
       editorView,
       submitWithConflictRetry,
       formSessionToken,
@@ -367,7 +371,7 @@ export function EditProviderDialog({
     return null;
   }
 
-  const waitingForEditorView = appHas(appId, "editorView") && !hasLoadedLive;
+  const waitingForEditorView = needsEditorView && !openedEditor;
 
   const liveFile = !isProxyTakeover ? LIVE_FILE[appId] : undefined;
   const currentNotice =
@@ -394,7 +398,9 @@ export function EditProviderDialog({
       // Showing a loading page first causes a flash for fast local reads.
       isOpen={open && !waitingForEditorView}
       trackUnsavedChanges
-      title={t("provider.editProviderNamed", { name: provider.name })}
+      title={t("provider.editProviderNamed", {
+        name: formProvider?.name ?? provider.name,
+      })}
       subtitle={
         stackLayout
           ? t("provider.formSubtitleStack", {
@@ -449,7 +455,7 @@ export function EditProviderDialog({
           showButtons={false}
           isProxyTakeover={isProxyTakeover}
           inactiveFields={editorView?.inactive}
-          modeView={modeView}
+          modeView={isCloudRelay ? openedModeView : modeView}
           onStackLayoutChange={setStackLayout}
         />
       )}
