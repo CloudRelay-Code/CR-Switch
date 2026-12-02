@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useState } from "react";
 import {
   Copy,
   ExternalLink,
@@ -12,27 +12,16 @@ import { useTranslation } from "react-i18next";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useCloudRelayExpiry } from "@/hooks/useCloudRelayExpiry";
 import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
 import type { CloudRelayKey, CloudRelayStatus } from "@/lib/api/cloudrelay";
 import type { AppId } from "@/lib/api/types";
+import { isCloudRelayKeyRecommended } from "@/lib/cloudrelay/recommendations";
 import { cn } from "@/lib/utils";
 import {
   CloudRelayKeyBadges,
   cloudRelayPlatformName,
 } from "./CloudRelayKeyBadges";
-
-const MAX_TIMEOUT_DELAY_MS = 2_147_483_647;
-
-const recommendedPlatforms = Object.freeze<Partial<Record<AppId, string>>>({
-  claude: "anthropic",
-  "claude-desktop": "anthropic",
-  codex: "openai",
-  gemini: "gemini",
-  grokbuild: "grok",
-  kimi: "kimi",
-  dsh: "deepseek",
-  zcode: "zhipu",
-});
 
 function clientDisplayName(appId: AppId) {
   const name = APP_DISPLAY_NAME[appId];
@@ -65,32 +54,7 @@ export function CloudRelayPage({
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState("");
   const keys = status?.keys ?? [];
-  const [, refreshExpiry] = useReducer((version: number) => version + 1, 0);
-  const now = Date.now();
-  const nextExpiry = keys.reduce((earliest, key) => {
-    const expiresAt = key.expiresAt ? Date.parse(key.expiresAt) : Number.NaN;
-    return expiresAt > now ? Math.min(earliest, expiresAt) : earliest;
-  }, Number.POSITIVE_INFINITY);
-
-  useEffect(() => {
-    if (!Number.isFinite(nextExpiry)) return;
-
-    let timer: number | undefined;
-    const schedule = () => {
-      const remaining = nextExpiry - Date.now();
-      if (remaining <= 0) {
-        refreshExpiry();
-        return;
-      }
-      timer = window.setTimeout(
-        schedule,
-        Math.min(remaining, MAX_TIMEOUT_DELAY_MS),
-      );
-    };
-
-    schedule();
-    return () => window.clearTimeout(timer);
-  }, [nextExpiry]);
+  const now = useCloudRelayExpiry(keys);
 
   const query = search.trim().toLocaleLowerCase();
   const filtered = keys.filter((item) =>
@@ -290,15 +254,9 @@ function KeyRow({
   const available = clients.filter(canOpen);
   const unavailable = clients.filter((client) => !canOpen(client));
   const recommendedClients = new Set(
-    state === "active" && item.platform
-      ? available
-          .filter(
-            ({ appId, compatible }) =>
-              compatible === true &&
-              recommendedPlatforms[appId] === item.platform,
-          )
-          .map(({ appId }) => appId)
-      : [],
+    available
+      .filter(({ appId }) => isCloudRelayKeyRecommended(item, appId, now))
+      .map(({ appId }) => appId),
   );
   return (
     <li
