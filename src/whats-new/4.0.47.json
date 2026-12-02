@@ -1,0 +1,26 @@
+{
+  "version": "4.0.47",
+  "items": [
+    {
+      "type": "new",
+      "zh": "用密码或浏览器登录 CloudRelay，导入账号已有的 API Key。",
+      "zh-TW": "用密碼或瀏覽器登入 CloudRelay，匯入帳號已有的 API Key。",
+      "en": "Sign in to CloudRelay with a password or browser and import your existing API keys.",
+      "ja": "パスワードかブラウザーで CloudRelay にログインし、API キーを取り込めます。"
+    },
+    {
+      "type": "new",
+      "zh": "按客户端查看推荐 Key，选择要手动启用的 Key。",
+      "zh-TW": "依用戶端查看推薦 Key，選擇要手動啟用的 Key。",
+      "en": "See recommended keys for each client and choose which one to enable.",
+      "ja": "クライアントごとの推奨キーを確認し、使いたいキーを選べます。"
+    },
+    {
+      "type": "new",
+      "zh": "查看 Key 的分组基础倍率，导入时可选择默认协议。",
+      "zh-TW": "查看 Key 的分組基礎倍率，匯入時可選擇預設協定。",
+      "en": "See group base rate multipliers and choose the default protocol when importing keys.",
+      "ja": "グループの基本倍率を確認し、キーの取り込み時に既定のプロトコルを選べます。"
+    }
+  ]
+}
