@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { DragEndEvent } from "@dnd-kit/core";
 import { renderHook, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi, beforeEach, afterAll } from "vitest";
@@ -148,6 +149,40 @@ describe("useDragSort", () => {
     });
     expect(toastSuccessMock).toHaveBeenCalledTimes(1);
     expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it("reorders only the saved slots of the supplied group", async () => {
+    updateSortOrderMock.mockResolvedValue(true);
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useDragSort(mockProviders, "claude"), {
+      wrapper,
+    });
+    const group = new Set(["b", "c"]);
+
+    await act(async () => {
+      await result.current.handleDragEnd(
+        { active: { id: "c" }, over: { id: "b" } } as DragEndEvent,
+        group,
+      );
+    });
+
+    expect(updateSortOrderMock).toHaveBeenCalledWith(
+      [
+        { id: "c", sortIndex: 0 },
+        { id: "a", sortIndex: 1 },
+        { id: "b", sortIndex: 2 },
+      ],
+      "claude",
+    );
+
+    updateSortOrderMock.mockClear();
+    await act(async () => {
+      await result.current.handleDragEnd(
+        { active: { id: "b" }, over: { id: "a" } } as DragEndEvent,
+        group,
+      );
+    });
+    expect(updateSortOrderMock).not.toHaveBeenCalled();
   });
 
   it("should show error toast when drag operation fails", async () => {
