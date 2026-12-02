@@ -256,6 +256,48 @@ describe("ProviderList Component", () => {
     };
   }
 
+  it("recommends every matching attached CloudRelay card in the existing order", () => {
+    const providers = [
+      createProvider({ id: "ordinary" }),
+      createProvider({ id: "cr-unmatched", meta: { cloudrelay: {} } }),
+      createProvider({ id: "cr-a", meta: { cloudrelay: {} } }),
+      createProvider({
+        id: "cr-detached",
+        meta: { cloudrelay: { detached: true } },
+      }),
+      createProvider({ id: "cr-b", meta: { cloudrelay: {} } }),
+    ];
+    useDragSortMock.mockReturnValue({
+      sortedProviders: providers,
+      sensors: [],
+      handleDragEnd: vi.fn(),
+    });
+    renderWithQueryClient(
+      <ProviderList
+        {...baseProps}
+        appId="codex"
+        switchMode={switchMode()}
+        providers={Object.fromEntries(
+          providers.map((provider) => [provider.id, provider]),
+        )}
+        recommendedProviderIds={
+          new Set(["cr-a", "cr-b", "cr-detached", "ordinary"])
+        }
+      />,
+    );
+
+    expect(lastProps("cr-a")?.recommended).toBe(true);
+    expect(lastProps("cr-b")?.recommended).toBe(true);
+    for (const id of ["ordinary", "cr-detached", "cr-unmatched"]) {
+      expect(lastProps(id)?.recommended).toBe(false);
+    }
+    expect(
+      screen
+        .getAllByTestId(/^provider-card-/)
+        .map((card) => card.dataset.testid),
+    ).toEqual(providers.map(({ id }) => `provider-card-${id}`));
+  });
+
   it.each([
     ["protocolChanged", "direct", "route", false],
     ["protocolChanged", "route", "direct", false],

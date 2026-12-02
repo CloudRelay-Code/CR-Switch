@@ -84,6 +84,7 @@ interface ProviderListProps {
   providers: Record<string, Provider>;
   currentProviderId: string;
   appId: AppId;
+  recommendedProviderIds?: ReadonlySet<string>;
   /** 直连切换 / 共存式的添加 / Pi 的启用 / Claude Desktop 的切换 */
   onSwitch: (provider: Provider) => void;
   onEdit: (provider: Provider) => void;
@@ -115,6 +116,7 @@ export function ProviderList({
   providers,
   currentProviderId,
   appId,
+  recommendedProviderIds,
   onSwitch,
   onEdit,
   onDelete,
@@ -647,6 +649,10 @@ export function ProviderList({
       key={provider.id}
       provider={provider}
       appId={appId}
+      recommended={
+        recommendedProviderIds?.has(provider.id) === true &&
+        Boolean(provider.meta?.cloudrelay && !provider.meta.cloudrelay.detached)
+      }
       presentation={
         canReenableCloudRelay &&
         isCloudRelayReenableReason(
@@ -837,6 +843,7 @@ interface SortableProviderCardProps {
   appId: AppId;
   presentation: CardPresentation;
   isCurrent: boolean;
+  recommended: boolean;
   onEdit: (provider: Provider) => void;
   onDelete: (provider: Provider) => void;
   onDuplicate: (provider: Provider) => void;
