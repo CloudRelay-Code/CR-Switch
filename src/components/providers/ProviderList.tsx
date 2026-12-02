@@ -1,5 +1,10 @@
 import { CSS } from "@dnd-kit/utilities";
-import { DndContext, closestCenter, type Modifier } from "@dnd-kit/core";
+import {
+  DndContext,
+  closestCenter,
+  type DragEndEvent,
+  type Modifier,
+} from "@dnd-kit/core";
 import {
   SortableContext,
   useSortable,
@@ -79,6 +84,57 @@ export type SwitchModeProps = Omit<SwitchModeInput, "app" | "t" | "providers">;
 const verticalDragModifiers: Modifier[] = [
   ({ transform }) => ({ ...transform, x: 0 }),
 ];
+
+type SectionItem = ProviderSection["items"][number];
+
+function cloudRelayCardGroup(
+  provider: Provider,
+  recommendedProviderIds?: ReadonlySet<string>,
+) {
+  const cloudRelay = provider.meta?.cloudrelay;
+  if (!cloudRelay || cloudRelay.detached) return "other";
+  return recommendedProviderIds?.has(provider.id) ? "recommended" : "imported";
+}
+
+function orderCloudRelaySections(
+  sections: ProviderSection[],
+  recommendedProviderIds?: ReadonlySet<string>,
+) {
+  const dragGroups = new Map<string, ReadonlySet<string>>();
+  if (!recommendedProviderIds?.size) return { sections, dragGroups };
+
+  const orderedSections = sections.map((section) => {
+    if (section.key === "queue") return section;
+
+    const cloudRelaySlots: number[] = [];
+    const groups = {
+      recommended: [] as SectionItem[],
+      imported: [] as SectionItem[],
+      other: [] as SectionItem[],
+    };
+    section.items.forEach((item, index) => {
+      const group = cloudRelayCardGroup(item.provider, recommendedProviderIds);
+      groups[group].push(item);
+      if (group !== "other") cloudRelaySlots.push(index);
+    });
+    if (!groups.recommended.length || !groups.imported.length) return section;
+
+    // 同一分区内同组的卡片共用一组 ID。
+    for (const group of Object.values(groups)) {
+      const ids = new Set(group.map(({ provider }) => provider.id));
+      for (const id of ids) dragGroups.set(id, ids);
+    }
+
+    // 只替换 CloudRelay 托管供应商占用的位置。
+    const items = [...section.items];
+    [...groups.recommended, ...groups.imported].forEach((item, index) => {
+      items[cloudRelaySlots[index]] = item;
+    });
+    return { ...section, items };
+  });
+
+  return { sections: orderedSections, dragGroups };
+}
 
 interface ProviderListProps {
   providers: Record<string, Provider>;
@@ -532,6 +588,20 @@ export function ProviderList({
     switchWorkBuddyAccount,
   ]);
 
+  const { sections: displaySections, dragGroups } = useMemo(
+    () => orderCloudRelaySections(sections, recommendedProviderIds),
+    [sections, recommendedProviderIds],
+  );
+
+  const handleDisplayedDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+
+    const group = dragGroups.get(String(active.id));
+    if (group !== dragGroups.get(String(over.id))) return;
+    void handleDragEnd(event, group);
+  };
+
   const piStateRawError =
     appHas(appId, "piFamily") && isPiCurrentStateError
       ? extractErrorMessage(piCurrentStateError)
@@ -650,8 +720,7 @@ export function ProviderList({
       provider={provider}
       appId={appId}
       recommended={
-        recommendedProviderIds?.has(provider.id) === true &&
-        Boolean(provider.meta?.cloudrelay && !provider.meta.cloudrelay.detached)
+        cloudRelayCardGroup(provider, recommendedProviderIds) === "recommended"
       }
       presentation={
         canReenableCloudRelay &&
@@ -762,7 +831,7 @@ export function ProviderList({
   // 没有模式行的应用：第一个分组标题和搜索框同一行。这一行一直在（搜不到结果时只剩搜索框），
   // 输入框在树里的位置不变，打字中途不会因为结果清空被重新挂载而丢焦点
   const hostedSearch = searchSlot !== undefined;
-  const leadSection = sections[0];
+  const leadSection = displaySections[0];
   const liftLeadTitle =
     !hostedSearch &&
     Boolean(leadSection?.title) &&
@@ -802,9 +871,9 @@ export function ProviderList({
           sensors={sensors}
           modifiers={verticalDragModifiers}
           collisionDetection={closestCenter}
-          onDragEnd={handleDragEnd}
+          onDragEnd={handleDisplayedDragEnd}
         >
-          {sections.map((section, index) => (
+          {displaySections.map((section, index) => (
             <section key={section.key} className="space-y-2">
               {section.title && !(index === 0 && liftLeadTitle) && (
                 <div className="pt-1">{renderSectionTitle(section)}</div>

@@ -1,7 +1,8 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { useState, type ReactElement } from "react";
+import type { DragEndEvent } from "@dnd-kit/core";
+import { useState, type ComponentProps, type ReactElement } from "react";
 import { http, HttpResponse } from "msw";
 import type { Provider } from "@/types";
 import {
@@ -143,7 +144,36 @@ function renderWithQueryClient(ui: ReactElement) {
   };
 }
 
+const dragEndSpy =
+  vi.fn<(handler: ((event: DragEndEvent) => void) | undefined) => void>();
+
+vi.mock("@dnd-kit/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@dnd-kit/core")>();
+  return {
+    ...actual,
+    DndContext: (props: ComponentProps<typeof actual.DndContext>) => {
+      dragEndSpy(props.onDragEnd);
+      return <actual.DndContext {...props} />;
+    },
+  };
+});
+
+const cardOrder = () =>
+  screen
+    .getAllByTestId(/^provider-card-/)
+    .map((card) => card.dataset.testid?.slice("provider-card-".length));
+
+function dropProvider(activeId: string, targetId: string) {
+  const handler = dragEndSpy.mock.lastCall?.[0];
+  expect(handler).toBeTypeOf("function");
+  handler?.({
+    active: { id: activeId },
+    over: { id: targetId },
+  } as DragEndEvent);
+}
+
 beforeEach(() => {
+  dragEndSpy.mockClear();
   useDragSortMock.mockReset();
   useSortableMock.mockReset();
   providerCardRenderSpy.mockClear();
@@ -256,16 +286,172 @@ describe("ProviderList Component", () => {
     };
   }
 
-  it("recommends every matching attached CloudRelay card in the existing order", () => {
+  it("prioritizes only attached CloudRelay cards and updates their order", () => {
     const providers = [
       createProvider({ id: "ordinary" }),
-      createProvider({ id: "cr-unmatched", meta: { cloudrelay: {} } }),
-      createProvider({ id: "cr-a", meta: { cloudrelay: {} } }),
+      createProvider({
+        id: "cr-unmatched-1",
+        name: "Search Relay Standard",
+        meta: { cloudrelay: {} },
+      }),
+      createProvider({
+        id: "cr-a",
+        name: "Search Relay Recommended",
+        meta: { cloudrelay: {} },
+      }),
       createProvider({
         id: "cr-detached",
         meta: { cloudrelay: { detached: true } },
       }),
+      createProvider({ id: "cr-unmatched-2", meta: { cloudrelay: {} } }),
       createProvider({ id: "cr-b", meta: { cloudrelay: {} } }),
+    ];
+    const handleDragEnd = vi.fn();
+    useDragSortMock.mockReturnValue({
+      sortedProviders: providers,
+      sensors: [],
+      handleDragEnd,
+    });
+    const ui = (recommendedProviderIds: ReadonlySet<string>) => (
+      <ProviderList
+        {...baseProps}
+        appId="codex"
+        switchMode={switchMode()}
+        providers={Object.fromEntries(
+          providers.map((provider) => [provider.id, provider]),
+        )}
+        recommendedProviderIds={recommendedProviderIds}
+      />
+    );
+    const { queryClient, rerender } = renderWithQueryClient(
+      ui(new Set(["cr-a", "cr-b", "cr-detached", "ordinary"])),
+    );
+    const refreshRecommendations = (ids: ReadonlySet<string>) => {
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          {ui(ids)}
+        </QueryClientProvider>,
+      );
+    };
+
+    expect(cardOrder()).toEqual([
+      "ordinary",
+      "cr-a",
+      "cr-b",
+      "cr-detached",
+      "cr-unmatched-1",
+      "cr-unmatched-2",
+    ]);
+    expect(lastProps("cr-a")?.recommended).toBe(true);
+    expect(lastProps("cr-b")?.recommended).toBe(true);
+    for (const id of ["ordinary", "cr-detached", "cr-unmatched-1"]) {
+      expect(lastProps(id)?.recommended).toBe(false);
+    }
+    expect(handleDragEnd).not.toHaveBeenCalled();
+
+    dropProvider("cr-a", "cr-unmatched-1");
+    dropProvider("cr-a", "ordinary");
+    expect(handleDragEnd).not.toHaveBeenCalled();
+    dropProvider("cr-b", "cr-a");
+    expect(handleDragEnd).toHaveBeenCalledTimes(1);
+    expect(handleDragEnd).toHaveBeenCalledWith(
+      expect.objectContaining({ active: { id: "cr-b" }, over: { id: "cr-a" } }),
+      new Set(["cr-a", "cr-b"]),
+    );
+    handleDragEnd.mockClear();
+
+    refreshRecommendations(new Set(["cr-b"]));
+    expect(cardOrder()).toEqual([
+      "ordinary",
+      "cr-b",
+      "cr-unmatched-1",
+      "cr-detached",
+      "cr-a",
+      "cr-unmatched-2",
+    ]);
+    expect(lastProps("cr-a")?.recommended).toBe(false);
+    refreshRecommendations(new Set());
+    expect(cardOrder()).toEqual(providers.map(({ id }) => id));
+
+    refreshRecommendations(new Set(["cr-a", "cr-b"]));
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Search providers" }),
+      {
+        target: { value: "search relay" },
+      },
+    );
+    expect(cardOrder()).toEqual(["cr-a", "cr-unmatched-1"]);
+    expect(handleDragEnd).not.toHaveBeenCalled();
+  });
+
+  it("keeps failover priority and sorts only the candidates outside the queue", () => {
+    const providers = [
+      "queue-ordinary",
+      "queue-rec",
+      "rest-ordinary",
+      "rest-rec",
+    ].map((id) => createProvider({ id, meta: { cloudrelay: {} } }));
+    const handleDragEnd = vi.fn();
+    useDragSortMock.mockReturnValue({
+      sortedProviders: providers,
+      sensors: [],
+      handleDragEnd,
+    });
+    renderWithQueryClient(
+      <ProviderList
+        {...baseProps}
+        appId="codex"
+        providers={Object.fromEntries(providers.map((item) => [item.id, item]))}
+        recommendedProviderIds={new Set(["queue-rec", "rest-rec"])}
+        switchMode={switchMode({
+          active: "route",
+          view: "route",
+          routeId: "queue-ordinary",
+          failoverOn: true,
+          queue: ["queue-ordinary", "queue-rec"],
+        })}
+      />,
+    );
+
+    expect(cardOrder()).toEqual([
+      "queue-ordinary",
+      "queue-rec",
+      "rest-rec",
+      "rest-ordinary",
+    ]);
+    expect(lastProps("queue-ordinary")?.presentation.chips).toContainEqual(
+      expect.objectContaining({ key: "priority", label: "P1" }),
+    );
+    expect(lastProps("queue-rec")?.presentation.chips).toContainEqual(
+      expect.objectContaining({ key: "priority", label: "P2" }),
+    );
+    expect(lastProps("queue-rec")?.recommended).toBe(true);
+    expect(handleDragEnd).not.toHaveBeenCalled();
+    dropProvider("rest-rec", "queue-rec");
+    expect(handleDragEnd).not.toHaveBeenCalled();
+    dropProvider("queue-rec", "queue-ordinary");
+    expect(handleDragEnd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        active: { id: "queue-rec" },
+        over: { id: "queue-ordinary" },
+      }),
+      undefined,
+    );
+  });
+
+  it("keeps installed and available Kimi providers in their own sections", () => {
+    const providers = [
+      createProvider({ id: "available-ordinary", meta: { cloudrelay: {} } }),
+      createProvider({
+        id: "installed-ordinary",
+        meta: { cloudrelay: {}, liveConfigManaged: true },
+      }),
+      createProvider({ id: "available-rec", meta: { cloudrelay: {} } }),
+      createProvider({
+        id: "installed-rec",
+        meta: { cloudrelay: {}, liveConfigManaged: true },
+      }),
     ];
     useDragSortMock.mockReturnValue({
       sortedProviders: providers,
@@ -275,27 +461,18 @@ describe("ProviderList Component", () => {
     renderWithQueryClient(
       <ProviderList
         {...baseProps}
-        appId="codex"
-        switchMode={switchMode()}
-        providers={Object.fromEntries(
-          providers.map((provider) => [provider.id, provider]),
-        )}
-        recommendedProviderIds={
-          new Set(["cr-a", "cr-b", "cr-detached", "ordinary"])
-        }
+        appId="kimi"
+        providers={Object.fromEntries(providers.map((item) => [item.id, item]))}
+        recommendedProviderIds={new Set(["available-rec", "installed-rec"])}
       />,
     );
 
-    expect(lastProps("cr-a")?.recommended).toBe(true);
-    expect(lastProps("cr-b")?.recommended).toBe(true);
-    for (const id of ["ordinary", "cr-detached", "cr-unmatched"]) {
-      expect(lastProps(id)?.recommended).toBe(false);
-    }
-    expect(
-      screen
-        .getAllByTestId(/^provider-card-/)
-        .map((card) => card.dataset.testid),
-    ).toEqual(providers.map(({ id }) => `provider-card-${id}`));
+    expect(cardOrder()).toEqual([
+      "installed-rec",
+      "installed-ordinary",
+      "available-rec",
+      "available-ordinary",
+    ]);
   });
 
   it.each([
