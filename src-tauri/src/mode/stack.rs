@@ -326,6 +326,21 @@ fn mapped_models(env: &Map<String, Value>) -> Vec<Found> {
     found
 }
 
+pub(crate) fn claude_mapped_models(settings: &Value) -> Vec<ClaudeStackModel> {
+    settings
+        .get("env")
+        .and_then(Value::as_object)
+        .map(mapped_models)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|entry| ClaudeStackModel {
+            model: entry.model,
+            display_name: entry.name,
+            one_m: entry.one_m,
+        })
+        .collect()
+}
+
 /// 给找到的模型加上前缀、显示名和窗口。非 1M 模型的窗口是行里的
 /// `CLAUDE_CODE_MAX_CONTEXT_TOKENS`（Claude Code 只有一个全局窗口，没法按模型设），没有是 200K。
 fn stack_models(key: &str, provider: &Provider, found: Vec<Found>) -> Vec<StackModel> {

@@ -172,6 +172,268 @@ fn cloudrelay_compat_model_selection_falls_back_to_chat() {
 
 #[test]
 #[serial]
+fn cloudrelay_sync_backfills_codex_and_claude_model_catalogs() {
+    let _home = TestHome::new();
+    let state = AppState::new(Arc::new(Database::memory().unwrap()));
+    let base = "https://relay.example";
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai", "maskedKey": "••••",
+        "status": "active", "allowMessagesDispatch": true
+    }))
+    .unwrap();
+    let catalog = CloudRelayCatalog {
+        account: Some(crate::services::cloudrelay::CloudRelayAccount {
+            id: "1".into(),
+            email: "test@example.test".into(),
+        }),
+        keys: vec![key.clone()],
+        model_base_url: Some(base.into()),
+        generation: 0,
+        persistent: true,
+    };
+    let discovered = compatibility::parse_models(&json!({"data": [
+        {"id": "gpt-first", "displayName": "First", "supported_endpoint_types": ["openai-responses", "anthropic-messages"]},
+        {"id": "gpt-second", "displayName": "Second", "supported_endpoint_types": ["openai-responses", "anthropic-messages"]},
+        {"id": "gpt-chat-only", "supported_endpoint_types": ["openai-chat"]}
+    ]}));
+    let id = card_id(state.cloudrelay.account_origin(), "1", &key.id);
+    let mut codex_before = project(
+        &AppType::Codex,
+        &id,
+        &key,
+        base,
+        Protocol::Responses,
+        &discovered,
+    );
+    codex_before
+        .settings_config
+        .as_object_mut()
+        .unwrap()
+        .remove("modelCatalog");
+    state
+        .db
+        .save_provider(&AppType::Codex, &codex_before)
+        .unwrap();
+    let mut claude_before = project(
+        &AppType::Claude,
+        &id,
+        &key,
+        base,
+        Protocol::Messages,
+        &discovered,
+    );
+    claude_before.meta.as_mut().unwrap().stack_models = None;
+    state
+        .db
+        .save_provider(&AppType::Claude, &claude_before)
+        .unwrap();
+
+    let models = HashMap::from([(
+        id.clone(),
+        CachedModels {
+            reference: "fixture-reference".into(),
+            obtained: Instant::now(),
+            models: HashMap::from([("/v1/models".into(), discovered)]),
+        },
+    )]);
+    publish_catalog(&state, &catalog, &models).unwrap();
+
+    let codex = state
+        .db
+        .get_provider_by_id(&id, &AppType::Codex)
+        .unwrap()
+        .unwrap();
+    let claude = state
+        .db
+        .get_provider_by_id(&id, &AppType::Claude)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        codex.settings_config["config"],
+        codex_before.settings_config["config"]
+    );
+    assert_eq!(
+        claude.settings_config["env"],
+        claude_before.settings_config["env"]
+    );
+    let expected = json!([
+        {"model": "gpt-first", "displayName": "First"},
+        {"model": "gpt-second", "displayName": "Second"}
+    ]);
+    let synced_models = |codex: &Provider, claude: &Provider| {
+        (
+            codex.settings_config["modelCatalog"]["models"].clone(),
+            serde_json::to_value(&claude.meta.as_ref().unwrap().stack_models).unwrap(),
+        )
+    };
+    assert_eq!(synced_models(&codex, &claude), (expected.clone(), expected));
+
+    let mut desktop = state
+        .db
+        .get_provider_by_id(&id, &AppType::ClaudeDesktop)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        managed_meta(&desktop).unwrap().protocol,
+        Some(Protocol::Responses)
+    );
+    let routes = &mut desktop.meta.as_mut().unwrap().claude_desktop_model_routes;
+    let mut second = routes.remove("claude-relay-2").unwrap();
+    second.supports_1m = Some(true);
+    routes.insert("claude-haiku-custom".into(), second);
+
+    // Editing only the note enables the existing fallback when discovery fails.
+    let mut saved = [
+        (AppType::Codex, codex),
+        (AppType::Claude, claude),
+        (AppType::ClaudeDesktop, desktop),
+    ];
+    for (app, provider) in &mut saved {
+        let mut draft = provider.clone();
+        draft.notes = Some("A local note".into());
+        let local_edits = edits::diff_provider(
+            app,
+            provider,
+            &draft,
+            crate::provider::CloudRelayEditScope::Direct,
+        )
+        .unwrap();
+        provider.notes = draft.notes;
+        provider
+            .meta
+            .as_mut()
+            .unwrap()
+            .cloudrelay
+            .as_mut()
+            .unwrap()
+            .local_edits = Some(local_edits);
+        state.db.save_provider(app, provider).unwrap();
+    }
+    publish_catalog(&state, &catalog, &HashMap::new()).unwrap();
+    for (app, before) in saved {
+        let after = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        assert_eq!(after.notes, before.notes, "{app}");
+        assert_eq!(after.settings_config, before.settings_config, "{app}");
+        assert_eq!(
+            after.meta.as_ref().unwrap().stack_models,
+            before.meta.as_ref().unwrap().stack_models,
+            "{app}"
+        );
+        assert_eq!(
+            after.meta.as_ref().unwrap().claude_desktop_model_routes,
+            before.meta.as_ref().unwrap().claude_desktop_model_routes,
+            "{app}"
+        );
+        assert_eq!(
+            managed_meta(&after).unwrap().protocol,
+            managed_meta(&before).unwrap().protocol
+        );
+    }
+}
+
+#[test]
+fn cloudrelay_legacy_desktop_leaf_edit_retains_only_its_original_route() {
+    use crate::provider::{
+        CloudRelayEditScope, CloudRelayEditSegment, CloudRelayFieldEdit, CloudRelayLocalEdits,
+        CloudRelayModelSeed,
+    };
+
+    let app = AppType::ClaudeDesktop;
+    let base = "https://relay.example";
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "anthropic",
+        "maskedKey": "••••", "status": "active"
+    }))
+    .unwrap();
+    let projection = |protocol, ids: &[&str]| {
+        let entries: Vec<_> = ids.iter().map(|id| json!({"id": id})).collect();
+        let models = compatibility::parse_models(&json!({"data": entries}));
+        project(&app, "fixture", &key, base, protocol, &models)
+    };
+    let path = |keys: &[&str]| {
+        keys.iter()
+            .map(|key| CloudRelayEditSegment::Key { key: (*key).into() })
+            .collect()
+    };
+    let edited = "claude-sonnet-edited";
+    let removed = "claude-sonnet-removed";
+    let untouched = "claude-sonnet-untouched";
+    let current = "claude-sonnet-current";
+    let mut saved = projection(Protocol::Messages, &[edited, untouched]);
+    let meta = saved.meta.as_mut().unwrap();
+    let old_route = meta.claude_desktop_model_routes.get_mut(edited).unwrap();
+    old_route.supports_1m = Some(true);
+    let old_route = old_route.clone();
+    meta.cloudrelay.as_mut().unwrap().local_edits = Some(CloudRelayLocalEdits {
+        fields: vec![
+            CloudRelayFieldEdit::Set {
+                path: path(&["meta", "claudeDesktopModelRoutes", edited, "supports1m"]),
+                value: json!(true),
+            },
+            CloudRelayFieldEdit::Remove {
+                path: path(&["meta", "claudeDesktopModelRoutes", removed]),
+            },
+        ],
+        ..Default::default()
+    });
+
+    let source = projection(Protocol::Messages, &[current, removed]);
+    let actual = save::apply_projection(
+        &app,
+        source.clone(),
+        &saved,
+        CloudRelayEditScope::Direct,
+        Some(base),
+    )
+    .unwrap();
+    assert_eq!(
+        managed_meta(&actual).unwrap().local_edits,
+        managed_meta(&saved).unwrap().local_edits
+    );
+    let actual_routes = actual.meta.unwrap().claude_desktop_model_routes;
+    assert_eq!(actual_routes.len(), 2);
+    assert_eq!(actual_routes[edited], old_route);
+    assert!(actual_routes.contains_key(current));
+
+    let mut routed_messages = source;
+    routed_messages.meta.as_mut().unwrap().claude_desktop_mode = Some(ClaudeDesktopMode::Proxy);
+    let mut saved_with_seed = saved.clone();
+    saved_with_seed
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits
+        .as_mut()
+        .unwrap()
+        .model_seeds
+        .push(CloudRelayModelSeed {
+            path: path(&["meta", "claudeDesktopModelRoutes", edited]),
+            value: json!(old_route),
+        });
+    for saved in [&saved, &saved_with_seed] {
+        for source in [
+            routed_messages.clone(),
+            projection(Protocol::Responses, &["gpt-current"]),
+        ] {
+            let actual =
+                save::apply_projection(&app, source, saved, CloudRelayEditScope::Route, Some(base))
+                    .unwrap();
+            assert_eq!(
+                managed_meta(&actual).unwrap().local_edits,
+                managed_meta(saved).unwrap().local_edits
+            );
+            let actual_routes = actual.meta.unwrap().claude_desktop_model_routes;
+            assert_eq!(actual_routes.len(), 1);
+            assert!(!actual_routes.contains_key(edited));
+        }
+    }
+}
+
+#[test]
+#[serial]
 fn cloudrelay_activation_restores_the_route_projection_after_logout() {
     let _home = TestHome::new();
     let state = AppState::new(Arc::new(Database::memory().unwrap()));

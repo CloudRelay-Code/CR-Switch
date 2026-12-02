@@ -25,7 +25,8 @@ use crate::app_config::AppType;
 use crate::error::AppError;
 use crate::live::engine::DeviceStore;
 use crate::provider::{
-    ClaudeDesktopMode, ClaudeDesktopModelRoute, CloudRelayProviderMeta, Provider, ProviderMeta,
+    ClaudeDesktopMode, ClaudeDesktopModelRoute, ClaudeStackModel, CloudRelayProviderMeta, Provider,
+    ProviderMeta,
 };
 use crate::store::AppState;
 use crate::sync_utils::MutexExt;
@@ -160,6 +161,44 @@ fn compatible_models(
 
 fn local_models(app: &AppType, provider: &Provider) -> Vec<Model> {
     let settings = &provider.settings_config;
+    let catalog_models: Option<Vec<_>> = match app {
+        AppType::Codex => settings
+            .pointer("/modelCatalog/models")
+            .and_then(Value::as_array)
+            .map(|models| {
+                models
+                    .iter()
+                    .map(|model| {
+                        json!({
+                            "id": model.get("model"),
+                            "displayName": model.get("displayName").or_else(|| model.get("display_name")),
+                        })
+                    })
+                    .collect()
+            }),
+        AppType::Claude => provider
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.stack_models.as_ref())
+            .map(|models| {
+                models
+                    .iter()
+                    .map(|model| json!({"id": model.model, "displayName": model.display_name}))
+                    .collect()
+            }),
+        _ => None,
+    };
+    if let Some(mut models) = catalog_models {
+        // Keep the source's default. Local edits then restore any selected model order or removal.
+        if let Some(primary) = managed_meta(provider).and_then(|meta| meta.native_model.as_deref())
+        {
+            match models.iter().position(|model| model["id"] == primary) {
+                Some(index) => models[..=index].rotate_right(1),
+                None => models.insert(0, json!({"id": primary})),
+            }
+        }
+        return compatibility::parse_models(&json!({"data": models}));
+    }
     let ids: Vec<String> = if let Some(models) = settings.get("models").and_then(Value::as_array) {
         models
             .iter()
@@ -190,6 +229,40 @@ fn local_models(app: &AppType, provider: &Provider) -> Vec<Model> {
     )
 }
 
+struct CompatibleModelSelection {
+    protocol: Protocol,
+    models: Vec<Model>,
+    from_saved: bool,
+}
+
+impl CompatibleModelSelection {
+    fn project(
+        &self,
+        app: &AppType,
+        id: &str,
+        key: &CloudRelayKey,
+        base: &str,
+        saved: Option<&Provider>,
+    ) -> Provider {
+        let mut provider = project(app, id, key, base, self.protocol, &self.models);
+        if self.from_saved && app == &AppType::ClaudeDesktop {
+            let saved_routes = saved
+                .filter(|saved| {
+                    managed_meta(saved).and_then(|meta| meta.protocol) == Some(self.protocol)
+                })
+                .and_then(|saved| saved.meta.as_ref())
+                .map(|meta| &meta.claude_desktop_model_routes)
+                .filter(|routes| !routes.is_empty());
+            if let (Some(routes), Some(meta)) = (saved_routes, provider.meta.as_mut()) {
+                // Only fresh discovery can generate a replacement catalogue. Keep every stored
+                // alias, label and capability when recovering this transport from local edits.
+                meta.claude_desktop_model_routes.clone_from(routes);
+            }
+        }
+        provider
+    }
+}
+
 fn compatible_models_for_provider(
     app: &AppType,
     catalog: &CloudRelayCatalog,
@@ -197,22 +270,26 @@ fn compatible_models_for_provider(
     models: Option<&ModelsByEndpoint>,
     routing: bool,
     saved: Option<&Provider>,
-) -> Result<(Protocol, Vec<Model>), Reason> {
-    let result = compatible_models(app, catalog, key, models, routing);
-    if !matches!(
-        result,
-        Err(Reason::NoCompatibleModel | Reason::ModelCatalogUnavailable)
-    ) {
-        return result;
-    }
+) -> Result<CompatibleModelSelection, Reason> {
+    let reason = match compatible_models(app, catalog, key, models, routing) {
+        Ok((protocol, models)) => {
+            return Ok(CompatibleModelSelection {
+                protocol,
+                models,
+                from_saved: false,
+            })
+        }
+        Err(reason @ (Reason::NoCompatibleModel | Reason::ModelCatalogUnavailable)) => reason,
+        Err(reason) => return Err(reason),
+    };
     let Some(saved) =
         saved.filter(|saved| managed_meta(saved).is_some_and(|meta| meta.local_edits.is_some()))
     else {
-        return result;
+        return Err(reason);
     };
     let models = local_models(app, saved);
     if models.is_empty() {
-        return result;
+        return Err(reason);
     }
     let allowed = key_protocols(app, catalog, key, routing)?;
     let protocol = managed_meta(saved)
@@ -220,7 +297,11 @@ fn compatible_models_for_provider(
         .filter(|protocol| allowed.contains(protocol))
         .or_else(|| allowed.first().copied())
         .ok_or(Reason::UnsupportedProtocol)?;
-    Ok((protocol, models))
+    Ok(CompatibleModelSelection {
+        protocol,
+        models,
+        from_saved: true,
+    })
 }
 
 pub(crate) fn key_compatibility(
@@ -332,7 +413,7 @@ pub(crate) async fn editor_models(
     )
     .await
     .ok_or_else(|| AppError::Config(reason_code(Reason::ModelCatalogUnavailable)))?;
-    let (_, models) = compatible_models_for_provider(
+    let selected = compatible_models_for_provider(
         app,
         &catalog,
         key,
@@ -351,7 +432,8 @@ pub(crate) async fn editor_models(
         .entries
         .lock_recover()
         .insert(provider_id.into(), cached);
-    let mut result: Vec<_> = models
+    let mut result: Vec<_> = selected
+        .models
         .into_iter()
         .map(|model| crate::services::model_fetch::FetchedModel {
             id: model.id,
@@ -976,7 +1058,7 @@ fn prepare(
         .db
         .get_provider_by_id(&provider.id, app)?
         .unwrap_or_else(|| provider.clone());
-    let (protocol, models) = compatible_models_for_provider(
+    let selected = compatible_models_for_provider(
         app,
         &catalog,
         key,
@@ -985,13 +1067,12 @@ fn prepare(
         Some(&saved),
     )
     .map_err(|reason| AppError::Config(reason_code(reason)))?;
-    let mut projection = project(
+    let mut projection = selected.project(
         app,
         &provider.id,
         key,
         &credential.model_base_url,
-        protocol,
-        &models,
+        Some(&saved),
     );
     projection.created_at = provider.created_at;
     projection.sort_index = provider.sort_index;
@@ -1232,11 +1313,11 @@ fn publish_catalog(
                 );
             }
             for (id, (key, result)) in &candidates {
-                let Ok((protocol, discovered)) = result else {
+                let Ok(selected) = result else {
                     continue;
                 };
-                let mut provider = project(&app, id, key, base, *protocol, discovered);
                 let previous = saved.shift_remove(id);
+                let mut provider = selected.project(&app, id, key, base, previous.as_ref());
                 let placement = active_placement(&placements, &app, id);
                 let local = previous.as_ref().or(placement.map(|row| &row.projection));
                 let scope = match placement.map(|row| row.kind) {
@@ -1252,7 +1333,7 @@ fn publish_catalog(
                 }
                 let effective_protocol = managed_meta(&provider)
                     .and_then(|meta| meta.protocol)
-                    .unwrap_or(*protocol);
+                    .unwrap_or(selected.protocol);
                 let requires_routing =
                     !compatibility::native_protocols(&app).contains(&effective_protocol);
                 if requires_routing {
@@ -1458,6 +1539,17 @@ fn project(
                         )
                     })
                     .collect();
+            } else {
+                meta.stack_models = Some(
+                    models
+                        .iter()
+                        .map(|model| ClaudeStackModel {
+                            model: model.id.clone(),
+                            display_name: Some(model.label.clone()),
+                            one_m: false,
+                        })
+                        .collect(),
+                );
             }
             let endpoint = if protocol == Protocol::Messages {
                 &base
@@ -1476,7 +1568,11 @@ fn project(
             model_provider["name"] = toml_edit::value("CloudRelay");
             model_provider["base_url"] = toml_edit::value(versioned.as_str());
             model_provider["wire_api"] = toml_edit::value("responses");
-            json!({"auth": {}, "config": config.to_string()})
+            let catalog: Vec<_> = models
+                .iter()
+                .map(|model| json!({"model": model.id, "displayName": model.label}))
+                .collect();
+            json!({"auth": {}, "config": config.to_string(), "modelCatalog": {"models": catalog}})
         }
         AppType::GrokBuild => {
             let mut config = toml_edit::DocumentMut::new();

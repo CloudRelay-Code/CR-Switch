@@ -183,23 +183,28 @@ function createRouteRow(row: RouteRowValues): RouteRow {
 
 function initialRouteRows(
   routes: Record<string, ClaudeDesktopModelRoute> | undefined,
+  keepStoredIds = false,
 ): RouteRow[] {
   const usedRoutes = new Set(
     Object.keys(routes ?? {}).filter((route) => isClaudeSafeRoute(route)),
   );
+  const entries = Object.entries(routes ?? {});
+  if (keepStoredIds) {
+    entries.sort(([first], [second]) =>
+      first.localeCompare(second, undefined, { numeric: true }),
+    );
+  }
 
-  return Object.entries(routes ?? {}).map(([route, value]) => {
-    const routeId = isClaudeSafeRoute(route)
-      ? route
-      : fallbackCatalogRouteId(usedRoutes);
+  return entries.map(([route, value]) => {
+    const needsSafeId = !keepStoredIds && !isClaudeSafeRoute(route);
+    const routeId = needsSafeId ? fallbackCatalogRouteId(usedRoutes) : route;
     usedRoutes.add(routeId);
 
     return createRouteRow({
       route: routeId,
       model: value.model ?? "",
       labelOverride:
-        value.labelOverride ??
-        (!isClaudeSafeRoute(route) ? value.model || route : ""),
+        value.labelOverride ?? (needsSafeId ? value.model || route : ""),
       supports1m: value.supports1m ?? false,
     });
   });
@@ -319,6 +324,14 @@ export function ClaudeDesktopProviderForm({
     return initialMode === "direct" ? rows : [];
   });
   const [proxyRoutes, setProxyRoutes] = useState<RouteRow[]>(() => {
+    // The backend resolves the imported aliases when publishing the catalog.
+    // Retain their stored IDs for field-level edits across CloudRelay syncs.
+    if (cloudRelay) {
+      return initialRouteRows(
+        initialData?.meta?.claudeDesktopModelRoutes,
+        true,
+      );
+    }
     const rows = initialRouteRows(initialData?.meta?.claudeDesktopModelRoutes);
     // proxy 模式归一化成固定四档；但初始无任何 route 时保持空数组，交给 seed
     // effect 用默认路由回填（默认 1M 声明、ANTHROPIC_MODEL 预填），避免过早
@@ -432,6 +445,7 @@ export function ClaudeDesktopProviderForm({
     isOAuthProviderType(activeProviderType);
   const effectiveMode: "direct" | "proxy" = usesManagedOAuth ? "proxy" : mode;
   const needsModelMapping = effectiveMode === "proxy";
+  const usesImportedRouteCatalog = needsModelMapping && Boolean(cloudRelay);
   const routes = needsModelMapping ? proxyRoutes : directRoutes;
   const setRoutes = needsModelMapping ? setProxyRoutes : setDirectRoutes;
 
@@ -568,7 +582,7 @@ export function ClaudeDesktopProviderForm({
     if (!checked) {
       setIsFullUrl(false);
     }
-    if (checked) {
+    if (checked && !cloudRelay) {
       // 切到 proxy：只恢复/初始化映射模式自己的固定四档，不复用直连模型列表。
       setProxyRoutes((current) => {
         // 默认路由（默认 1M 声明、ANTHROPIC_MODEL 预填）异步加载完成前，若当前
@@ -868,20 +882,16 @@ export function ClaudeDesktopProviderForm({
       return;
     }
 
-    let routeEntries = routes
+    const routeEntries = routes
       .map((route) => ({
         ...route,
-        route: route.route.trim(),
+        route: usesImportedRouteCatalog ? route.route : route.route.trim(),
         model: route.model.trim(),
         labelOverride: route.labelOverride.trim(),
       }))
       .filter((route) => route.route || route.model);
 
     if (effectiveMode === "proxy") {
-      // 固定四档（Sonnet / Opus / Fable / Haiku），route_id 由 UI 生成、恒合法，
-      // 因此只要求至少填一个实际请求模型；留空档继承第一个已填档（Sonnet 优先），
-      // 对齐 Claude Code 的兜底，保证落库四档齐全、子 agent 不会找不到模型。
-      // 某档可单独填 copilot-fusion-auto 走 /auto，其余档照常填具体模型。
       const primary = routeEntries.find((route) => route.model);
       if (!primary) {
         toast.error(
@@ -891,8 +901,9 @@ export function ClaudeDesktopProviderForm({
         );
         return;
       }
+      // 普通映射的四个角色留空时沿用首个已填写的模型。CloudRelay 的空条目由运行时跳过。
       for (const route of routeEntries) {
-        if (!route.model) {
+        if (!usesImportedRouteCatalog && !route.model) {
           route.model = primary.model;
           if (!route.labelOverride) {
             route.labelOverride = primary.labelOverride || primary.model;
@@ -934,19 +945,41 @@ export function ClaudeDesktopProviderForm({
           [apiKeyField]: apiKey.trim(),
         };
 
-    const routeMap = routeEntries.reduce<
-      Record<string, ClaudeDesktopModelRoute>
-    >((acc, route) => {
-      acc[route.route] = {
-        model:
-          effectiveMode === "direct" ? route.route : route.model || route.route,
-        labelOverride:
-          route.labelOverride ||
-          (effectiveMode === "proxy" ? route.model : undefined),
-        supports1m: route.supports1m || undefined,
-      };
-      return acc;
-    }, {});
+    const routeMap: Record<string, ClaudeDesktopModelRoute> =
+      Object.fromEntries(
+        routeEntries.map((route) => {
+          if (usesImportedRouteCatalog) {
+            const original =
+              initialData?.meta?.claudeDesktopModelRoutes?.[route.route];
+            const modelRoute: ClaudeDesktopModelRoute = {
+              ...original,
+              model:
+                route.model === original?.model.trim()
+                  ? original.model
+                  : route.model,
+            };
+            if (
+              route.labelOverride !== (original?.labelOverride?.trim() ?? "")
+            ) {
+              modelRoute.labelOverride = route.labelOverride || undefined;
+            }
+            if (route.supports1m !== (original?.supports1m ?? false)) {
+              modelRoute.supports1m = route.supports1m || undefined;
+            }
+            return [route.route, modelRoute];
+          }
+          return [
+            route.route,
+            {
+              model: needsModelMapping ? route.model : route.route,
+              labelOverride:
+                route.labelOverride ||
+                (needsModelMapping ? route.model : undefined),
+              supports1m: route.supports1m || undefined,
+            },
+          ];
+        }),
+      );
 
     // Gemini format takes precedence in backend auth detection. Clear it only
     // when saving Copilot, keeping the local selection if the URL changes back.
@@ -1305,19 +1338,23 @@ export function ClaudeDesktopProviderForm({
                           })}
                         </Button>
                       </div>
-                      <p className="text-xs leading-relaxed text-fg-2">
-                        {t("claudeDesktop.routeMapHint", {
-                          defaultValue:
-                            "为 Sonnet、Opus、Haiku 三档分别填写实际请求模型；菜单显示名可写 DeepSeek、Kimi 等品牌名。留空的档会自动沿用 Sonnet（或第一个已填档）的模型，确保子 agent 调用的 Haiku 始终可用。",
-                        })}
-                      </p>
+                      {!usesImportedRouteCatalog && (
+                        <p className="text-xs leading-relaxed text-fg-2">
+                          {t("claudeDesktop.routeMapHint", {
+                            defaultValue:
+                              "为 Sonnet、Opus、Haiku 三档分别填写实际请求模型；菜单显示名可写 DeepSeek、Kimi 等品牌名。留空的档会自动沿用 Sonnet（或第一个已填档）的模型，确保子 agent 调用的 Haiku 始终可用。",
+                          })}
+                        </p>
+                      )}
                     </div>
 
                     <div className="hidden grid-cols-[140px_1fr_1fr_116px] gap-2 px-1 text-xs font-medium text-fg-2 md:grid">
                       <span>
-                        {t("claudeDesktop.routeModelLabel", {
-                          defaultValue: "模型角色",
-                        })}
+                        {usesImportedRouteCatalog
+                          ? t("openclawConfig.modelCatalog.alias")
+                          : t("claudeDesktop.routeModelLabel", {
+                              defaultValue: "模型角色",
+                            })}
                       </span>
                       <span>
                         {t("claudeDesktop.labelOverrideLabel", {
@@ -1367,8 +1404,17 @@ export function ClaudeDesktopProviderForm({
                           key={route.rowId}
                           className="grid grid-cols-1 gap-2 md:grid-cols-[140px_1fr_1fr_116px]"
                         >
-                          <div className="flex h-9 items-center rounded-md border border-input bg-subtle px-3 text-sm font-medium text-fg-2">
-                            {roleLabel}
+                          <div
+                            className="flex h-9 min-w-0 items-center rounded-md border border-input bg-subtle px-3 text-sm font-medium text-fg-2"
+                            title={
+                              usesImportedRouteCatalog ? route.route : undefined
+                            }
+                          >
+                            <span className="truncate">
+                              {usesImportedRouteCatalog
+                                ? route.route
+                                : roleLabel}
+                            </span>
                           </div>
                           <ImeSafeInput
                             value={route.labelOverride}

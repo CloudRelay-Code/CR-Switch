@@ -121,26 +121,31 @@ fn source_projection(
         kind == PlacementKind::Route,
         Some(saved),
     );
-    let Ok((candidate, mut models)) = selected else {
+    let Ok(mut selected) = selected else {
         return Ok(fallback());
     };
-    let protocol = applied
+    if let Some(protocol) = applied
         .and_then(|row| managed_meta(&row.projection))
         .and_then(|meta| meta.protocol)
-        .unwrap_or(candidate);
-    if let (Some(platform), Some(cache)) = (key.platform.as_deref(), &cached) {
-        if let Some(list) = cache.models.get(model_catalog_path(platform, protocol)) {
-            let matching: Vec<_> = list
-                .iter()
-                .filter(|model| compatibility::match_model(app, platform, protocol, model))
-                .cloned()
-                .collect();
-            if !matching.is_empty() {
-                models = matching;
-            } else if protocol != candidate {
-                return Ok(fallback());
-            }
+        .filter(|protocol| *protocol != selected.protocol)
+    {
+        let Some((platform, cache)) = key.platform.as_deref().zip(cached.as_ref()) else {
+            return Ok(fallback());
+        };
+        let Some(list) = cache.models.get(model_catalog_path(platform, protocol)) else {
+            return Ok(fallback());
+        };
+        let matching: Vec<_> = list
+            .iter()
+            .filter(|model| compatibility::match_model(app, platform, protocol, model))
+            .cloned()
+            .collect();
+        if matching.is_empty() {
+            return Ok(fallback());
         }
+        selected.protocol = protocol;
+        selected.models = matching;
+        selected.from_saved = false;
     }
     let base = applied
         .map(|row| row.model_base_url.as_str())
@@ -148,7 +153,7 @@ fn source_projection(
     let Some(base) = base else {
         return Ok(fallback());
     };
-    let mut source = project(app, &saved.id, key, base, protocol, &models);
+    let mut source = selected.project(app, &saved.id, key, base, Some(saved));
     source.created_at = saved.created_at;
     source.sort_index = saved.sort_index;
     source
@@ -777,12 +782,15 @@ pub(crate) fn save_from_editor(
 
 pub(super) fn apply_projection(
     app: &AppType,
-    source: Provider,
+    mut source: Provider,
     saved: &Provider,
     scope: CloudRelayEditScope,
     model_base_url: Option<&str>,
 ) -> Result<Provider, AppError> {
     let original = managed_meta(&source).and_then(|meta| meta.protocol);
+    if app == &AppType::Claude {
+        include_claude_role_models(&mut source, saved, scope)?;
+    }
     let mut provider = edits::apply_provider(app, source, saved, scope)?;
     derive_model(app, &mut provider)?;
     let protocol = managed_meta(&provider).and_then(|meta| meta.protocol);
@@ -853,6 +861,65 @@ pub(super) fn apply_projection(
         }
     }
     Ok(provider)
+}
+
+fn include_claude_role_models(
+    source: &mut Provider,
+    saved: &Provider,
+    scope: CloudRelayEditScope,
+) -> Result<(), AppError> {
+    let Some(models) = source
+        .meta
+        .as_mut()
+        .and_then(|meta| meta.stack_models.as_mut())
+    else {
+        return Ok(());
+    };
+    let Some(local) = managed_meta(saved).and_then(|meta| meta.local_edits.as_ref()) else {
+        return Ok(());
+    };
+    // 旧卡可能只配置了角色映射。先把它们补进站点目录，再重放用户对目录的编辑和删除。
+    let mut mapped = json!({"settingsConfig": {"env": source.settings_config.get("env")}});
+    for edit in local
+        .fields
+        .iter()
+        .chain(local.scoped_fields.get(&scope).into_iter().flatten())
+    {
+        if matches!(edits::field_path(edit),
+            [CloudRelayEditSegment::Key { key: settings }, CloudRelayEditSegment::Key { key: env }, ..]
+                if settings == "settingsConfig" && env == "env")
+        {
+            edits::apply_field(&mut mapped, edit)?;
+        }
+    }
+
+    for (priority, role_model) in
+        crate::mode::stack::claude_mapped_models(&mapped["settingsConfig"])
+            .into_iter()
+            .enumerate()
+    {
+        let index = match models.iter().position(|entry| {
+            crate::proxy::model_mapper::strip_one_m_suffix_for_upstream(&entry.model).trim()
+                == role_model.model
+        }) {
+            Some(index) => {
+                let entry = &mut models[index];
+                if role_model.display_name.is_some() {
+                    entry.display_name = role_model.display_name;
+                }
+                entry.one_m |= role_model.one_m;
+                index
+            }
+            None => {
+                models.push(role_model);
+                models.len() - 1
+            }
+        };
+        if priority == 0 {
+            models[..=index].rotate_right(1);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn derive_model(app: &AppType, provider: &mut Provider) -> Result<(), AppError> {

@@ -255,6 +255,200 @@ fn managed_provider(settings: Value) -> Provider {
     provider
 }
 
+fn claude_with_stack_models(models: Value) -> Provider {
+    let mut provider = managed_provider(json!({"env": {"ANTHROPIC_MODEL": "a"}}));
+    provider.meta.as_mut().unwrap().stack_models = serde_json::from_value(models).unwrap();
+    provider
+}
+
+#[test]
+fn cloudrelay_edit_claude_stack_models_merge_by_id_after_catalog_refresh() {
+    let app = AppType::Claude;
+    let scope = CloudRelayEditScope::Route;
+    let before = claude_with_stack_models(json!([
+        {"model": "a", "displayName": "Original"},
+        {"model": "b"}
+    ]));
+    let edited = claude_with_stack_models(json!([{"model": "a", "displayName": "Custom"}]));
+    let edits = diff_provider(&app, &before, &edited, scope).unwrap();
+    let refreshed = claude_with_stack_models(json!([
+        {"model": "c"},
+        {"model": "b"},
+        {"model": "a", "displayName": "New upstream label", "oneM": true}
+    ]));
+    let actual = apply_delta(&app, &refreshed, &edits, scope).unwrap();
+    assert_eq!(
+        serde_json::to_value(actual.meta.unwrap().stack_models).unwrap(),
+        json!([{"model": "c"}, {"model": "a", "displayName": "Custom", "oneM": true}]),
+    );
+}
+
+#[test]
+fn cloudrelay_edit_explicitly_empty_claude_stack_list_stays_empty() {
+    let app = AppType::Claude;
+    let scope = CloudRelayEditScope::Route;
+    let before = claude_with_stack_models(json!([{"model": "a"}]));
+    let cleared = claude_with_stack_models(json!([]));
+    let edits = diff_provider(&app, &before, &cleared, scope).unwrap();
+    let refreshed = claude_with_stack_models(json!([{"model": "a"}, {"model": "new"}]));
+    let actual = apply_delta(&app, &refreshed, &edits, scope).unwrap();
+    assert_eq!(actual.meta.unwrap().stack_models.unwrap(), vec![]);
+}
+
+#[test]
+fn cloudrelay_backfill_preserves_legacy_claude_stack_default() {
+    let app = AppType::Claude;
+    let scope = CloudRelayEditScope::Route;
+    let legacy = claude_with_stack_models(Value::Null);
+    let mut saved = legacy.clone();
+    saved.settings_config["env"]["ANTHROPIC_MODEL"] = json!("custom[1m]");
+    let edits = diff_provider(&app, &legacy, &saved, scope).unwrap();
+    saved
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(edits);
+
+    let source = claude_with_stack_models(json!([{"model": "a"}, {"model": "b"}]));
+    let actual =
+        super::super::save::apply_projection(&app, source.clone(), &saved, scope, None).unwrap();
+    assert_eq!(
+        actual.settings_config["env"]["ANTHROPIC_MODEL"],
+        "custom[1m]"
+    );
+    assert_eq!(
+        serde_json::to_value(actual.meta.unwrap().stack_models).unwrap(),
+        json!([{"model": "custom", "oneM": true}, {"model": "a"}, {"model": "b"}]),
+    );
+
+    let saved_edits = saved
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits
+        .as_mut()
+        .unwrap();
+    saved_edits.fields.push(CloudRelayFieldEdit::Set {
+        path: vec![key_segment("meta"), key_segment("stackModels")],
+        value: json!([{"model": "b"}]),
+    });
+    let actual = super::super::save::apply_projection(&app, source, &saved, scope, None).unwrap();
+    assert_eq!(
+        serde_json::to_value(actual.meta.unwrap().stack_models).unwrap(),
+        json!([{"model": "b"}]),
+    );
+}
+
+#[test]
+fn cloudrelay_backfill_preserves_legacy_claude_stack_role_default() {
+    let app = AppType::Claude;
+    let scope = CloudRelayEditScope::Route;
+    let legacy = claude_with_stack_models(Value::Null);
+    let mut saved = legacy.clone();
+    saved.settings_config["env"] = json!({
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "b[1M]",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "My default"
+    });
+    let edits = diff_provider(&app, &legacy, &saved, scope).unwrap();
+    saved
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(edits);
+
+    let source = claude_with_stack_models(json!([{"model": "a"}, {"model": "b"}]));
+    let actual = super::super::save::apply_projection(&app, source, &saved, scope, None).unwrap();
+    assert_eq!(
+        serde_json::to_value(actual.meta.unwrap().stack_models).unwrap(),
+        json!([{"model": "b", "displayName": "My default", "oneM": true}, {"model": "a"}]),
+    );
+}
+
+#[test]
+fn cloudrelay_backfill_keeps_claude_role_models_until_explicitly_removed() {
+    let app = AppType::Claude;
+    let scope = CloudRelayEditScope::Route;
+    let legacy = claude_with_stack_models(Value::Null);
+    let mut saved = legacy.clone();
+    saved.settings_config["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"] = json!("my-opus[1m]");
+    saved.settings_config["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL_NAME"] = json!("My Opus");
+    let mut local = diff_provider(&app, &legacy, &saved, scope).unwrap();
+    saved
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(local.clone());
+
+    let source = claude_with_stack_models(json!([{"model": "a"}, {"model": "b"}]));
+    let backfilled =
+        super::super::save::apply_projection(&app, source.clone(), &saved, scope, None).unwrap();
+    assert_eq!(
+        serde_json::to_value(backfilled.meta.unwrap().stack_models).unwrap(),
+        json!([{"model": "a"}, {"model": "b"}, {"model": "my-opus", "displayName": "My Opus", "oneM": true}]),
+    );
+
+    local.fields.push(CloudRelayFieldEdit::Remove {
+        path: vec![
+            key_segment("meta"),
+            key_segment("stackModels"),
+            CloudRelayEditSegment::Model {
+                key: "model".into(),
+                id: "my-opus".into(),
+            },
+        ],
+    });
+    saved
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(local);
+    let backfilled =
+        super::super::save::apply_projection(&app, source, &saved, scope, None).unwrap();
+    assert_eq!(
+        serde_json::to_value(backfilled.meta.unwrap().stack_models).unwrap(),
+        json!([{"model": "a"}, {"model": "b"}]),
+    );
+}
+
+#[test]
+fn cloudrelay_edit_keeps_desktop_models_with_local_edits_when_catalog_drops_them() {
+    let app = AppType::ClaudeDesktop;
+    let scope = CloudRelayEditScope::Route;
+    let provider = |routes: Value| {
+        let mut provider = managed_provider(json!({"env": {"ANTHROPIC_MODEL": "a"}}));
+        provider.meta.as_mut().unwrap().claude_desktop_model_routes =
+            serde_json::from_value(routes).unwrap();
+        provider
+    };
+    let before = provider(json!({
+        "claude-sonnet-a": {"model": "a", "labelOverride": "A"},
+        "claude-sonnet-b": {"model": "b", "labelOverride": "B"},
+    }));
+    let edited = provider(json!({"claude-sonnet-a": {"model": "a", "labelOverride": "Custom A"}}));
+    let edits = diff_provider(&app, &before, &edited, scope).unwrap();
+    let refreshed = provider(json!({"claude-sonnet-b": {"model": "b", "labelOverride": "B"}}));
+    let actual = apply_delta(&app, &refreshed, &edits, scope).unwrap();
+    assert_eq!(
+        actual.meta.unwrap().claude_desktop_model_routes,
+        edited.meta.unwrap().claude_desktop_model_routes
+    );
+}
+
 #[test]
 fn cloudrelay_edit_cumulative_reset_and_parent_removal() {
     let source =

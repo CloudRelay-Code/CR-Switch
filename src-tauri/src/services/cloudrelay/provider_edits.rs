@@ -140,7 +140,9 @@ fn model_key(app: &AppType, path: &[CloudRelayEditSegment]) -> Option<&'static s
     if keys.first() == Some(&"settingsConfig") {
         keys.remove(0);
     }
-    if app == &AppType::Codex && keys == ["modelCatalog", "models"] {
+    if (app == &AppType::Codex && keys == ["modelCatalog", "models"])
+        || (app == &AppType::Claude && keys == ["meta", "stackModels"])
+    {
         return Some("model");
     }
     (keys == ["models"]
@@ -190,7 +192,9 @@ fn diff_tree(
     };
     match (before, edited) {
         (Some(Value::Object(old)), Some(Value::Object(new))) => {
-            let model_collection = matches!(path.last(), Some(CloudRelayEditSegment::Key { key }) if key == "models" || app == &AppType::GrokBuild && key == "model");
+            let model_collection = matches!(path.last(), Some(CloudRelayEditSegment::Key { key }) if key == "models"
+                || app == &AppType::GrokBuild && key == "model"
+                || app == &AppType::ClaudeDesktop && key == "claudeDesktopModelRoutes");
             for key in old
                 .keys()
                 .chain(new.keys().filter(|key| !old.contains_key(*key)))
@@ -209,8 +213,11 @@ fn diff_tree(
                 path.pop();
             }
         }
+        // Claude Stack 显式清空时，停止发布整个目录，包括后来同步到的模型。
         (Some(Value::Array(old)), Some(Value::Array(new)))
-            if model_key(app, path).is_some() && old.iter().chain(new).all(Value::is_object) =>
+            if model_key(app, path).is_some()
+                && (app != &AppType::Claude || !new.is_empty())
+                && old.iter().chain(new).all(Value::is_object) =>
         {
             let key = model_key(app, path).expect("model collection");
             let old_ids = model_ids(old, key)?;
@@ -415,7 +422,7 @@ fn write_value(
     Ok(())
 }
 
-fn apply_field(root: &mut Value, edit: &CloudRelayFieldEdit) -> Result<(), AppError> {
+pub(super) fn apply_field(root: &mut Value, edit: &CloudRelayFieldEdit) -> Result<(), AppError> {
     match edit {
         CloudRelayFieldEdit::Set { path, value } => write_value(root, path, Some(value.clone())),
         CloudRelayFieldEdit::Remove { path } => write_value(root, path, None),
@@ -571,7 +578,7 @@ pub(crate) fn apply_delta(
 
 pub(crate) fn apply_provider(
     app: &AppType,
-    source: Provider,
+    mut source: Provider,
     saved: &Provider,
     scope: CloudRelayEditScope,
 ) -> Result<Provider, AppError> {
@@ -583,7 +590,14 @@ pub(crate) fn apply_provider(
     let Some(edits) = edits else {
         return Ok(source);
     };
-    let mut provider = apply_delta(app, &source, edits, scope)?;
+    let desktop_replay =
+        (app == &AppType::ClaudeDesktop).then(|| desktop_route_replay(&mut source, saved, edits));
+    let mut provider = apply_delta(
+        app,
+        &source,
+        desktop_replay.as_ref().unwrap_or(edits),
+        scope,
+    )?;
     if let Some(meta) = provider
         .meta
         .as_mut()
@@ -592,6 +606,81 @@ pub(crate) fn apply_provider(
         meta.local_edits = Some(edits.clone());
     }
     Ok(provider)
+}
+
+fn desktop_route_key(path: &[CloudRelayEditSegment]) -> Option<&str> {
+    match path {
+        [CloudRelayEditSegment::Key { key: meta }, CloudRelayEditSegment::Key { key: routes }, CloudRelayEditSegment::Key { key: route }, ..]
+            if meta == "meta" && routes == "claudeDesktopModelRoutes" =>
+        {
+            Some(route)
+        }
+        _ => None,
+    }
+}
+
+fn desktop_route_replay(
+    source: &mut Provider,
+    saved: &Provider,
+    edits: &CloudRelayLocalEdits,
+) -> CloudRelayLocalEdits {
+    let mut replay = edits.clone();
+    let (Some(source_meta), Some(saved_meta)) = (source.meta.as_mut(), saved.meta.as_ref()) else {
+        return replay;
+    };
+    let source_protocol = source_meta
+        .cloudrelay
+        .as_ref()
+        .and_then(|meta| meta.protocol);
+    let saved_protocol = saved_meta
+        .cloudrelay
+        .as_ref()
+        .and_then(|meta| meta.protocol);
+    let same_transport = source.id == saved.id
+        && source_protocol.is_some()
+        && source_protocol == saved_protocol
+        && source_meta.api_format == saved_meta.api_format
+        && source_meta.claude_desktop_mode.is_some()
+        && source_meta.claude_desktop_mode == saved_meta.claude_desktop_mode;
+    let routes = &mut source_meta.claude_desktop_model_routes;
+
+    if !same_transport {
+        replay.model_seeds.retain(|seed| {
+            desktop_route_key(&seed.path).is_none_or(|route| routes.contains_key(route))
+        });
+    }
+    replay.fields.retain(|edit| {
+        let path = field_path(edit);
+        let Some(route) = desktop_route_key(path).filter(|_| path.len() > 3) else {
+            return true;
+        };
+        if routes.contains_key(route) {
+            return true;
+        }
+        let route_path = &path[..3];
+        if !same_transport
+            || edits.fields.iter().any(|field| {
+                matches!(field, CloudRelayFieldEdit::Remove { path } if route_path.starts_with(path))
+            })
+        {
+            return false;
+        }
+        if replay
+            .model_seeds
+            .iter()
+            .any(|seed| seed.path.as_slice() == route_path)
+        {
+            return true;
+        }
+        // Older saves recorded a field edit without the full route needed for replay.
+        if let Some(saved_route) = saved_meta.claude_desktop_model_routes.get(route) {
+            routes.insert(route.to_owned(), saved_route.clone());
+            true
+        } else {
+            false
+        }
+    });
+    replay
 }
 
 fn merge_fields(
