@@ -1,4 +1,4 @@
-//! Installation of desktop clients from the approved Wangnov mirror endpoints.
+//! Installation of desktop clients from the CloudRelay download sites.
 mod catalog;
 mod download;
 mod operations;

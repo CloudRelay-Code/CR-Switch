@@ -17,103 +17,100 @@ const USER_AGENT: &str = concat!(
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(35);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
-#[derive(Clone, Copy)]
-struct Mirrors {
-    router: &'static str,
-    global: &'static str,
-}
-
-// The upstream mirror router sends short-lived signed downloads to the IHEP
-// endpoint. Never log a full Location or include it in errors sent to the UI.
-const IHEP: &str = "fgws3-ocloud.ihep.ac.cn";
 const MIRROR_DENIED: &str = "The mirror denied this request or asked the client to wait.";
-const REDIRECT_DENIED: &str = "The mirror redirected to an unrecognized download destination.";
+const REDIRECT_DENIED: &str = "The mirror returned a redirect instead of the selected file.";
 
 pub(super) fn permits_fallback(message: &str) -> bool {
     message != MIRROR_DENIED && message != REDIRECT_DENIED
 }
 
-fn mirrors(url: &Url) -> Result<Mirrors, String> {
-    match url.host_str() {
-        Some("claudeapp.agentsmirror.com") => Ok(Mirrors {
-            router: "claudeapp.agentsmirror.com",
-            global: "claudeapp-r2.agentsmirror.com",
-        }),
-        Some("codexapp.agentsmirror.com") => Ok(Mirrors {
-            router: "codexapp.agentsmirror.com",
-            global: "codexapp-r2.agentsmirror.com",
-        }),
-        _ => Err("Unexpected mirror entry point.".into()),
-    }
+pub(super) fn release_key_valid(key: &str) -> bool {
+    let Some((version, revision)) = key.split_once('-') else {
+        return false;
+    };
+    let mut parts = version.split('.');
+    (0..3).all(|_| {
+        parts.next().is_some_and(|n| {
+            !n.is_empty() && n.len() <= 12 && n.bytes().all(|c| c.is_ascii_digit())
+        })
+    }) && parts.next().is_none()
+        && revision.len() == 16
+        && revision
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
-fn validate_destination(url: &Url, mirrors: Mirrors) -> Result<(), String> {
+fn snapshot_key(path: &str) -> Option<&str> {
+    let (key, name) = path.strip_prefix("/files/")?.split_once('/')?;
+    (release_key_valid(key)
+        && name.len() <= 186
+        && name
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._+~-".contains(&c)))
+    .then_some(key)
+}
+
+fn validate_destination(url: &Url) -> Result<(), String> {
     if url.scheme() == "https"
         && url.username().is_empty()
         && url.password().is_none()
         && url.port_or_known_default() == Some(443)
+        && url.query().is_none()
         && url.fragment().is_none()
-        && matches!(url.host_str(), Some(host) if host == mirrors.router || host == mirrors.global || host == IHEP)
+        && matches!(
+            url.host_str(),
+            Some("claude-download.cloudrelay.cn" | "codex-download.cloudrelay.cn")
+        )
+        && (url.path() == "/api/releases.json" || snapshot_key(url.path()).is_some())
     {
         Ok(())
     } else {
-        Err(REDIRECT_DENIED.into())
+        Err("Unexpected mirror entry point.".into())
     }
 }
 
-async fn response(
-    client: &Client,
-    mut url: Url,
-    mirrors: Mirrors,
-    offset: u64,
-) -> Result<Response, String> {
-    for _ in 0..5 {
-        validate_destination(&url, mirrors)?;
-        let host = url.host_str().unwrap_or("mirror").to_owned();
-        let mut request = client
-            .get(url.clone())
-            .header(header::USER_AGENT, USER_AGENT)
-            .header(header::ACCEPT_ENCODING, "identity")
-            // The device client defaults to ten minutes. Allow large packages
-            // longer but bound each handshake and each stalled chunk separately.
-            .timeout(Duration::from_secs(3600));
-        if offset > 0 {
-            request = request.header(header::RANGE, format!("bytes={offset}-"));
-        }
-        let reply = tokio::time::timeout(REQUEST_TIMEOUT, request.send())
-            .await
-            .map_err(|_| format!("Mirror connection timed out ({host})."))?
-            .map_err(|_| format!("Could not connect to the mirror ({host})."))?;
-        // A denial at the routing service or a rate limit applies to all its nodes.
-        // An expired IHEP signed URL can still be retried on the same release.
-        if reply.status() == StatusCode::TOO_MANY_REQUESTS
-            || (host != IHEP && matches!(reply.status().as_u16(), 401 | 403))
-        {
-            return Err(MIRROR_DENIED.into());
-        }
-        if matches!(reply.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
-            url = reply
-                .headers()
-                .get(header::LOCATION)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|location| url.join(location).ok())
-                .ok_or("Invalid mirror redirect.")?;
-            continue;
-        }
-        return Ok(reply);
+#[cfg(target_os = "linux")]
+pub(super) fn snapshot_directory(address: &str) -> Result<Url, String> {
+    let mut url = Url::parse(address).map_err(|_| "Invalid mirror URL.")?;
+    validate_destination(&url)?;
+    let key = snapshot_key(url.path()).ok_or("Missing mirror release key.")?;
+    url.set_path(&format!("/files/{key}/"));
+    Ok(url)
+}
+
+async fn response(client: &Client, url: &Url, offset: u64) -> Result<Response, String> {
+    let host = url.host_str().unwrap_or("mirror");
+    let mut request = client
+        .get(url.clone())
+        .header(header::USER_AGENT, USER_AGENT)
+        .header(header::ACCEPT_ENCODING, "identity")
+        // Bound the initial request and each stalled chunk independently.
+        .timeout(Duration::from_secs(3600));
+    if offset > 0 {
+        request = request.header(header::RANGE, format!("bytes={offset}-"));
     }
-    Err("Too many mirror redirects.".into())
+    let reply = tokio::time::timeout(REQUEST_TIMEOUT, request.send())
+        .await
+        .map_err(|_| format!("Mirror connection timed out ({host})."))?
+        .map_err(|_| format!("Could not connect to the mirror ({host})."))?;
+    if matches!(reply.status().as_u16(), 401 | 403 | 429) {
+        return Err(MIRROR_DENIED.into());
+    }
+    if reply.status().is_redirection() {
+        return Err(REDIRECT_DENIED.into());
+    }
+    Ok(reply)
 }
 
-fn alternate(mut entry: Url, mirrors: Mirrors) -> Result<Url, String> {
-    entry
-        .set_host(Some(mirrors.global))
-        .map_err(|_| "Invalid global mirror host.")?;
-    Ok(entry)
-}
-
-async fn read_metadata(client: &Client, url: Url, mirrors: Mirrors) -> Result<String, String> {
-    let reply = response(client, url, mirrors, 0).await?;
+pub(super) async fn metadata(address: &str) -> Result<String, String> {
+    let entry = Url::parse(address).map_err(|_| "Invalid mirror entry point.")?;
+    validate_destination(&entry)?;
+    let client = crate::proxy::http_client::no_redirect()?;
+    let reply = response(&client, &entry, 0).await?;
     if reply.status() != StatusCode::OK {
         return Err(format!(
             "Mirror metadata returned HTTP {}.",
@@ -141,22 +138,6 @@ async fn read_metadata(client: &Client, url: Url, mirrors: Mirrors) -> Result<St
     String::from_utf8(bytes).map_err(|_| "Mirror metadata has invalid encoding.".into())
 }
 
-pub(super) async fn metadata(address: &str) -> Result<String, String> {
-    let entry = Url::parse(address).map_err(|_| "Invalid mirror entry point.")?;
-    let mirrors = mirrors(&entry)?;
-    let client = crate::proxy::http_client::no_redirect()?;
-    match read_metadata(&client, entry.clone(), mirrors).await {
-        Ok(content) => Ok(content),
-        Err(first) if !permits_fallback(&first) => Err(first),
-        Err(first) => {
-            let global = alternate(entry, mirrors)?;
-            read_metadata(&client, global, mirrors)
-                .await
-                .map_err(|second| format!("{first} {second}"))
-        }
-    }
-}
-
 fn validate_range(value: Option<&str>, offset: u64, total: u64) -> Result<u64, String> {
     let (range, declared) = value
         .and_then(|v| v.strip_prefix("bytes "))
@@ -176,8 +157,7 @@ fn validate_range(value: Option<&str>, offset: u64, total: u64) -> Result<u64, S
 
 async fn receive(
     client: &Client,
-    url: Url,
-    mirrors: Mirrors,
+    url: &Url,
     artifact: &Artifact,
     file: &Path,
     progress: &impl Fn(u64),
@@ -189,7 +169,7 @@ async fn receive(
     if count == artifact.size {
         return Ok(());
     }
-    let reply = response(client, url, mirrors, count).await?;
+    let reply = response(client, url, count).await?;
     write_response(reply, count, artifact.size, file, progress).await
 }
 
@@ -286,15 +266,18 @@ pub(super) async fn package(
     progress: impl Fn(u64),
 ) -> Result<(), String> {
     let entry = Url::parse(&artifact.url).map_err(|_| "Invalid mirror URL.")?;
-    let mirrors = mirrors(&entry)?;
+    validate_destination(&entry)?;
+    if snapshot_key(entry.path()).is_none() {
+        return Err("Mirror packages require a fixed release URL.".into());
+    }
     let client = crate::proxy::http_client::no_redirect()?;
     let hash = artifact
         .sha256
         .as_deref()
         .ok_or("Mirror did not publish this installer's SHA-256.")?;
     let mut last_error = String::new();
-    for url in [entry.clone(), alternate(entry, mirrors)?] {
-        match receive(&client, url, mirrors, artifact, file, &progress).await {
+    for _ in 0..2 {
+        match receive(&client, &entry, artifact, file, &progress).await {
             Ok(()) if matches_hash(file, hash).await? => return Ok(()),
             Ok(()) => {
                 tokio::fs::remove_file(file)
@@ -314,30 +297,29 @@ pub(super) async fn package(
 mod tests {
     use super::*;
     #[test]
-    fn rejects_cross_mirror_or_untrusted_redirects() {
-        let entry = Url::parse("https://codexapp.agentsmirror.com/latest/win").unwrap();
-        let m = mirrors(&entry).unwrap();
-        for url in [
-            "https://claudeapp-r2.agentsmirror.com/one",
-            "https://fgws3-ocloud.ihep.ac.cn.fake.example/x",
-            "http://codexapp.agentsmirror.com/x",
-            "https://someone@codexapp.agentsmirror.com/x",
-            "https://codexapp.agentsmirror.com:9090/x",
+    fn accepts_only_owned_catalogs_and_fixed_release_files() {
+        let path = "/files/26.1123.91003-0123456789abcdef/ChatGPT-mac-arm64.zip";
+        for allowed in [
+            format!("https://codex-download.cloudrelay.cn{path}"),
+            "https://claude-download.cloudrelay.cn/api/releases.json".into(),
         ] {
-            assert!(validate_destination(&Url::parse(url).unwrap(), m).is_err());
+            assert!(validate_destination(&Url::parse(&allowed).unwrap()).is_ok());
         }
-        assert!(validate_destination(
-            &Url::parse("https://fgws3-ocloud.ihep.ac.cn/test?fixture=1").unwrap(),
-            m
-        )
-        .is_ok());
-        assert_eq!(
-            alternate(entry, m).unwrap().as_str(),
-            "https://codexapp-r2.agentsmirror.com/latest/win"
-        );
+        for url in [
+            format!("https://codexapp.agentsmirror.com{path}"),
+            format!("https://fgws3-ocloud.ihep.ac.cn{path}"),
+            format!("https://codex-download.cloudrelay.cn.invalid{path}"),
+            format!("http://codex-download.cloudrelay.cn{path}"),
+            format!("https://user@codex-download.cloudrelay.cn{path}"),
+            format!("https://codex-download.cloudrelay.cn:9090{path}"),
+            format!("https://codex-download.cloudrelay.cn{path}?file=other"),
+            "https://codex-download.cloudrelay.cn/latest/win".into(),
+        ] {
+            assert!(validate_destination(&Url::parse(&url).unwrap()).is_err());
+        }
     }
     #[test]
-    fn access_decisions_apply_to_the_global_fallback() {
+    fn access_decisions_apply_to_the_full_package_fallback() {
         assert!(!permits_fallback(MIRROR_DENIED));
         assert!(!permits_fallback(REDIRECT_DENIED));
         assert!(permits_fallback("Mirror download returned HTTP 503."));

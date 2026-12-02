@@ -312,7 +312,7 @@ pub(super) fn install(
     if !verified_sha.eq_ignore_ascii_case(sha) {
         return Err("Downloaded DEB SHA256 mismatch".into());
     }
-    apt::verify(id, arch, &release.version, artifact.size, sha)?;
+    apt::verify(id, arch, &release.version, artifact, sha)?;
     // Read the exact opened inode even if its original download directory is renamed.
     let fd = format!("/proc/{}/fd/{}", std::process::id(), guard.as_raw_fd());
     let fields = success(

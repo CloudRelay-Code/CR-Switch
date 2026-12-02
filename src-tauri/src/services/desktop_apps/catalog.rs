@@ -1,4 +1,4 @@
-//! Convert upstream manifests and Sparkle enclosures into a frozen install target.
+//! Pin a CloudRelay release snapshot and read its installer metadata.
 use super::{download, Artifact, DesktopAppId, Host, Release};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use roxmltree::Node;
@@ -7,15 +7,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex as AsyncMutex;
-use url::Url;
 
-pub(super) const CLAUDE: &str = "https://claudeapp.agentsmirror.com";
-pub(super) const CODEX: &str = "https://codexapp.agentsmirror.com";
+pub(super) const CLAUDE: &str = "https://claude-download.cloudrelay.cn";
+pub(super) const CODEX: &str = "https://codex-download.cloudrelay.cn";
 const SPARKLE: &str = "http://www.andymatuschak.org/xml-namespaces/sparkle";
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const INVALID: &str = "The mirror has no valid release for this package and architecture.";
 pub(super) const LINUX_PREVIEW: &str =
-    "The regional mirror does not currently offer a Linux DEB for ChatGPT Desktop.";
+    "The CloudRelay download site does not currently offer a Linux DEB for ChatGPT Desktop.";
 
 type Cached = Arc<AsyncMutex<Option<(Instant, Result<Release, String>)>>>;
 static CACHE: LazyLock<Mutex<HashMap<(DesktopAppId, Host), Cached>>> =
@@ -43,17 +42,30 @@ pub(super) async fn check(id: DesktopAppId, host: Host, force: bool) -> Result<R
 }
 
 async fn fetch(id: DesktopAppId, host: Host) -> Result<Release, String> {
+    if id == DesktopAppId::ChatgptDesktop && host.platform == "linux" {
+        return Err(LINUX_PREVIEW.into());
+    }
+    if !matches!(host.arch, "x64" | "arm64")
+        || !matches!(host.platform, "macos" | "windows" | "linux")
+    {
+        return Err(INVALID.into());
+    }
+    let origin = match id {
+        DesktopAppId::ClaudeDesktop => CLAUDE,
+        DesktopAppId::ChatgptDesktop => CODEX,
+    };
+    let catalog = json_metadata(&format!("{origin}/api/releases.json")).await?;
+    let (key, assets) = latest_snapshot(&catalog)?;
+    let snapshot = format!("{origin}/files/{key}/");
+
     match (id, host.platform) {
         (DesktopAppId::ClaudeDesktop, _) => {
-            let text = download::metadata(&format!("{CLAUDE}/latest/manifest")).await?;
-            claude_release(&serde_json::from_str(&text).map_err(|_| INVALID)?, host)
+            let manifest = json_metadata(&format!("{snapshot}release-manifest.json")).await?;
+            claude_release(&manifest, host, &snapshot)
         }
         (DesktopAppId::ChatgptDesktop, "windows") => {
-            let text = download::metadata(&format!("{CODEX}/latest/manifest")).await?;
-            codex_windows_release(
-                &serde_json::from_str(&text).map_err(|_| INVALID)?,
-                host.arch,
-            )
+            let manifest = json_metadata(&format!("{snapshot}mirror-manifest.json")).await?;
+            codex_windows_release(&manifest, host.arch, &snapshot, assets)
         }
         (DesktopAppId::ChatgptDesktop, "macos") => {
             let path = match host.arch {
@@ -61,15 +73,31 @@ async fn fetch(id: DesktopAppId, host: Host) -> Result<Release, String> {
                 "arm64" => "appcast.xml",
                 _ => return Err(INVALID.into()),
             };
-            let feed_url = format!("{CODEX}/latest/{path}");
-            let sums_url = format!("{CODEX}/latest/checksums");
+            let feed_url = format!("{snapshot}{path}");
+            let sums_url = format!("{snapshot}mirror-checksums.txt");
             let (feed, sums) =
                 tokio::try_join!(download::metadata(&feed_url), download::metadata(&sums_url))?;
-            sparkle_release(&feed, &sums, host.arch)
+            sparkle_release(&feed, &sums, host.arch, &snapshot)
         }
-        (DesktopAppId::ChatgptDesktop, "linux") => Err(LINUX_PREVIEW.into()),
         _ => Err(INVALID.into()),
     }
+}
+
+async fn json_metadata(url: &str) -> Result<Value, String> {
+    let text = download::metadata(url).await?;
+    serde_json::from_str(&text).map_err(|_| INVALID.into())
+}
+
+fn latest_snapshot(data: &Value) -> Result<(&str, &[Value]), String> {
+    let release = data["releases"].get(0).ok_or(INVALID)?;
+    let key = release["key"].as_str().ok_or(INVALID)?;
+    if !download::release_key_valid(key)
+        || key.split_once('-').map(|(version, _)| version) != release["version"].as_str()
+    {
+        return Err(INVALID.into());
+    }
+    let assets = release["assets"].as_array().ok_or(INVALID)?;
+    Ok((key, assets))
 }
 
 fn digest(value: &str) -> Result<String, String> {
@@ -97,26 +125,14 @@ fn numeric_version(value: Option<&str>) -> Result<String, String> {
     Ok(version.to_owned())
 }
 
-fn claude_release(data: &Value, host: Host) -> Result<Release, String> {
+fn claude_release(data: &Value, host: Host, snapshot: &str) -> Result<Release, String> {
     if data["schemaVersion"] != 2 || !matches!(host.arch, "arm64" | "x64") {
         return Err(INVALID.into());
     }
-    let (key, alias, filename) = match host.platform {
-        "macos" => (
-            "universal",
-            "mac".to_owned(),
-            "Claude-mac-universal.dmg".to_owned(),
-        ),
-        "windows" => (
-            host.arch,
-            format!("win-{}", host.arch),
-            format!("Claude-win-{}.msix", host.arch),
-        ),
-        "linux" => (
-            host.arch,
-            format!("linux-{}", host.arch),
-            format!("Claude-linux-{}.deb", host.arch),
-        ),
+    let (key, filename) = match host.platform {
+        "macos" => ("universal", "Claude-mac-universal.dmg".to_owned()),
+        "windows" => (host.arch, format!("Claude-win-{}.msix", host.arch)),
+        "linux" => (host.arch, format!("Claude-linux-{}.deb", host.arch)),
         _ => return Err(INVALID.into()),
     };
     let source = &data["sources"][host.platform][key];
@@ -130,7 +146,7 @@ fn claude_release(data: &Value, host: Host) -> Result<Release, String> {
         // manifest has no system version field; the signed bundle is checked again at install.
         minimum_os: (host.platform == "macos").then(|| "13.0".to_owned()),
         artifact: Artifact {
-            url: format!("{CLAUDE}/latest/{alias}"),
+            url: format!("{snapshot}{filename}"),
             filename,
             size: size(source["contentLength"].as_u64())?,
             sha256: Some(digest(source["sha256"].as_str().ok_or(INVALID)?)?),
@@ -140,17 +156,23 @@ fn claude_release(data: &Value, host: Host) -> Result<Release, String> {
     })
 }
 
-fn codex_windows_release(data: &Value, arch: &str) -> Result<Release, String> {
+fn codex_windows_release(
+    data: &Value,
+    arch: &str,
+    snapshot: &str,
+    assets: &[Value],
+) -> Result<Release, String> {
     let packages = &data["sources"]["windows"];
     let source = &packages["architectures"][arch];
     let store = &source["catalog"];
     let version = numeric_version(source["version"].as_str())?;
+    let moniker = format!("OpenAI.Codex_{version}_{arch}__2p2nqsd0c76g0");
     if !matches!(arch, "arm64" | "x64")
         || packages["productId"] != "9PLM9XGG6VKS"
         || source["downloadable"] != true
         || source["architecture"] != arch
         || version.split('.').count() != 4
-        || source["packageMoniker"] != format!("OpenAI.Codex_{version}_{arch}__2p2nqsd0c76g0")
+        || source["packageMoniker"] != moniker
         || store["packageFamilyName"] != "OpenAI.Codex_2p2nqsd0c76g0"
         || store["hashAlgorithm"] != "SHA256"
         || store["contentLength"] != source["contentLength"]
@@ -161,15 +183,32 @@ fn codex_windows_release(data: &Value, arch: &str) -> Result<Release, String> {
         .decode(store["hash"].as_str().ok_or(INVALID)?)
         .map_err(|_| INVALID)?;
     let hash: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let hash = digest(&hash)?;
+    let size = size(source["contentLength"].as_u64())?;
+    let canonical = format!("{moniker}.Msix");
+    let mut matches = assets.iter().filter_map(|asset| {
+        let name = asset["name"].as_str()?;
+        name.eq_ignore_ascii_case(&canonical)
+            .then_some((name, asset))
+    });
+    let (filename, asset) = matches.next().ok_or(INVALID)?;
+    if matches.next().is_some()
+        || asset["bytes"].as_u64() != Some(size)
+        || !asset["sha256"]
+            .as_str()
+            .is_some_and(|digest| digest.eq_ignore_ascii_case(&hash))
+    {
+        return Err(INVALID.into());
+    }
     Ok(Release {
         version: version.clone(),
         build: Some(version),
         minimum_os: None,
         artifact: Artifact {
-            url: format!("{CODEX}/latest/win-{arch}"),
+            url: format!("{snapshot}{filename}"),
             filename: format!("Codex-Windows-{arch}.msix"),
-            size: size(source["contentLength"].as_u64())?,
-            sha256: Some(digest(&hash)?),
+            size,
+            sha256: Some(hash),
             signature: None,
         },
         deltas: Vec::new(),
@@ -186,12 +225,10 @@ fn sparkle_field<'a>(item: Node<'a, '_>, name: &str) -> Option<&'a str> {
         .and_then(|n| n.text())
 }
 
-fn sparkle_release(feed: &str, sums: &str, arch: &str) -> Result<Release, String> {
-    let dir = match arch {
-        "arm64" => "arm64",
-        "x64" => "intel",
-        _ => return Err(INVALID.into()),
-    };
+fn sparkle_release(feed: &str, sums: &str, arch: &str, snapshot: &str) -> Result<Release, String> {
+    if !matches!(arch, "arm64" | "x64") {
+        return Err(INVALID.into());
+    }
     let document = roxmltree::Document::parse(feed).map_err(|_| INVALID)?;
     let (build, item) = document
         .descendants()
@@ -217,23 +254,24 @@ fn sparkle_release(feed: &str, sums: &str, arch: &str) -> Result<Release, String
     }
     let enclosure = |node: Node<'_, '_>, extension: &str| -> Result<Artifact, String> {
         let address = node.attribute("url").ok_or(INVALID)?;
-        let prefix = format!("{CODEX}/latest/mac/{dir}/");
-        let filename = address.strip_prefix(&prefix).ok_or(INVALID)?;
-        if filename.is_empty()
-            || !filename.ends_with(extension)
+        let filename = address.strip_prefix(snapshot).ok_or(INVALID)?;
+        if !filename.ends_with(extension)
+            || !filename
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
             || !filename
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
         {
             return Err(INVALID.into());
         }
-        let url = Url::parse(address).map_err(|_| INVALID)?;
         let signature = node.attribute((SPARKLE, "edSignature")).ok_or(INVALID)?;
         if STANDARD.decode(signature).map_err(|_| INVALID)?.len() != 64 {
             return Err(INVALID.into());
         }
         Ok(Artifact {
-            url: url.into(),
+            url: address.to_owned(),
             filename: filename.to_owned(),
             size: size(node.attribute("length").and_then(|v| v.parse().ok()))?,
             sha256: Some(digest(hashes.get(filename).ok_or(INVALID)?)?),

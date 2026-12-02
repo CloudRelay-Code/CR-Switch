@@ -1,4 +1,5 @@
-//! Bind an approved mirror DEB to the vendor's signed Debian repository.
+//! Bind a mirrored DEB to the vendor's signed Debian repository.
+use super::super::{catalog, download, Artifact};
 use super::{package, run, success, DesktopAppId};
 use chrono::{DateTime, Duration, Utc};
 use flate2::read::GzDecoder;
@@ -8,7 +9,6 @@ use std::{fs, io::Read, path::Path, process::Command};
 const MAX_METADATA: u64 = 12 * 1024 * 1024;
 
 struct Repository {
-    url: &'static str,
     list_prefix: &'static str,
     key: &'static [u8],
     fingerprint: &'static str,
@@ -17,13 +17,11 @@ struct Repository {
 fn repository(id: DesktopAppId) -> Repository {
     match id {
         DesktopAppId::ClaudeDesktop => Repository {
-            url: "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable",
             list_prefix: "downloads.claude.ai_claude-desktop_apt_stable_dists_stable",
             key: include_bytes!("vendor/claude.gpg"),
             fingerprint: "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE",
         },
         DesktopAppId::ChatgptDesktop => Repository {
-            url: "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable",
             list_prefix: "persistent.oaistatic.com_codex-app-prod_linux_deb_dists_stable",
             key: include_bytes!("vendor/openai.gpg"),
             fingerprint: "3BFA0E4AE8B8CC16A2D9BA684A3B4A566C4660E4",
@@ -239,19 +237,14 @@ fn cached(repo: &Repository, arch: &str) -> Result<IndexSnapshot, String> {
 }
 
 fn fetch_metadata(url: &str, path: &Path) -> Result<Vec<u8>, String> {
-    // Only fixed vendor InRelease and Packages.gz URLs enter this function. No package or key is fetched.
+    // These files are adjacent to the selected DEB on the same immutable mirror snapshot.
     let out = run(Command::new("/usr/bin/curl")
         .args([
             "-q",
             "--fail",
             "--silent",
             "--show-error",
-            "--location",
-            "--max-redirs",
-            "3",
             "--proto",
-            "=https",
-            "--proto-redir",
             "=https",
             "--connect-timeout",
             "5",
@@ -259,18 +252,22 @@ fn fetch_metadata(url: &str, path: &Path) -> Result<Vec<u8>, String> {
             "18",
             "--max-filesize",
             &MAX_METADATA.to_string(),
+            "--write-out",
+            "%{response_code}",
             "--output",
         ])
         .arg(path)
         .arg(url))?;
-    success("curl (vendor APT metadata)", out)?;
+    let status = success("curl (mirrored APT metadata)", out)?;
+    if status != "200" {
+        return Err(format!("Mirrored APT metadata returned HTTP {status}"));
+    }
     read_small(path)
 }
 
 fn pinned_release(id: DesktopAppId, arch: &str, version: &str, size: u64, sha: &str) -> bool {
     // Release-time pins from the verified Anthropic InRelease and Packages for
-    // 6.28899.6. The mirror publishes the DEBs without the original signed indexes.
-    // A later version, build or architecture must be verified from vendor metadata.
+    // 6.28899.6 provide a fallback if its signed index is unavailable or expired.
     if id != DesktopAppId::ClaudeDesktop || version != "6.28899.6" {
         return false;
     }
@@ -292,27 +289,32 @@ pub(super) fn verify(
     id: DesktopAppId,
     arch: &str,
     version: &str,
-    size: u64,
+    artifact: &Artifact,
     sha: &str,
 ) -> Result<(), String> {
-    if pinned_release(id, arch, version, size, sha) {
-        return Ok(());
-    }
     let repo = repository(id);
+    let size = artifact.size;
     let host_result =
         cached(&repo, arch).and_then(|snapshot| use_index(snapshot, id, arch, version, size, sha));
     let host_error = match host_result {
         Ok(()) => return Ok(()),
         Err(e) => e,
     };
-    let stage = tempfile::tempdir().map_err(|e| e.to_string())?;
     let vendor_result = (|| {
-        let release = fetch_metadata(
-            &format!("{}/InRelease", repo.url),
-            &stage.path().join("InRelease"),
-        )?;
+        let base = download::snapshot_directory(&artifact.url)?;
+        let origin = match id {
+            DesktopAppId::ClaudeDesktop => catalog::CLAUDE,
+            DesktopAppId::ChatgptDesktop => catalog::CODEX,
+        };
+        if !base.as_str().starts_with(&format!("{origin}/files/"))
+            || !matches!(arch, "amd64" | "arm64")
+        {
+            return Err("Unexpected mirror path for signed APT verification".into());
+        }
+        let stage = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let release = fetch_metadata(&format!("{base}InRelease"), &stage.path().join("InRelease"))?;
         let index = fetch_metadata(
-            &format!("{}/main/binary-{arch}/Packages.gz", repo.url),
+            &format!("{base}Packages-{arch}.gz"),
             &stage.path().join("Packages.gz"),
         )?;
         use_index(
@@ -328,7 +330,10 @@ pub(super) fn verify(
             sha,
         )
     })();
-    vendor_result.map_err(|e| format!("Cannot authenticate mirror DEB against vendor APT metadata. Local cache: {host_error}. Vendor metadata: {e}"))
+    if pinned_release(id, arch, version, size, sha) {
+        return Ok(());
+    }
+    vendor_result.map_err(|e| format!("Cannot authenticate mirror DEB against signed APT metadata. Local cache: {host_error}. Mirror metadata: {e}"))
 }
 
 #[cfg(test)]
