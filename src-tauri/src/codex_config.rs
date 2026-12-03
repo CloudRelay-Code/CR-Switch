@@ -2755,6 +2755,15 @@ fn codex_catalog_from_specs_for_row(
                             found.get("default_reasoning_level").and_then(Value::as_str),
                             spec,
                         );
+                        if let Some(modalities) = spec.input_modalities.as_deref() {
+                            obj.insert(
+                                "input_modalities".to_string(),
+                                json!(codex_catalog_input_modalities(
+                                    &spec.model,
+                                    Some(modalities)
+                                )),
+                            );
+                        }
                     }
                     entry
                 }
