@@ -4795,6 +4795,8 @@
     "clientHostHelp": "CR-Switch がクライアント設定（Claude Desktop のゲートウェイ URL を含む）に書き込むホストです。空欄の場合は待ち受けアドレスから決まります。クライアントがループバックでこのマシンに届かない場合に設定します。例：WSL2（NAT モード）内の Claude Desktop セッションでは、待ち受けアドレスを 0.0.0.0 にし、WSL から到達できる Windows の IP（vEthernet (WSL) アダプターのアドレスなど）を入力し、ファイアウォールでポートを許可してください。",
     "logging": "リクエストの使用量を記録",
     "loggingHelp": "オフにすると、使用量にルーティング経由のリクエストの明細が残りません。",
+    "sub2apiRequestCompression": "リクエストボディの圧縮",
+    "sub2apiRequestCompressionHelp": "ルーティングと集約では zstd の最高レベルで圧縮します。自前のゲートウェイを使う場合は、プロバイダーの使用量設定で Sub2API テンプレートを選んでください。",
     "usingApps": "ルーティングを使用中のアプリ · {{count}}",
     "noApps": "ルーティングを使っているアプリはありません。アプリページの「ルーティング」か「集約」タブから開始します。",
     "routeDetail": "転送先 {{name}}",

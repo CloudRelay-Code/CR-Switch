@@ -4795,6 +4795,8 @@
     "clientHostHelp": "CR-Switch가 클라이언트 설정에 저장하는 프록시 호스트 주소입니다(Claude Desktop의 게이트웨이 주소 포함). 비워 두면 수신 주소를 기준으로 결정합니다. 클라이언트가 이 컴퓨터의 루프백 주소로 연결할 수 없을 때 입력하세요. 예를 들어 WSL2(NAT 모드)의 Claude Desktop 세션에서는 수신 주소를 0.0.0.0으로 설정하고 여기에 WSL에서 접근할 수 있는 Windows IP(예: vEthernet (WSL) 어댑터 주소)를 입력한 뒤 방화벽에서 해당 포트를 허용하세요.",
     "logging": "요청 사용량 기록",
     "loggingHelp": "끄면 사용량 페이지에 라우팅 요청의 개별 내역이 기록되지 않습니다.",
+    "sub2apiRequestCompression": "요청 본문 압축",
+    "sub2apiRequestCompressionHelp": "라우팅 및 집계 모드에서 zstd 최고 수준으로 압축합니다. 자체 호스팅 게이트웨이는 공급자의 사용량 설정에서 Sub2API 템플릿을 선택하세요.",
     "usingApps": "라우팅을 사용하는 앱 · {{count}}",
     "noApps": "라우팅을 사용하는 앱이 없습니다. 앱 페이지의 라우팅 또는 통합 탭에서 시작하세요.",
     "routeDetail": "라우팅 대상: {{name}}",

@@ -395,7 +395,17 @@ export function SettingsPage({
           />
         );
       case "routing":
-        return <RoutingSection onOpenApp={onOpenApp} />;
+        return (
+          <RoutingSection
+            onOpenApp={onOpenApp}
+            sub2apiRequestCompression={
+              settings.sub2apiRequestCompression ?? true
+            }
+            onRequestCompressionChange={(enabled) =>
+              void handleAutoSave({ sub2apiRequestCompression: enabled })
+            }
+          />
+        );
       case "network":
         return (
           <>

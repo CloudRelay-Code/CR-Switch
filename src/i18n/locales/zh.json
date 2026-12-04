@@ -4795,6 +4795,8 @@
     "clientHostHelp": "CR-Switch 写进客户端配置的代理主机（含 Claude Desktop 的网关地址）。留空时按监听地址推导。客户端无法通过本机回环访问时填写，例如 WSL2（NAT 模式）里的 Claude Desktop 会话：把监听地址设为 0.0.0.0，在这里填 WSL 能访问到的 Windows IP（如 vEthernet (WSL) 网卡的地址），并在防火墙中放行端口。",
     "logging": "记录请求用量",
     "loggingHelp": "关闭后，用量统计里没有经路由的请求明细。",
+    "sub2apiRequestCompression": "请求体压缩",
+    "sub2apiRequestCompressionHelp": "路由和聚合模式会用最高等级 zstd 压缩请求。自建网关可在供应商的用量查询里选择 Sub2API 模板。",
     "usingApps": "正在使用路由的应用 · {{count}}",
     "noApps": "没有应用在用路由。在应用页的「路由」或「聚合」页签里进入。",
     "routeDetail": "路由到 {{name}}",

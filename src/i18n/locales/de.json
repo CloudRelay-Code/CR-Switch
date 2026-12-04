@@ -4795,6 +4795,8 @@
     "clientHostHelp": "Der Host, den CR-Switch in die Client-Konfigurationen schreibt (einschließlich der Gateway-URL von Claude Desktop). Leer lassen, um ihn aus der Listen-Adresse abzuleiten. Setzen Sie ihn, wenn Clients diesen Rechner nicht über Loopback erreichen können, z. B. bei Claude-Desktop-Sitzungen in WSL2 (NAT-Modus): Setzen Sie die Listen-Adresse auf 0.0.0.0 und geben Sie eine Windows-IP ein, die WSL erreichen kann (etwa die Adresse des Adapters vEthernet (WSL)), und lassen Sie den Port durch die Firewall.",
     "logging": "Anfragenutzung aufzeichnen",
     "loggingHelp": "Wenn aus, enthält die Nutzung keine Details pro Anfrage für gerouteten Anfragen.",
+    "sub2apiRequestCompression": "Komprimierung des Anfrageinhalts",
+    "sub2apiRequestCompressionHelp": "Routing und Aggregation verwenden die höchste zstd-Kompressionsstufe. Für ein selbst gehostetes Gateway die Sub2API-Vorlage in den Nutzungseinstellungen des Anbieters auswählen.",
     "usingApps": "Apps mit Routing · {{count}}",
     "noApps": "Keine App verwendet Routing. Aktivieren Sie es auf dem Tab „Routing“ oder „Aggregation“ der Seite einer App.",
     "routeDetail": "Routing zu {{name}}",
