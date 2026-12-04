@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { RELEASES_URL } from "../../src/lib/crSwitch";
 import { findPromotions, isReferralUrl } from "../../scripts/check-promotions";
 
 const root = path.resolve(__dirname, "../..");
@@ -94,8 +95,9 @@ describe("CR-Switch distribution", () => {
     expect(config.identifier).toBe("com.cloudrelay.crswitch");
     expect(config.plugins["deep-link"].desktop.schemes).toEqual(["crswitch"]);
     expect(config.plugins.updater.endpoints).toEqual([
-      "https://github.com/CloudRelay-Code/CR-Switch/releases/latest/download/latest.json",
+      "https://cr-switch-download.cloudrelay.cn/latest.json",
     ]);
+    expect(RELEASES_URL).toBe("https://cr-switch-download.cloudrelay.cn/");
     expect(config.plugins.updater.requireSignedVersion).toBe(true);
     expect(config.plugins.updater.windows.installerArgs).toContain(
       "REBOOT=ReallySuppress",
@@ -116,6 +118,30 @@ describe("CR-Switch distribution", () => {
       "https://github.com/CloudRelay-Code/CR-Switch",
     );
     expect(existsSync(path.join(root, ".github/FUNDING.yml"))).toBe(false);
+  });
+
+  it("publishes the two signed channels in separate credential scopes", () => {
+    const packages = parse(read(".github/workflows/cr-switch-packages.yml"));
+    const catalog = parse(
+      read(".github/workflows/cr-switch-schema-catalog.yml"),
+    );
+    for (const workflow of [packages, catalog]) {
+      expect(workflow.permissions.contents).toBe("read");
+      expect(workflow.jobs.sign.if).toContain(
+        "github.event.repository.private",
+      );
+      expect(workflow.jobs.sign.if).toContain("refs/heads/main");
+      const sign = JSON.stringify(workflow.jobs.sign);
+      expect(sign).toContain("TAURI_SIGNING_PRIVATE_KEY");
+      expect(sign).not.toContain("CR_SWITCH_KR_SSH_KEY");
+      const deliver = JSON.stringify(workflow.jobs.deliver);
+      expect(deliver).toContain("CR_SWITCH_KR_SSH_KEY");
+      expect(deliver).not.toContain("TAURI_SIGNING_PRIVATE_KEY");
+    }
+    expect(catalog.jobs.sign.needs).toBe("verify");
+    const checks = JSON.stringify(catalog.jobs.verify.steps);
+    expect(checks).toContain("schema_compat_catalog_source_roundtrips");
+    expect(checks).toContain("schema_compat_roundtrips_sql_and_binary_restore");
   });
 
   it("prevents every inherited release and R2 job from running on the fork", () => {

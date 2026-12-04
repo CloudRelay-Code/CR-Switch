@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "CR-Switch",
   "mainBinaryName": "cr-switch",
-  "version": "4.0.47",
+  "version": "4.0.49",
   "identifier": "com.cloudrelay.crswitch",
   "build": {
     "frontendDist": "../dist",
@@ -62,7 +62,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDNkJDRDE4QkYyRUY4NjkKUldScCtDNi9HTTFyM0pqNnlkZHIvRnVJeFZPeHFmL21SWGZJZmNoVlNMUmZVK0hkV2NuNm9sMXgK",
       "endpoints": [
-        "https://github.com/CloudRelay-Code/CR-Switch/releases/latest/download/latest.json"
+        "https://cr-switch-download.cloudrelay.cn/latest.json"
       ],
       "requireSignedVersion": true,
       "windows": {

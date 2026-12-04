@@ -7,13 +7,13 @@
       "userVersion": 30,
       "schemaId": "9d579b6a11ae8e57c887ca5e21aa93da80963ca81f5b534e5c880b9a52411f49",
       "adapter": "AntigravityProxyV1",
-      "minClient": "4.0.48"
+      "minClient": "4.0.49"
     },
     {
       "userVersion": 30,
       "schemaId": "8a6f6412317e41de0ce7c698bdf936e53b3551fa4af63419c066f1862a38a06e",
       "adapter": "AntigravityProxyV1",
-      "minClient": "4.0.48"
+      "minClient": "4.0.49"
     }
   ]
 }

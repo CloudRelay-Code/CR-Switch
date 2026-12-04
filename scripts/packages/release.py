@@ -1,6 +1,7 @@
-"""Plan, assemble and publish CR-Switch's signed GitHub releases."""
+"""Assemble and publish the signed private release and its public download feed."""
 
 import base64
+import hashlib
 from datetime import datetime, timezone
 import json
 import os
@@ -13,6 +14,7 @@ import tempfile
 
 from verify import digest, hashes
 
+ORIGIN = "https://cr-switch-download.cloudrelay.cn"
 ASSETS = Path("release-assets")
 TAURI_CONFIG = Path("src-tauri/tauri.conf.json")
 VERSION_PATTERN = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
@@ -174,45 +176,114 @@ def verify_signature(path, signature, public_key, version=None):
 
 
 
+def package_metadata(version):
+    """Names and human-readable platform metadata are part of the signed contract."""
+    metadata = {}
+    for target, suffix in UPDATE_PACKAGES.items():
+        platform, arch, kind = target.split("-")
+        # The same universal macOS archive serves both updater aliases.
+        metadata[suffix] = ({"darwin": "macOS", "windows": "Windows", "linux": "Linux"}[platform],
+                            "universal" if platform == "darwin" else arch, kind)
+    metadata.update({
+        "Windows-Portable.zip": ("Windows", "x86_64", "portable"),
+        "Windows-arm64-Portable.zip": ("Windows", "aarch64", "portable"),
+        "macOS.dmg": ("macOS", "universal", "dmg"),
+        "macOS.zip": ("macOS", "universal", "zip"),
+    })
+    return {f"CR-Switch-v{version}-{suffix}": value for suffix, value in metadata.items()}
+
+
+def file_set_id(version, digests):
+    encoded = json.dumps(digests, sort_keys=True, separators=(",", ":")).encode()
+    return version + "-" + hashlib.sha256(encoded).hexdigest()[:16]
+
+
+def update_feed(downloads):
+    version = downloads["version"]
+    records = {row["name"]: {"url": row["url"], "signature": row["signature"]} for row in downloads["files"]}
+    platforms = {target: records[f"CR-Switch-v{version}-{suffix}"] for target, suffix in UPDATE_PACKAGES.items()}
+    for target, entry in list(platforms.items()):
+        if target.endswith(("-msi", "-app", "-appimage")):
+            platforms[target.rsplit("-", 1)[0]] = entry
+    return {"version": version, "pub_date": downloads["pub_date"], "platforms": platforms}
+
+
+def write_json(path, value):
+    path.write_bytes((json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+
+
+def check_notes(notes):
+    if (not isinstance(notes, dict) or notes.keys() != {"zh", "en", "ja"}
+            or any(not isinstance(note, str) or not note.strip() or len(note.encode()) > 64 * 1024
+                   for note in notes.values())):
+        raise ValueError("Expected the full release notes in Chinese, English and Japanese")
+
+
+def prepare_assets(assets, version, commit, tag, public_key, notes):
+    check_notes(notes)
+    version_tuple(version)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or tag != f"cr-v{version}":
+        raise ValueError("Invalid source commit or release tag")
+    metadata = package_metadata(version)
+    if {entry.name for entry in assets.iterdir()} != metadata.keys():
+        raise ValueError("The build does not contain exactly the expected packages")
+    digests = {}
+    for name in metadata:
+        package = assets / name
+        if package.is_symlink() or not package.is_file() or not package.stat().st_size:
+            raise ValueError(f"Missing regular package {name}")
+        digests[name] = digest(package)
+    build_id = file_set_id(version, digests)
+    files = []
+    for name, (platform, arch, kind) in sorted(metadata.items()):
+        package = assets / name
+        files.append({
+            "name": name, "platform": platform, "arch": arch, "kind": kind, "version": version,
+            "size": package.stat().st_size, "sha256": digests[name],
+            "signature": sign_package(package, version, public_key),
+            "url": f"{ORIGIN}/files/apps/{build_id}/{name}",
+        })
+    downloads = {
+        "domain": "cr-switch.downloads", "format": 1, "version": version, "buildId": build_id,
+        "commit": commit, "tag": tag, "pub_date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "files": files, "notes": notes,
+    }
+    manifest = assets / "downloads.json"
+    write_json(manifest, downloads)
+    sign_package(manifest, version, public_key)
+    write_json(assets / "latest.json", update_feed(downloads))
+    hashes(assets)
+    sign_package(assets / "SHA256SUMS", version, public_key)
+    return build_id
+
+
 def assemble(download_dir, version, repo, tag):
     if not os.environ.get("TAURI_SIGNING_PRIVATE_KEY"):
         raise ValueError("Set the TAURI_SIGNING_PRIVATE_KEY Actions secret")
     key = read_json(TAURI_CONFIG)["plugins"]["updater"]["pubkey"]
     public_key = base64.b64decode(key, validate=True).decode("ascii").splitlines()[1]
     collect_packages(download_dir, version)
-
-    base = f"https://github.com/{repo}/releases/download/{tag}"
-    signed = {}
-    for suffix in sorted(set(UPDATE_PACKAGES.values())):
-        name = f"CR-Switch-v{version}-{suffix}"
-        signed[suffix] = {
-            "url": f"{base}/{name}",
-            "signature": sign_package(ASSETS / name, version, public_key),
-        }
-    platforms = {target: signed[suffix] for target, suffix in UPDATE_PACKAGES.items()}
-    # Portable and unbundled editions use these entries to check the version.
-    for target, entry in list(platforms.items()):
-        if target.endswith(("-msi", "-app", "-appimage")):
-            platforms[target.rsplit("-", 1)[0]] = entry
-
-    manifest = {
-        "version": version,
-        "pub_date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "platforms": platforms,
-    }
-    (ASSETS / "latest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    hashes(ASSETS)
-    print(f"Verified and signed CR-Switch {version} packages for {len(UPDATE_PACKAGES)} platform and installer combinations.")
+    notes = {locale: Path(f"docs/release-notes/v{version}-{locale}.md").read_text(encoding="utf-8")
+             for locale in ("zh", "en", "ja")}
+    build_id = prepare_assets(ASSETS, version, os.environ["GITHUB_SHA"], tag, public_key, notes)
+    print(f"Verified and signed CR-Switch packages in {build_id}")
 
 
 def check_tag(repo, tag, commit):
-    ref = f"refs/tags/{tag}"
-    # A pre-existing lightweight or annotated tag must point to the packaged commit.
-    refs = subprocess.check_output(
-        ["git", "ls-remote", f"https://github.com/{repo}.git", ref, f"{ref}^{{}}"], text=True
-    ).splitlines()
-    tagged = {name: sha for sha, name in (line.split() for line in refs)}
-    if tagged and tagged.get(f"{ref}^{{}}", tagged.get(ref)) != commit:
+    # Checkout credentials are disabled. Use gh's scoped token for private refs.
+    refs = json.loads(gh("api", f"repos/{repo}/git/matching-refs/tags/{tag}"))
+    ref = next((entry for entry in refs if entry["ref"] == f"refs/tags/{tag}"), None)
+    if ref is None:
+        return
+    target = ref["object"]
+    visited = set()
+    while target["type"] == "tag":
+        sha = target["sha"]
+        if not re.fullmatch(r"[0-9a-f]{40}", sha) or sha in visited:
+            raise ValueError(f"Invalid annotated tag {tag}")
+        visited.add(sha)
+        target = json.loads(gh("api", f"repos/{repo}/git/tags/{sha}"))["object"]
+    if target["type"] != "commit" or target["sha"] != commit:
         raise ValueError(f"Existing tag {tag} points to a different commit")
 
 

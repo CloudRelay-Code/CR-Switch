@@ -57,7 +57,7 @@ class SchemaCatalogTests(unittest.TestCase):
             with mock.patch.object(self.catalog, "TAURI_CONFIG", config), mock.patch.dict(
                 os.environ, {"TAURI_SIGNING_PRIVATE_KEY_PATH": str(private_key), "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": ""}
             ):
-                self.catalog.sign_catalog(source, output, "4.0.48")
+                self.catalog.sign_catalog(source, output, "4.0.49")
             catalog, payload = self.catalog.verify_envelope(output.read_bytes(), self.key)
             self.assertEqual(payload, self.catalog.canonical_payload(json.loads(source.read_bytes())))
             self.assertEqual(catalog["revision"], 1)
