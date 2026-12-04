@@ -873,6 +873,470 @@ async fn startup_leaves_the_parallel_cc_switch_proxy_in_place() {
     assert!(!mode(&AppType::Claude).attached);
 }
 
+enum V30Profile {
+    CcImport,
+    Alongside,
+    Standalone,
+}
+
+fn recovered_profile(home: &Home, port: u16, enabled: bool, profile: V30Profile) -> AppState {
+    let cc = home.dir.path().join(".cc-switch");
+    let device = crate::config::device_dir();
+    fs::create_dir_all(&cc).unwrap();
+    fs::create_dir_all(&device).unwrap();
+    let db_dir = if matches!(profile, V30Profile::CcImport) {
+        &cc
+    } else {
+        &device
+    };
+    {
+        let conn = rusqlite::Connection::open(db_dir.join("cc-switch.db")).unwrap();
+        conn.execute_batch(include_str!(
+            "../../database/fixtures/upstream-4.0.46-v30.sql"
+        ))
+        .unwrap();
+        for app in ["claude", "codex", "gemini", "grokbuild", "agy"] {
+            conn.execute("INSERT INTO proxy_config(app_type, enabled, proxy_enabled, listen_port) VALUES (?1, ?2, 1, ?3)",
+                rusqlite::params![app, app == "claude" && enabled, port]).unwrap();
+        }
+        for app in ["claude", "codex"] {
+            conn.execute(
+                "INSERT INTO proxy_live_backup VALUES (?1, ?2, 'foreign timestamp')",
+                rusqlite::params![app, format!("raw backup for {app}")],
+            )
+            .unwrap();
+        }
+    }
+    match profile {
+        V30Profile::CcImport => crate::cc_profile::prepare().expect("verified CC import"),
+        V30Profile::Alongside => fs::write(cc.join("cc-switch.db"), []).unwrap(),
+        V30Profile::Standalone => {}
+    }
+    seed_settings(&json!({"env": {
+        "ANTHROPIC_BASE_URL": format!("http://127.0.0.1:{port}"), "ANTHROPIC_AUTH_TOKEN": "PROXY_MANAGED"
+    }, "hooks":{"Stop":[]}}).to_string());
+    seed_codex(&format!("model_provider = 'cc'\n[model_providers.cc]\nname = 'cc'\nbase_url = 'http://127.0.0.1:{port}/v1'\n"),
+        Some(&json!({"OPENAI_API_KEY":"PROXY_MANAGED"})));
+    let db = Arc::new(Database::init().expect("verified v30 accepted"));
+    db.save_provider(
+        &AppType::Claude,
+        &claude("a", "https://a.example", json!({})),
+    )
+    .unwrap();
+    db.save_provider(
+        &AppType::Claude,
+        &claude("b", "https://b.example", json!({})),
+    )
+    .unwrap();
+    db.set_current_provider(&AppType::Claude, "a").unwrap();
+    db.save_provider(&AppType::Codex, &codex_row("c", "https://c.example", ""))
+        .unwrap();
+    db.set_current_provider(&AppType::Codex, "c").unwrap();
+    AppState::new(db)
+}
+
+fn raw_listeners(state: &AppState) -> Vec<(String, bool, u16)> {
+    let conn = state.db.conn.lock().unwrap();
+    let mut query = conn
+        .prepare("SELECT app_type, proxy_enabled, listen_port FROM proxy_config ORDER BY app_type")
+        .unwrap();
+    query
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn foreign_clients() -> Vec<Vec<u8>> {
+    [settings_path(), codex_config_path(), codex_auth_path()]
+        .into_iter()
+        .map(|path| fs::read(path).unwrap())
+        .collect()
+}
+
+fn forgotten_pending() -> (std::path::PathBuf, Vec<u8>) {
+    let store = DeviceStore::at(crate::config::device_dir());
+    let path = settings_path();
+    let staged = path.with_file_name("previous-db-staged.json");
+    fs::write(&staged, b"{}").unwrap();
+    let pending = state::Pending {
+        op: state::op::ATTACH.to_owned(),
+        published: true,
+        files: vec![state::PendingFile {
+            path: path.clone(),
+            pre: crate::live::engine::digest(Some(&fs::read(path).unwrap())),
+            planned: crate::live::engine::digest(Some(b"{}")),
+            staged: Some(staged),
+        }],
+        target: PendingTarget::mode(ModeState {
+            mode: Some(Mode::Proxy),
+            attached: true,
+            ..ModeState::default()
+        }),
+    };
+    state::set_pending(&store, "claude", Some(pending)).unwrap();
+    (store.state_path(), fs::read(store.state_path()).unwrap())
+}
+
+#[tokio::test]
+#[serial]
+async fn schema_ownership_preserves_parallel_proxy_through_restart_and_exit() {
+    for enabled in [true, false] {
+        let home = Home::new();
+        let foreign = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let state = recovered_profile(
+            &home,
+            foreign.local_addr().unwrap().port(),
+            enabled,
+            V30Profile::Alongside,
+        );
+        let (unbound, original_journal) = forgotten_pending();
+        let before = foreign_clients();
+        let raw = raw_listeners(&state);
+        assert_eq!(
+            crate::mode::ownership::prepare(&state).unwrap(),
+            vec!["claude", "codex"]
+        );
+        assert!(
+            app_mode_view(&state, &AppType::Claude)
+                .unwrap()
+                .takeover_deferred
+        );
+        assert!(
+            !app_mode_view(&state, &AppType::Gemini)
+                .unwrap()
+                .takeover_deferred
+        );
+        crate::mode::operation::recover_on_startup(&state.db);
+        startup(&state).await;
+        resync_routes(&state).await.unwrap();
+        ProviderService::sync_current_provider_for_app(&state, AppType::Claude).unwrap();
+        let edited = claude("a", "https://updated.example", json!({}));
+        ProviderService::update(&state, AppType::Claude, None, edited.clone()).unwrap();
+        assert_eq!(
+            state
+                .db
+                .get_provider_by_id("a", &AppType::Claude)
+                .unwrap()
+                .unwrap()
+                .settings_config["env"]["ANTHROPIC_BASE_URL"],
+            "https://updated.example"
+        );
+        assert!(ProviderService::switch(&state, AppType::Claude, "b").is_err());
+        detach_all(&state).await;
+        fs::remove_file(home.dir.path().join(".cc-switch/cc-switch.db")).unwrap();
+        drop(state);
+        let restarted = AppState::new(Arc::new(Database::init().unwrap()));
+        assert!(crate::mode::ownership::prepare(&restarted)
+            .unwrap()
+            .is_empty());
+        crate::mode::operation::recover_on_startup(&restarted.db);
+        startup(&restarted).await;
+        detach_all(&restarted).await;
+        assert_eq!(foreign_clients(), before);
+        assert_eq!(fs::read(unbound).unwrap(), original_journal);
+        assert_eq!(
+            fs::read(settings_path().with_file_name("previous-db-staged.json")).unwrap(),
+            b"{}"
+        );
+        for app in [AppType::Claude, AppType::Codex] {
+            let backup = restarted
+                .db
+                .get_live_backup(&app)
+                .await
+                .unwrap()
+                .expect("foreign backup retained");
+            assert_eq!(
+                backup.original_config,
+                format!("raw backup for {}", app.as_str())
+            );
+            assert_eq!(backup.backed_up_at, "foreign timestamp");
+        }
+        assert_eq!(
+            restarted.db.get_proxy_flags_sync(&AppType::Claude).0,
+            enabled
+        );
+        assert_eq!(raw_listeners(&restarted), raw);
+        assert!(!restarted.proxy_service.is_running().await);
+    }
+}
+
+#[tokio::test]
+#[serial]
+async fn schema_ownership_claims_only_selected_app() {
+    let home = Home::new();
+    let state = recovered_profile(&home, 15722, false, V30Profile::CcImport);
+    let before = foreign_clients();
+    let raw = raw_listeners(&state);
+    crate::mode::ownership::prepare(&state).unwrap();
+    startup(&state).await;
+    assert_eq!(
+        state.db.get_listen_config().await.unwrap().listen_port,
+        15723
+    );
+    assert_eq!(state.db.get_proxy_client_endpoint_sync().1, 15723);
+    assert_eq!(
+        state.proxy_service.build_proxy_urls().await.unwrap().0,
+        "http://127.0.0.1:15723"
+    );
+    let mut local = state.db.get_global_proxy_config().await.unwrap();
+    local.listen_port = 0;
+    state
+        .proxy_service
+        .update_global_config(&local)
+        .await
+        .unwrap();
+    enter_with_route(&state, &AppType::Claude, false, Some("b"))
+        .await
+        .unwrap();
+    let effective = state.proxy_service.get_status().await.unwrap().port;
+    assert_ne!(effective, 0);
+    assert_eq!(state.db.get_proxy_client_endpoint_sync().1, effective);
+    assert_eq!(
+        settings()["env"]["ANTHROPIC_BASE_URL"],
+        format!("http://127.0.0.1:{effective}")
+    );
+    assert!(
+        !app_mode_view(&state, &AppType::Claude)
+            .unwrap()
+            .takeover_deferred
+    );
+    assert!(
+        app_mode_view(&state, &AppType::Codex)
+            .unwrap()
+            .takeover_deferred
+    );
+    detach_all(&state).await;
+    drop(state);
+    let restarted = AppState::new(Arc::new(Database::init().unwrap()));
+    assert!(crate::mode::ownership::prepare(&restarted)
+        .unwrap()
+        .is_empty());
+    startup(&restarted).await;
+    assert!(mode(&AppType::Claude).attached);
+    assert_eq!(
+        restarted.proxy_service.get_status().await.unwrap().port,
+        effective
+    );
+    assert!(
+        app_mode_view(&restarted, &AppType::Codex)
+            .unwrap()
+            .takeover_deferred
+    );
+    assert_eq!(&foreign_clients()[1..], &before[1..]);
+    assert_eq!(raw_listeners(&restarted), raw);
+    assert!(restarted
+        .db
+        .get_live_backup(&AppType::Claude)
+        .await
+        .unwrap()
+        .is_some());
+    assert!(restarted
+        .db
+        .get_live_backup(&AppType::Codex)
+        .await
+        .unwrap()
+        .is_some());
+    detach_all(&restarted).await;
+}
+
+#[tokio::test]
+#[serial]
+async fn schema_ownership_port_collision_keeps_client_untouched() {
+    let home = Home::new();
+    let foreign = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let state = recovered_profile(
+        &home,
+        foreign.local_addr().unwrap().port(),
+        true,
+        V30Profile::Alongside,
+    );
+    crate::mode::ownership::prepare(&state).unwrap();
+    let before = foreign_clients();
+    let raw = raw_listeners(&state);
+    let error = enter_with_route(&state, &AppType::Claude, false, Some("a"))
+        .await
+        .expect_err("CC owns the port");
+    assert!(error.contains("port"), "{error}");
+    assert!(
+        !state
+            .db
+            .get_global_proxy_config()
+            .await
+            .unwrap()
+            .proxy_enabled
+    );
+    state
+        .db
+        .save_provider(
+            &AppType::Claude,
+            &claude(
+                "stale",
+                "https://old.example",
+                json!({"ANTHROPIC_AUTH_TOKEN":"PROXY_MANAGED"}),
+            ),
+        )
+        .unwrap();
+    let invalid = enter_with_route(&state, &AppType::Claude, false, Some("stale"))
+        .await
+        .expect_err("a retained placeholder cannot authenticate an upstream");
+    assert!(invalid.contains("placeholder"), "{invalid}");
+    assert!(
+        app_mode_view(&state, &AppType::Claude)
+            .unwrap()
+            .takeover_deferred
+    );
+    detach_all(&state).await;
+    assert!(!state.proxy_service.is_running().await);
+    assert_eq!(foreign_clients(), before);
+    assert_eq!(raw_listeners(&state), raw);
+    let alternative = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = alternative.local_addr().unwrap().port();
+    drop(alternative);
+    let mut config = state.db.get_global_proxy_config().await.unwrap();
+    config.listen_port = port;
+    state
+        .proxy_service
+        .update_global_config(&config)
+        .await
+        .unwrap();
+    enter_with_route(&state, &AppType::Claude, false, Some("a"))
+        .await
+        .unwrap();
+    assert_eq!(state.proxy_service.get_status().await.unwrap().port, port);
+    assert_eq!(
+        settings()["env"]["ANTHROPIC_BASE_URL"],
+        format!("http://127.0.0.1:{port}")
+    );
+    assert_eq!(&foreign_clients()[1..], &before[1..]);
+    assert_eq!(raw_listeners(&state), raw);
+    detach_all(&state).await;
+}
+
+#[tokio::test]
+#[serial]
+async fn schema_ownership_resumes_only_bound_pending() {
+    let home = Home::new();
+    let state = recovered_profile(&home, 0, false, V30Profile::Alongside);
+    let (unbound, original) = forgotten_pending();
+    crate::mode::ownership::prepare(&state).unwrap();
+    let store = DeviceStore::for_device();
+    assert_ne!(store.state_path(), unbound);
+    assert_eq!(store.file("codex-login.json").parent(), unbound.parent());
+    failpoint::crash_at(Some("published:0"));
+    let result = enter_with_route(&state, &AppType::Claude, false, Some("a")).await;
+    failpoint::crash_at(None);
+    assert!(result.is_err());
+    assert!(
+        state::pending(&store, "claude")
+            .unwrap()
+            .unwrap()
+            .target
+            .claim_route
+    );
+    assert!(
+        app_mode_view(&state, &AppType::Claude)
+            .unwrap()
+            .takeover_deferred
+    );
+    crate::mode::operation::recover_on_startup(&state.db);
+    assert!(
+        !app_mode_view(&state, &AppType::Claude)
+            .unwrap()
+            .takeover_deferred
+    );
+    assert!(
+        app_mode_view(&state, &AppType::Codex)
+            .unwrap()
+            .takeover_deferred
+    );
+    assert_eq!(fs::read(unbound).unwrap(), original);
+    startup(&state).await;
+    assert!(mode(&AppType::Claude).attached);
+    detach_all(&state).await;
+}
+
+#[tokio::test]
+#[serial]
+async fn schema_ownership_does_not_claim_an_interrupted_contract_replaced_by_cc() {
+    let home = Home::new();
+    let state = recovered_profile(&home, 0, false, V30Profile::Alongside);
+    crate::mode::ownership::prepare(&state).unwrap();
+    failpoint::crash_at(Some("marked"));
+    let result = enter_with_route(&state, &AppType::Claude, false, Some("a")).await;
+    failpoint::crash_at(None);
+    assert!(result.is_err());
+    seed_settings(
+        r#"{"env":{"ANTHROPIC_BASE_URL":"http://localhost:9181","ANTHROPIC_AUTH_TOKEN":"PROXY_MANAGED"}}"#,
+    );
+    let external = fs::read(settings_path()).unwrap();
+    crate::mode::operation::recover_on_startup(&state.db);
+    startup(&state).await;
+    detach_all(&state).await;
+    assert!(
+        app_mode_view(&state, &AppType::Claude)
+            .unwrap()
+            .takeover_deferred
+    );
+    assert!(!state.proxy_service.is_running().await);
+    assert_eq!(fs::read(settings_path()).unwrap(), external);
+}
+
+#[tokio::test]
+#[serial]
+async fn schema_ownership_standalone_v30_recovers_its_saved_route() {
+    let home = Home::new();
+    let state = recovered_profile(&home, 0, true, V30Profile::Standalone);
+    assert!(crate::mode::ownership::prepare(&state).unwrap().is_empty());
+    startup(&state).await;
+    assert!(mode(&AppType::Claude).attached);
+    assert!(state.proxy_service.is_running().await);
+    assert!(state
+        .db
+        .get_live_backup(&AppType::Claude)
+        .await
+        .unwrap()
+        .is_none());
+    detach_all(&state).await;
+}
+
+#[tokio::test]
+#[serial]
+async fn schema_ownership_notices_use_each_clients_saved_evidence() {
+    let home = Home::new();
+    let state = recovered_profile(&home, 31023, false, V30Profile::Alongside);
+    seed_settings(USER_SETTINGS);
+    seed_codex("openai_base_url = 'http://localhost:31023/v1'\n", None);
+    {
+        let conn = state.db.conn.lock().unwrap();
+        conn.execute("DELETE FROM proxy_live_backup", []).unwrap();
+        conn.execute(
+            "UPDATE proxy_config SET live_takeover_active=1 WHERE app_type='gemini'",
+            [],
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        crate::mode::ownership::prepare(&state).unwrap(),
+        vec!["codex", "gemini"]
+    );
+    assert!(
+        !app_mode_view(&state, &AppType::Claude)
+            .unwrap()
+            .takeover_deferred
+    );
+    assert!(
+        app_mode_view(&state, &AppType::Codex)
+            .unwrap()
+            .takeover_deferred
+    );
+    assert!(
+        app_mode_view(&state, &AppType::Gemini)
+            .unwrap()
+            .takeover_deferred
+    );
+}
+
 #[tokio::test]
 #[serial]
 async fn startup_moves_legacy_takeover_state_over_to_the_modes() {

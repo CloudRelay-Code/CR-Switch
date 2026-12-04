@@ -276,6 +276,9 @@ pub async fn refresh_live_after_account_change(
     _accounts: &ClaudeAccountManager,
 ) -> Result<(), String> {
     let app = AppType::Claude;
+    if crate::mode::ownership::takeover_deferred(state, &app).map_err(|error| error.to_string())? {
+        return Ok(());
+    }
     let _guard = crate::mode::controller::lock_settled(state, &app)
         .await
         .map_err(|error| error.to_string())?;

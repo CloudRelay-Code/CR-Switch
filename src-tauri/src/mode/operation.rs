@@ -51,6 +51,8 @@ pub enum RecoveryOutcome {
     RolledForwardExcept { paths: Vec<PathBuf> },
     /// 还没开始发布，这些文件就被外部改过了：丢弃这次操作，什么都没改。
     Abandoned { paths: Vec<PathBuf> },
+    /// An external edit or missing staged file prevents completing the first local proxy contract.
+    ClaimDeferred { paths: Vec<PathBuf> },
 }
 
 #[derive(Debug, Default)]
@@ -83,7 +85,7 @@ pub fn run(
             plans.push((planned, change.patch));
         }
     }
-    if plans.is_empty() && target.cloudrelay_edit.is_none() {
+    if plans.is_empty() && target.cloudrelay_edit.is_none() && !target.claim_route {
         commit_target(&target)?;
         return Ok(report);
     }
@@ -271,6 +273,7 @@ pub fn recover(
     }
 
     let mut skipped = elsewhere();
+    let mut ready = Vec::new();
     for (file, at) in pending.files.iter().zip(&positions) {
         if !matches!(at, At::Pre) {
             continue;
@@ -283,6 +286,14 @@ pub fn recover(
             skipped.push(file.path.clone());
             continue;
         }
+        ready.push(file);
+    }
+    if pending.target.claim_route && !skipped.is_empty() {
+        discard_pending_files(&pending);
+        state::set_pending(store, guard.app(), None)?;
+        return Ok(Some(RecoveryOutcome::ClaimDeferred { paths: skipped }));
+    }
+    for file in ready {
         if pending.target.cloudrelay_edit.is_none() {
             let current = read_current(&file.path)?;
             ensure_first_write_backup(store, &file.path, current.as_deref())?;
@@ -443,10 +454,15 @@ pub fn commit_target(
         db.set_current_provider(&app_type, id)?;
     }
     // 模式、写入记录和 Stack 模型在同一次状态文件写入里落定。
-    if target.state.is_some() || target.written.is_some() || target.stack.is_some() {
+    if target.state.is_some()
+        || target.written.is_some()
+        || target.stack.is_some()
+        || target.claim_route
+    {
         let mut route_changed = false;
         state::update(store, |live| {
             let entry = live.apps.entry(app.to_string()).or_default();
+            entry.route_claimed |= target.claim_route;
             if let Some(mode) = &target.state {
                 route_changed |= entry.mode != mode.mode
                     || entry.attached != mode.attached
@@ -485,6 +501,11 @@ pub fn mirror_proxy_flag(
     else {
         return Ok(());
     };
+    // A scoped profile keeps both the claim and the active switch on this device.
+    // Its imported switches still describe the original CC Switch profile.
+    if super::ownership::scoped(db).is_some() {
+        return Ok(());
+    }
     let (enabled, auto_failover) = db.get_proxy_flags_sync(&app);
     if enabled == proxy {
         return Ok(());
@@ -494,6 +515,7 @@ pub fn mirror_proxy_flag(
 
 /// 启动时调用：补完上次崩溃留下的客户端文件写入。要在任何写客户端文件的启动步骤之前。
 pub fn recover_on_startup(db: &crate::database::Database) {
+    super::ownership::select_database(db);
     let store = DeviceStore::for_device();
     for (app, outcome) in recover_all(&store, &|app, target| {
         commit_target(db, &store, app, target)
@@ -506,6 +528,9 @@ pub fn recover_on_startup(db: &crate::database::Database) {
                 log::warn!(
                     "[{app}] 上次未完成的写入已补完，这些文件被外部修改过，保持原样: {paths:?}"
                 )
+            }
+            Ok(RecoveryOutcome::ClaimDeferred { paths }) => {
+                log::warn!("[{app}] 首次路由接管所需文件已变化，保留待确认状态: {paths:?}");
             }
             Ok(outcome) => log::info!("[{app}] 上次未完成的写入: {outcome:?}"),
             Err(err) => log::error!("[{app}] 补完上次未完成的写入失败: {err}"),

@@ -32,6 +32,11 @@ pub struct LiveState {
     pub version: u32,
     #[serde(default)]
     pub apps: BTreeMap<String, AppLiveState>,
+    /// Recorded once for this database generation. Only clients with evidence show a notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deferred_apps: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_proxy: Option<crate::proxy::types::GlobalProxyConfig>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -45,6 +50,8 @@ impl Default for LiveState {
         Self {
             version: STATE_VERSION,
             apps: BTreeMap::new(),
+            deferred_apps: None,
+            local_proxy: None,
             extra: Map::new(),
         }
     }
@@ -154,6 +161,8 @@ impl StackState {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AppLiveState {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub route_claimed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<Mode>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -175,7 +184,8 @@ pub struct AppLiveState {
 
 impl AppLiveState {
     fn is_empty(&self) -> bool {
-        self.pending.is_none()
+        !self.route_claimed
+            && self.pending.is_none()
             && self.written.is_none()
             && self.stack.is_empty()
             && self.mode_state() == ModeState::default()
@@ -251,6 +261,9 @@ pub struct PendingFile {
 /// 文件都写完之后要落定的状态。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PendingTarget {
+    /// Explicitly requested entry into a route on this device and database generation.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub claim_route: bool,
     /// 直连指针：切换成功后当前供应商是谁。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer: Option<String>,
@@ -289,7 +302,8 @@ impl PendingTarget {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.pointer.is_none()
+        !self.claim_route
+            && self.pointer.is_none()
             && self.state.is_none()
             && self.written.is_none()
             && self.stack.is_none()

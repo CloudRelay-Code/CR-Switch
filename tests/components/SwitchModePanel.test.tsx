@@ -65,6 +65,7 @@ function mockMode(
   mode: AppMode,
   routeProviderId: string | null,
   directProviderId: string | null = routeProviderId,
+  takeoverDeferred = false,
 ) {
   server.use(
     http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
@@ -73,6 +74,7 @@ function mockMode(
         attached: mode !== "direct",
         routeProviderId,
         directProviderId,
+        takeoverDeferred,
       }),
     ),
     http.post(`${TAURI_ENDPOINT}/get_proxy_status`, () =>
@@ -88,7 +90,7 @@ function renderPanel(
 ) {
   const queryClient = createTestQueryClient();
   const statusSlot = document.createElement("div");
-  const view = render(
+  const panel = (selectedApp: AppIdWith<"routeMode">) => (
     <QueryClientProvider client={queryClient}>
       <div
         data-testid="connection-header"
@@ -97,7 +99,7 @@ function renderPanel(
         }}
       />
       <SwitchModePanel
-        app={app}
+        app={selectedApp}
         statusSlot={statusSlot}
         providers={providers}
         currentProviderId={Object.keys(providers)[0] ?? ""}
@@ -109,9 +111,14 @@ function renderPanel(
         onDuplicate={vi.fn()}
         onOpenWebsite={vi.fn()}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { ...view, queryClient };
+  const view = render(panel(app));
+  return {
+    ...view,
+    queryClient,
+    changeApp: (next: AppIdWith<"routeMode">) => view.rerender(panel(next)),
+  };
 }
 
 beforeEach(() => {
@@ -843,6 +850,54 @@ describe("SwitchModePanel — mode layer", () => {
       await screen.findByRole("option", { name: "mode.dialog.officialOption" }),
     );
     expect(screen.queryByTestId("stack-official-note")).not.toBeInTheDocument();
+  });
+
+  it("keeps the recovered client deferred until its routing dialog is confirmed", async () => {
+    mockMode("direct", null, "b", true);
+    const calls = captureTakeover();
+    renderPanel("claude", { b: provider("b") });
+    expect(await screen.findByText("mode.takeoverDeferred")).toBeVisible();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /mode\.names\.route/ }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "mode.activate.route" }),
+    );
+    const confirm = await screen.findByText("mode.dialog.confirmRoute");
+    expect(calls).toEqual([]);
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(calls).toEqual([
+        { appType: "claude", enabled: true, stack: false, route: "b" },
+      ]),
+    );
+  });
+
+  it("does not carry the previous client's deferred notice into a pending mode query", async () => {
+    let finish: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/get_app_mode`, async ({ request }) => {
+        const { appType } = (await request.json()) as { appType: string };
+        if (appType === "codex") await ready;
+        return HttpResponse.json({
+          mode: "direct",
+          attached: false,
+          routeProviderId: null,
+          directProviderId: "a",
+          takeoverDeferred: appType === "claude",
+        });
+      }),
+    );
+    const { changeApp } = renderPanel("claude", { a: provider("a") });
+    expect(await screen.findByText("mode.takeoverDeferred")).toBeVisible();
+    changeApp("codex");
+    expect(screen.queryByText("mode.takeoverDeferred")).not.toBeInTheDocument();
+    finish();
+    expect(await screen.findByTestId("card-a")).toBeVisible();
+    expect(screen.queryByText("mode.takeoverDeferred")).not.toBeInTheDocument();
   });
 
   it("enters routing from the notice with the direct provider preselected, without an acknowledgement checkbox", async () => {

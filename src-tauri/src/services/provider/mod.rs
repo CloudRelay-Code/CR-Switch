@@ -137,6 +137,9 @@ pub fn reapply_current_codex_official_live(state: &AppState) -> Result<bool, App
 /// 一次一样，不必先切回官方卡再切回来（#9367）。开关只管直连切到第三方：代理模式、当前是
 /// 官方卡或没有当前供应商时为 no-op。
 pub fn reapply_current_codex_third_party_live(state: &AppState) -> Result<bool, AppError> {
+    if crate::mode::ownership::takeover_deferred(state, &AppType::Codex)? {
+        return Ok(false);
+    }
     let _switch_guard = crate::mode::controller::lock_settled_blocking(state, &AppType::Codex)?;
     if crate::mode::current::is_proxy(&AppType::Codex) {
         return Ok(false);
@@ -186,7 +189,7 @@ impl EditorSaveKind {
         mode: &crate::mode::state::ModeState,
         id: &str,
     ) -> Result<bool, AppError> {
-        if mode.is_proxy() {
+        if mode.is_proxy() || crate::mode::ownership::takeover_deferred(state, app_type)? {
             return Ok(false);
         }
         let direct = crate::mode::current::provider_for(
@@ -6406,7 +6409,7 @@ impl ProviderService {
             &app_type,
             crate::mode::current::Purpose::Direct,
         )?;
-        if current.is_none() {
+        if current.is_none() && !crate::mode::ownership::takeover_deferred(state, &app_type)? {
             // 第一个供应商同样只写关键字段，不覆盖用户已有的配置文件。
             match app_type {
                 AppType::Claude => {
@@ -6462,7 +6465,7 @@ impl ProviderService {
             &app_type,
             crate::mode::current::Purpose::Direct,
         )?;
-        if current.is_some() {
+        if current.is_some() || crate::mode::ownership::takeover_deferred(state, &app_type)? {
             state.db.save_provider(&app_type, &provider)?;
             return Ok(true);
         }
@@ -6938,11 +6941,12 @@ impl ProviderService {
         .is_none();
         state.db.save_provider(&app_type, &provider)?;
 
-        let key_fields = first.then_some(claude_editor::KeyFieldWrite {
-            prev: None,
-            target: &provider,
-            set_pointer: true,
-        });
+        let key_fields = (first && !crate::mode::ownership::takeover_deferred(state, &app_type)?)
+            .then_some(claude_editor::KeyFieldWrite {
+                prev: None,
+                target: &provider,
+                set_pointer: true,
+            });
         let written =
             claude_editor::write_live(state.db.as_ref(), &plan, editor.on_conflict, key_fields);
         Self::keep_row_if_written(state, &app_type, &provider.id, existing.as_ref(), written)
@@ -7231,6 +7235,10 @@ impl ProviderService {
 
         // For other apps: 是否是直连指针那家。代理模式下是不是代理路由或 Stack 名单里的一家，
         // 由同步 live 的那一步判断。
+        if crate::mode::ownership::takeover_deferred(state, &app_type)? {
+            state.db.save_provider(&app_type, &provider)?;
+            return Ok(true);
+        }
         let mode = crate::mode::current::mode_state(&app_type);
         let is_direct_current = crate::mode::current::provider_for(
             &state.db,
@@ -7898,6 +7906,13 @@ impl ProviderService {
         // 没做完的写入之后再读模式和指针：刚进入代理的应用不会被一次直连写入覆盖，上次
         // 失败后重试也按补完后的指针删上一家的独有字段。
         let _switch_guard = crate::mode::controller::lock_settled_blocking(state, &app_type)?;
+        if crate::mode::ownership::takeover_deferred(state, &app_type)? {
+            return Err(AppError::localized(
+                "mode.takeoverDeferred",
+                "已保留原有代理设置。请先在这个客户端启用路由模式。",
+                "The original proxy settings are preserved. Enable routing for this client first.",
+            ));
+        }
 
         if crate::mode::current::is_proxy(&app_type) {
             // 代理模式：只换代理路由，直连指针不变。契约没变时客户端文件不读也不写；
