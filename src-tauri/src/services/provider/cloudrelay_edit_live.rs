@@ -158,6 +158,9 @@ pub(crate) fn apply_cloudrelay_edit_live(
     if app.spec().additive {
         return super::cloudrelay_edit_additive::apply(state, app, before, effective, target);
     }
+    if !crate::mode::ownership::allows_automatic_route_writes(&state.db, app)? {
+        return target.commit(&state.db, app);
+    }
     let plan = match (editor, displayed) {
         (Some(editor), Some((base, displayed))) => {
             CloudRelayEditorPlan::from_display(app, before, base, displayed, editor.on_conflict)?

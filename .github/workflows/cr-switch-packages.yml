@@ -9,6 +9,7 @@ on:
     paths:
       - '.github/workflows/cr-switch-packages.yml'
       - 'scripts/packages/**'
+      - 'deploy/cr-switch-download/**'
       - 'vendor/cr-code/**'
       - 'src-tauri/src/mobile_control/**'
       - 'src-tauri/src/app_update.rs'
@@ -85,7 +86,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config curl wget file patchelf rpm elfutils xdg-utils desktop-file-utils xvfb xauth dbus-daemon libssl-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config curl wget file patchelf rpm elfutils xdg-utils desktop-file-utils xvfb xauth dbus-daemon webkit2gtk-driver libssl-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev
       - name: Build Linux packages and exercise upgrades
         if: runner.os == 'Linux'
         env:
@@ -122,13 +123,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish:
-    name: Sign and publish GitHub Release
+  sign:
+    name: Sign the verified private build
     needs: [plan, build]
-    if: needs.plan.outputs.publish == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: needs.plan.outputs.publish == 'true' && github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -156,7 +155,49 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: python3 -B scripts/packages/release.py assemble packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-cr-switch-app
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    name: Publish the signed private GitHub Release
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-cr-switch-app
+          path: release-assets
       - name: Upload all files before publishing the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/packages/release.py publish
+
+  deliver:
+    name: Publish the verified application snapshot on KR
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-cr-switch-app
+          path: release-assets
+      - name: Transfer signed public assets
+        env:
+          CR_SWITCH_KR_SSH_TARGET: ${{ vars.CR_SWITCH_KR_SSH_TARGET }}
+          CR_SWITCH_KR_SSH_PORT: ${{ vars.CR_SWITCH_KR_SSH_PORT }}
+          CR_SWITCH_KR_SSH_KEY: ${{ secrets.CR_SWITCH_KR_SSH_KEY }}
+          CR_SWITCH_KR_KNOWN_HOSTS: ${{ secrets.CR_SWITCH_KR_KNOWN_HOSTS }}
+        run: bash deploy/cr-switch-download/upload.sh app release-assets

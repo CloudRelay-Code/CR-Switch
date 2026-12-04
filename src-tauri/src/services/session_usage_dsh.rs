@@ -1194,6 +1194,8 @@ mod tests {
                 read_cache: Default::default(),
                 log_count_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
                 route_revisions: Default::default(),
+                admission: Default::default(),
+                route_lifecycle: Default::default(),
             };
             db.create_tables().unwrap();
             db

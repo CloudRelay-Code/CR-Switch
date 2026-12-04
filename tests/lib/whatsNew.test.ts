@@ -92,7 +92,7 @@ describe("language and links", () => {
       "https://github.com/CloudRelay-Code/CR-Switch/blob/main/docs/release-notes/v4.0.2-en.md",
     );
     expect(changelogUrl("zh-TW")).toBe(
-      "https://github.com/CloudRelay-Code/CR-Switch/blob/main/CHANGELOG.md",
+      "https://cr-switch-download.cloudrelay.cn/releases/",
     );
   });
 });

@@ -947,6 +947,8 @@ pub(crate) enum LiveSyncOutcome {
     WroteLive,
     /// 应用在代理模式：live 是代理契约，没有按直连写。
     ProxyMode,
+    /// The shared client still uses a route whose ownership is unconfirmed.
+    Deferred,
 }
 
 /// 把 `provider` 同步到 live，按应用的模式处理：
@@ -965,6 +967,9 @@ pub(crate) fn sync_live_for_provider_respecting_mode(
     provider: &Provider,
     prev: Option<&Provider>,
 ) -> Result<LiveSyncOutcome, AppError> {
+    if !crate::mode::ownership::allows_automatic_route_writes(&state.db, app_type)? {
+        return Ok(LiveSyncOutcome::Deferred);
+    }
     if crate::mode::current::is_proxy(app_type) {
         futures::executor::block_on(crate::mode::controller::resync_saved_row_locked(
             state, app_type, provider,
@@ -993,8 +998,11 @@ pub(crate) fn sync_current_provider_for_app_respecting_mode(
     state: &AppState,
     app_type: &AppType,
 ) -> Result<Option<LiveSyncOutcome>, AppError> {
-    let _switch_guard =
-        futures::executor::block_on(crate::mode::controller::lock_settled(state, app_type))?;
+    let Some(_switch_guard) =
+        futures::executor::block_on(crate::mode::controller::lock_owned_route(state, app_type))?
+    else {
+        return Ok(Some(LiveSyncOutcome::Deferred));
+    };
     let current_id = match crate::mode::current::provider_for(
         &state.db,
         app_type,

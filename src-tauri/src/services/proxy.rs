@@ -6,9 +6,10 @@ use crate::app_config::AppType;
 use crate::config::{get_claude_settings_path, read_json_file};
 use crate::database::Database;
 use crate::provider::Provider;
+use crate::proxy::route_lifecycle::{RouteSwitchGuard, ServerSlot};
 use crate::proxy::server::ProxyServer;
-use crate::proxy::switch_lock::SwitchLockManager;
 use crate::proxy::types::*;
+use crate::sync_utils::MutexExt;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tauri::Emitter;
@@ -19,10 +20,9 @@ use crate::live::project::claude::PROXY_TOKEN_PLACEHOLDER;
 #[derive(Clone)]
 pub struct ProxyService {
     db: Arc<Database>,
-    server: Arc<RwLock<Option<ProxyServer>>>,
+    server: Arc<ServerSlot>,
     /// AppHandle，用于传递给 ProxyServer 以支持故障转移时的 UI 更新
     app_handle: Arc<RwLock<Option<tauri::AppHandle>>>,
-    switch_locks: SwitchLockManager,
 }
 
 /// 客户端连接代理用的地址。`host` 是设置里的客户端地址，没设时是监听地址，后者可能是
@@ -43,10 +43,9 @@ pub(crate) fn proxy_origin(host: &str, listen_port: u16) -> String {
 impl ProxyService {
     pub fn new(db: Arc<Database>) -> Self {
         Self {
+            server: db.route_lifecycle.server(),
             db,
-            server: Arc::new(RwLock::new(None)),
             app_handle: Arc::new(RwLock::new(None)),
-            switch_locks: SwitchLockManager::new(),
         }
     }
 
@@ -57,15 +56,19 @@ impl ProxyService {
         });
     }
 
-    pub(crate) async fn lock_switch_for_app(
-        &self,
-        app_type: &str,
-    ) -> tokio::sync::OwnedMutexGuard<()> {
-        self.switch_locks.lock_for_app(app_type).await
+    async fn running_server(&self) -> Option<Arc<ProxyServer>> {
+        let _change = self.db.route_lifecycle.listener_change.read().await;
+        self.server.lock_recover().clone()
+    }
+
+    pub(crate) async fn lock_switch_for_app(&self, app_type: &str) -> RouteSwitchGuard {
+        self.db.route_lifecycle.lock_switch(app_type).await
     }
 
     /// 启动代理服务器。成功、失败都让托盘比对一次（图标圆点、问题区、「退出」的后果跟着变）。
     pub async fn start(&self) -> Result<ProxyServerInfo, String> {
+        let _generation = self.db.route_lifecycle.generation().await;
+        let _change = self.db.route_lifecycle.listener_change.write().await;
         let result = self.start_server().await;
         self.notify_tray().await;
         result
@@ -73,6 +76,8 @@ impl ProxyService {
 
     /// 停止代理服务器。同 [`Self::start`]，结束后让托盘比对一次。
     pub async fn stop(&self) -> Result<(), String> {
+        let _generation = self.db.route_lifecycle.generation().await;
+        let _change = self.db.route_lifecycle.listener_change.write().await;
         let result = self.stop_server().await;
         self.notify_tray().await;
         result
@@ -86,31 +91,22 @@ impl ProxyService {
     }
 
     async fn start_server(&self) -> Result<ProxyServerInfo, String> {
-        // 1. 启动时自动设置 proxy_enabled = true
+        let running = self.server.lock_recover().clone();
         let mut global_config = self
             .db
             .get_global_proxy_config()
             .await
             .map_err(|e| format!("获取全局代理配置失败: {e}"))?;
 
-        if !global_config.proxy_enabled {
-            global_config.proxy_enabled = true;
-            self.db
-                .update_global_proxy_config(global_config.clone())
-                .await
-                .map_err(|e| format!("更新代理总开关失败: {e}"))?;
-        }
-
-        // 2. 获取配置
-        let config = self
-            .db
-            .get_listen_config()
-            .await
-            .map_err(|e| format!("获取代理配置失败: {e}"))?;
-
-        // 3. 若已在运行：确保持久化状态（如需要）并返回当前信息
-        if let Some(server) = self.server.read().await.as_ref() {
+        if let Some(server) = running.as_ref() {
             let status = server.get_status().await;
+            if !global_config.proxy_enabled {
+                global_config.proxy_enabled = true;
+                self.db
+                    .update_global_proxy_config(global_config)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
             return Ok(ProxyServerInfo {
                 address: status.address,
                 port: status.port,
@@ -119,23 +115,33 @@ impl ProxyService {
             });
         }
 
-        // 4. 创建并启动服务器
+        let config = ProxyConfig {
+            listen_address: global_config.listen_address.clone(),
+            listen_port: global_config.listen_port,
+            enable_logging: global_config.enable_logging,
+        };
         let app_handle = self.app_handle.read().await.clone();
         let server = ProxyServer::new(config.clone(), self.db.clone(), app_handle);
         let info = server
             .start()
             .await
-            .map_err(|e| format!("启动代理服务器失败: {e}"))?;
-        if let Err(e) = self
-            .persist_ephemeral_listen_port_if_needed(&config, info.port)
-            .await
-        {
-            let _ = server.stop().await;
-            return Err(e);
+            .map_err(|e| {
+                if matches!(e, crate::proxy::error::ProxyError::BindFailed(_)) && crate::mode::ownership::scoped(&self.db).is_some() {
+                    format!("{}:{} 监听失败。请在设置的本地路由中更改监听端口后重试 (Change the listening port in Settings → Local Routing and retry): {e}", config.listen_address, config.listen_port)
+                } else {
+                    format!("启动代理服务器失败: {e}")
+                }
+            })?;
+        // Binding can fail when the original CC Switch still owns this port.
+        if !global_config.proxy_enabled || global_config.listen_port == 0 {
+            global_config.proxy_enabled = true;
+            global_config.listen_port = info.port;
+            if let Err(e) = self.db.update_global_proxy_config(global_config).await {
+                let _ = server.stop().await;
+                return Err(format!("更新代理监听配置失败: {e}"));
+            }
         }
-
-        // 5. 保存服务器实例
-        *self.server.write().await = Some(server);
+        *self.server.lock_recover() = Some(Arc::new(server));
 
         log::info!("代理服务器已启动: {}:{}", info.address, info.port);
         Ok(info)
@@ -185,7 +191,7 @@ impl ProxyService {
 
     /// 把代理的上游指向 `provider`（状态面板里的「使用中」）。
     pub(crate) async fn set_active_target(&self, app_type: &AppType, provider: &Provider) {
-        if let Some(server) = self.server.read().await.as_ref() {
+        if let Some(server) = self.running_server().await {
             server
                 .set_active_target(app_type.as_str(), &provider.id, &provider.name)
                 .await;
@@ -201,7 +207,8 @@ impl ProxyService {
     }
 
     async fn stop_server(&self) -> Result<(), String> {
-        if let Some(server) = self.server.write().await.take() {
+        let running = self.server.lock_recover().take();
+        if let Some(server) = running {
             server
                 .stop()
                 .await
@@ -237,7 +244,7 @@ impl ProxyService {
             .map_err(|e| format!("获取代理配置失败: {e}"))?;
 
         let mut listen_port = config.listen_port;
-        if let Some(server) = self.server.read().await.as_ref() {
+        if let Some(server) = self.running_server().await {
             let status = server.get_status().await;
             if status.running {
                 listen_port = status.port;
@@ -285,6 +292,73 @@ impl ProxyService {
             },
             _ => false,
         }
+    }
+
+    /// Match the original listener as well as legacy tokens. Its port may differ from
+    /// the local default selected at import, including for an official Codex route.
+    pub(crate) fn live_uses_saved_proxy(
+        &self,
+        app: &AppType,
+    ) -> Result<bool, crate::error::AppError> {
+        let endpoint = self.db.saved_proxy_endpoint(app)?;
+        let matches = |value: &str| {
+            let Some((host, port)) = &endpoint else {
+                return false;
+            };
+            let Ok(url) = url::Url::parse(value.trim()) else {
+                return false;
+            };
+            let origin = proxy_origin(host, *port);
+            url.scheme() == "http"
+                && url.port_or_known_default() == Some(*port)
+                && (url.origin().ascii_serialization() == origin
+                    || (crate::proxy::http_client::is_loopback_url(&origin)
+                        && crate::proxy::http_client::is_loopback_url(value)))
+        };
+        if *app == AppType::ClaudeDesktop {
+            return Ok(
+                crate::claude_desktop_config::legacy_mapping_card(&self.db).is_some()
+                    || crate::claude_desktop_config::get_status(&self.db, false)
+                        .ok()
+                        .and_then(|status| status.actual_base_url)
+                        .is_some_and(|url| matches(&url)),
+            );
+        }
+        let config = match app {
+            AppType::Claude => self.read_claude_live(),
+            AppType::Codex => self.read_codex_live(),
+            AppType::Gemini => self.read_gemini_live(),
+            AppType::GrokBuild => self.read_grok_live(),
+            _ => return Ok(false),
+        };
+        let Ok(config) = config else {
+            return Ok(false);
+        };
+        if Self::config_has_proxy_placeholder(app, &config) {
+            return Ok(true);
+        }
+        let text = config
+            .get("config")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        Ok(match app {
+            AppType::Claude => config
+                .pointer("/env/ANTHROPIC_BASE_URL")
+                .and_then(Value::as_str)
+                .is_some_and(matches),
+            AppType::Codex => {
+                crate::codex_config::extract_codex_base_url(text).is_some_and(|url| matches(&url))
+                    || crate::codex_config::codex_config_routes_official_to_proxy(text, matches)
+            }
+            AppType::Gemini => config
+                .pointer("/env/GOOGLE_GEMINI_BASE_URL")
+                .and_then(Value::as_str)
+                .is_some_and(matches),
+            AppType::GrokBuild => {
+                crate::grok_config::extract_base_url(text).is_some_and(|url| matches(&url))
+            }
+            _ => false,
+        })
     }
 
     /// 一份配置（客户端文件或供应商行）里有没有接管占位符：行里带着它的是旧版接管期间
@@ -422,7 +496,7 @@ impl ProxyService {
 
     /// 获取服务器状态
     pub async fn get_status(&self) -> Result<ProxyStatus, String> {
-        if let Some(server) = self.server.read().await.as_ref() {
+        if let Some(server) = self.running_server().await {
             Ok(server.get_status().await)
         } else {
             // 服务器未运行时返回默认状态
@@ -437,6 +511,8 @@ impl ProxyService {
     /// 是否因地址或端口变了而重启：重启后调用方要按新地址重写接上代理的客户端
     /// （`mode::controller::resync_route`）。
     pub async fn update_global_config(&self, config: &GlobalProxyConfig) -> Result<bool, String> {
+        let _generation = self.db.route_lifecycle.generation().await;
+        let _change = self.db.route_lifecycle.listener_change.write().await;
         let previous = self
             .db
             .get_global_proxy_config()
@@ -462,10 +538,9 @@ impl ProxyService {
         require_restart: bool,
         previous: GlobalProxyConfig,
     ) -> Result<bool, String> {
-        let mut server_guard = self.server.write().await;
-        if server_guard.is_none() {
+        let Some(running) = self.server.lock_recover().clone() else {
             return Ok(false);
-        }
+        };
         let new_config = self
             .db
             .get_listen_config()
@@ -473,23 +548,20 @@ impl ProxyService {
             .map_err(|e| format!("获取代理配置失败: {e}"))?;
 
         if !require_restart {
-            if let Some(server) = server_guard.as_ref() {
-                server.apply_runtime_config(&new_config).await;
-                log::info!("代理配置已实时应用，无需重启代理服务器");
-            }
+            running.apply_runtime_config(&new_config).await;
+            log::info!("代理配置已实时应用，无需重启代理服务器");
             return Ok(false);
         }
 
-        if let Some(server) = server_guard.take() {
-            server
-                .stop()
-                .await
-                .map_err(|e| format!("重启前停止代理服务器失败: {e}"))?;
-        }
+        self.server.lock_recover().take();
+        running
+            .stop()
+            .await
+            .map_err(|e| format!("重启前停止代理服务器失败: {e}"))?;
 
         let error = match self.start_with(&new_config).await {
             Ok(server) => {
-                *server_guard = Some(server);
+                *self.server.lock_recover() = Some(Arc::new(server));
                 log::info!("代理配置已更新，服务器已自动重启应用最新配置");
                 return Ok(true);
             }
@@ -499,7 +571,7 @@ impl ProxyService {
         log::warn!("{error}，恢复原配置并重新启动");
         match self.restore_and_start(previous).await {
             Ok(server) => {
-                *server_guard = Some(server);
+                *self.server.lock_recover() = Some(Arc::new(server));
                 Err(format!("{error}；已按原配置重新启动"))
             }
             Err(restore_error) => Err(format!("{error}；恢复原配置也失败: {restore_error}")),
@@ -536,13 +608,14 @@ impl ProxyService {
 
     /// 检查服务器是否正在运行
     pub async fn is_running(&self) -> bool {
-        self.server.read().await.is_some()
+        self.running_server().await.is_some()
     }
 
     /// 同 [`Self::is_running`]，但不等锁：托盘菜单这种同步路径用。正在启动 / 停止、拿不到锁时
     /// 为 `None`（按「不知道」处理，不报问题）。
     pub fn running_now(&self) -> Option<bool> {
-        self.server.try_read().ok().map(|server| server.is_some())
+        let _change = self.db.route_lifecycle.listener_change.try_read().ok()?;
+        Some(self.server.lock_recover().is_some())
     }
 
     /// 热更新指定应用的熔断器配置
@@ -551,7 +624,7 @@ impl ProxyService {
         app_type: &AppType,
         config: crate::proxy::CircuitBreakerConfig,
     ) -> Result<(), String> {
-        if let Some(server) = self.server.read().await.as_ref() {
+        if let Some(server) = self.running_server().await {
             server
                 .update_circuit_breaker_config_for_app(app_type, config)
                 .await;
@@ -586,7 +659,7 @@ impl ProxyService {
     }
 
     async fn forget_circuit_breakers(&self, app_type: &AppType, provider_id: Option<&str>) {
-        if let Some(server) = self.server.read().await.as_ref() {
+        if let Some(server) = self.running_server().await {
             server.forget_circuit_breakers(app_type, provider_id).await;
         }
     }
@@ -595,10 +668,8 @@ impl ProxyService {
     pub(crate) async fn provider_router(
         &self,
     ) -> Option<Arc<crate::proxy::provider_router::ProviderRouter>> {
-        self.server
-            .read()
+        self.running_server()
             .await
-            .as_ref()
             .map(|server| server.provider_router())
     }
 }

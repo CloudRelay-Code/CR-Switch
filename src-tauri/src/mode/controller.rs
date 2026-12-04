@@ -18,9 +18,9 @@
 //! 调用方持有这个应用的代理切换锁（`ProxyService::lock_switch_for_app`）；写引擎的应用
 //! 写锁在更里面拿，两把锁不反向嵌套。
 
+use crate::proxy::route_lifecycle::RouteSwitchGuard;
 use crate::sync_utils::MutexExt;
 use serde_json::{json, Value};
-use tokio::sync::OwnedMutexGuard;
 
 use crate::app_config::AppType;
 use crate::claude_desktop_config::{self, DesktopTarget};
@@ -469,7 +469,10 @@ async fn write_proxy_with_edit(
         None => settled_stack(app)?,
     };
     // 各应用把 `contract` 填进 `target` 之后，模式状态和新名单一起落定。
+    let claim_route = op_name == op::ENTER
+        && !super::ownership::allows_automatic_route_writes(&state.db, app).map_err(err)?;
     let pending = |target: ModeState| PendingTarget {
+        claim_route,
         state: Some(target),
         stack: next_stack.clone(),
         cloudrelay_edit: edit_payload.clone(),
@@ -848,10 +851,24 @@ fn require_proxy_app(app: &AppType) -> Result<(), String> {
 pub(crate) async fn lock_settled(
     state: &AppState,
     app: &AppType,
-) -> Result<OwnedMutexGuard<()>, AppError> {
+) -> Result<RouteSwitchGuard, AppError> {
     let guard = state.proxy_service.lock_switch_for_app(app.as_str()).await;
     settle_locked(state, app)?;
     Ok(guard)
+}
+
+/// Startup, shutdown and background work must leave an unclaimed route and its pending files alone.
+pub(crate) async fn lock_owned_route(
+    state: &AppState,
+    app: &AppType,
+) -> Result<Option<RouteSwitchGuard>, AppError> {
+    // Pin the database generation before reading its claim or settling its journal.
+    let guard = state.proxy_service.lock_switch_for_app(app.as_str()).await;
+    if !super::ownership::allows_automatic_route_writes(&state.db, app)? {
+        return Ok(None);
+    }
+    settle_locked(state, app)?;
+    Ok(Some(guard))
 }
 
 /// 调用方持有应用切换锁。CloudRelay 的恢复使用保存时相同的 publication 锁顺序。
@@ -883,7 +900,7 @@ pub(crate) fn settle_locked(state: &AppState, app: &AppType) -> Result<(), AppEr
 pub(crate) fn lock_settled_blocking(
     state: &AppState,
     app: &AppType,
-) -> Result<Option<OwnedMutexGuard<()>>, AppError> {
+) -> Result<Option<RouteSwitchGuard>, AppError> {
     if !app.spec().route_mode {
         return Ok(None);
     }
@@ -963,9 +980,6 @@ async fn enter_locked(
     stack_mode: Option<bool>,
     explicit_route: Option<Provider>,
 ) -> Result<(), String> {
-    if !state.proxy_service.is_running().await {
-        state.proxy_service.start().await?;
-    }
     let mode = current::mode_state(app);
     // The mode picker also submits the saved route when the selection is unchanged.
     let selected_new_route = explicit_route
@@ -985,6 +999,21 @@ async fn enter_locked(
             )
         })?,
     };
+    if op_name == op::ENTER
+        && !super::ownership::allows_automatic_route_writes(&state.db, app).map_err(err)?
+    {
+        reject_unsupported_official(app, &route)?;
+        if cloudrelay_providers::managed_meta(&route).is_none() {
+            crate::services::provider::ProviderService::validate_provider_settings(app, &route)
+                .map_err(err)?;
+            if crate::services::proxy::ProxyService::config_has_proxy_placeholder(
+                app,
+                &route.settings_config,
+            ) {
+                return Err("所选供应商仍使用旧代理的占位凭据，请先更新供应商配置 (The selected provider still contains a proxy placeholder. Update its credentials before enabling routing.)".into());
+            }
+        }
+    }
     let activation = if selected_new_route {
         cloudrelay_providers::prepare_route_for_entry(state, app, &route).map_err(err)?
     } else if route
@@ -1023,6 +1052,9 @@ async fn enter_locked(
     let was_stack = settled_stack(app).is_ok_and(|stack| stack.enabled);
     let stack_on = stack_mode.unwrap_or(was_stack);
     let live_now = LiveNow::of(state, app, &mode)?;
+    if !state.proxy_service.is_running().await {
+        state.proxy_service.start().await?;
+    }
     let rewritten = write_proxy(
         state,
         app,
@@ -1117,7 +1149,9 @@ async fn warn_if_official_route(state: &AppState, app: &AppType, route: &Provide
 pub async fn exit(state: &AppState, app: &AppType) -> Result<(), String> {
     require_proxy_app(app)?;
     {
-        let _guard = lock_settled(state, app).await.map_err(|e| e.to_string())?;
+        let Some(_guard) = lock_owned_route(state, app).await.map_err(err)? else {
+            return Ok(());
+        };
         exit_locked(state, app, false)?;
     }
     if let Err(error) = state.proxy_service.clear_provider_health_for_app(app).await {
@@ -1133,7 +1167,9 @@ pub async fn exit_apps_in_mode(state: &AppState, stack: bool) -> Result<Vec<Stri
     let mut exited = Vec::new();
     for app in route_mode_apps().filter(|app| app.spec().stack) {
         {
-            let _guard = lock_settled(state, &app).await.map_err(|e| e.to_string())?;
+            let Some(_guard) = lock_owned_route(state, &app).await.map_err(err)? else {
+                continue;
+            };
             if !current::is_proxy(&app) || settled_stack(&app)?.enabled != stack {
                 continue;
             }
@@ -1234,8 +1270,9 @@ async fn stop_server_if_unused(state: &AppState) {
 pub async fn exit_all(state: &AppState) -> Result<(), String> {
     let mut errors = Vec::new();
     for app in route_mode_apps() {
-        let result = match lock_settled(state, &app).await {
-            Ok(_guard) => exit_locked(state, &app, false),
+        let result = match lock_owned_route(state, &app).await {
+            Ok(Some(_guard)) => exit_locked(state, &app, false),
+            Ok(None) => continue,
             Err(error) => Err(error.to_string()),
         };
         if let Err(error) = result {
@@ -1265,8 +1302,9 @@ pub async fn exit_all(state: &AppState) -> Result<(), String> {
 /// 下次打开 CC Switch 又换回来，每次都要重启 Desktop。
 pub async fn detach_all(state: &AppState) {
     for app in route_mode_apps().filter(|app| *app != AppType::ClaudeDesktop) {
-        let result = match lock_settled(state, &app).await {
-            Ok(_guard) => exit_locked(state, &app, true),
+        let result = match lock_owned_route(state, &app).await {
+            Ok(Some(_guard)) => exit_locked(state, &app, true),
+            Ok(None) => continue,
             Err(error) => Err(error.to_string()),
         };
         if let Err(error) = result {
@@ -1682,7 +1720,9 @@ pub async fn sync_stack_order(state: &AppState, app: &AppType) -> Result<(), Str
     if !app.spec().stack {
         return Ok(());
     }
-    let _guard = lock_settled(state, app).await.map_err(err)?;
+    let Some(_guard) = lock_owned_route(state, app).await.map_err(err)? else {
+        return Ok(());
+    };
     let current = settled_stack(app)?;
     if current.members.len() < 2 {
         return Ok(());
@@ -1827,7 +1867,9 @@ pub async fn adopt_codex_stack_catalog(state: &AppState) -> Result<Option<&'stat
 /// 这些设置不起作用，等进 Stack 时自然按设置写。
 pub async fn resync_codex_stack_catalog(state: &AppState) -> Result<(), String> {
     let app = AppType::Codex;
-    let _guard = lock_settled(state, &app).await.map_err(err)?;
+    let Some(_guard) = lock_owned_route(state, &app).await.map_err(err)? else {
+        return Ok(());
+    };
     if !settled_stack(&app)?.enabled {
         return Ok(());
     }
@@ -1844,7 +1886,9 @@ pub async fn resync_codex_stack_catalog(state: &AppState) -> Result<(), String> 
 /// 直连或没接上代理时这个开关不起作用，等进代理时自然按设置写。
 pub async fn resync_codex_proxy(state: &AppState) -> Result<(), String> {
     let app = AppType::Codex;
-    let _guard = lock_settled(state, &app).await.map_err(err)?;
+    let Some(_guard) = lock_owned_route(state, &app).await.map_err(err)? else {
+        return Ok(());
+    };
     let Some((mode, route)) = attached_route(state, &app)? else {
         return Ok(());
     };
@@ -1930,7 +1974,9 @@ pub async fn resync_saved_row_locked(
 }
 
 pub async fn resync_route(state: &AppState, app: &AppType) -> Result<(), String> {
-    let _guard = lock_settled(state, app).await.map_err(|e| e.to_string())?;
+    let Some(_guard) = lock_owned_route(state, app).await.map_err(err)? else {
+        return Ok(());
+    };
     resync_route_locked(state, app).await
 }
 
@@ -2031,7 +2077,9 @@ pub async fn record_failover_route(
     provider_id: &str,
     route_revision: u64,
 ) -> Result<bool, String> {
-    let _guard = lock_settled(state, app).await.map_err(|e| e.to_string())?;
+    let Some(_guard) = lock_owned_route(state, app).await.map_err(err)? else {
+        return Ok(false);
+    };
     let mode = current::mode_state(app);
     if !mode.is_proxy() || mode.proxy_route.as_deref() == Some(provider_id) {
         return Ok(false);
@@ -2084,8 +2132,9 @@ pub async fn record_failover_route(
 /// 为准，它还没有值就按 `enabled` 定。
 pub async fn startup(state: &AppState) {
     for app in route_mode_apps() {
-        let result = match lock_settled(state, &app).await {
-            Ok(_guard) => startup_app(state, &app).await,
+        let result = match lock_owned_route(state, &app).await {
+            Ok(Some(_guard)) => startup_app(state, &app).await,
+            Ok(None) => continue,
             Err(error) => Err(error.to_string()),
         };
         if let Err(error) = result {
@@ -2099,6 +2148,15 @@ pub async fn startup(state: &AppState) {
 }
 
 async fn startup_app(state: &AppState, app: &AppType) -> Result<(), String> {
+    if super::ownership::scoped(&state.db).is_some() {
+        // Foreign backup rows and switches are retained. A claimed client's own mode
+        // is the only source for reattachment, including when attaching fails.
+        return if current::is_proxy(app) {
+            enter_locked(state, app, op::ATTACH, None, None).await
+        } else {
+            Ok(())
+        };
+    }
     let had_backup = drain_legacy_backup(state, app).await;
     let mut mode = current::mode_state(app);
     // CC Switch and CR-Switch operate the same clients. Only recover an attachment
@@ -2296,6 +2354,7 @@ pub struct AppModeView {
     pub mode: &'static str,
     /// 客户端文件指着代理（CC Switch 运行时为真；退出时分离）
     pub attached: bool,
+    pub takeover_deferred: bool,
     pub route_provider_id: Option<String>,
     pub direct_provider_id: Option<String>,
 }
@@ -2313,6 +2372,7 @@ pub fn app_mode_view(state: &AppState, app: &AppType) -> Result<AppModeView, Str
     Ok(AppModeView {
         mode: name,
         attached: mode.attached,
+        takeover_deferred: super::ownership::takeover_deferred(state, app).map_err(err)?,
         route_provider_id: mode.proxy_route,
         direct_provider_id: direct_provider_id(state, app).map_err(err)?,
     })

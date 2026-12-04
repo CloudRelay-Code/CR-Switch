@@ -1,0 +1,115 @@
+name: CR-Switch database compatibility catalog
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/cr-switch-download/catalog.json'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cr-switch-schema-catalog.yml'
+      - 'deploy/cr-switch-download/**'
+      - 'scripts/packages/schema_catalog.py'
+      - 'scripts/packages/release.py'
+      - 'src-tauri/src/database/compat_catalog.rs'
+      - 'src-tauri/src/database/compatibility/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cr-switch-schema-catalog-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'CloudRelay-Code/CR-Switch'
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      RUSTFLAGS: '-C linker=clang -C link-arg=-fuse-ld=lld'
+      CC_SWITCH_TEST_HOME: ${{ github.workspace }}/.catalog-test-home
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install signature verifier, static web server and Rust build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign caddy clang lld pkg-config libssl-dev \
+            libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          workspaces: src-tauri -> target
+          shared-key: backend-v3
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0
+        with:
+          tool: cargo-nextest
+      - name: Verify the proposed rules against DAO reads, writes and restores
+        working-directory: src-tauri
+        run: |
+          mkdir -p "$CC_SWITCH_TEST_HOME" ../dist
+          cargo nextest run --locked --profile ci --no-tests=fail --lib -E 'test(schema_compat_catalog_source_roundtrips)'
+          cargo nextest run --locked --profile ci --no-tests=fail --lib -E 'test(schema_compat_roundtrips_sql_and_binary_restore)'
+          cargo nextest run --locked --profile ci --no-tests=fail --lib -E 'test(signed_catalog_) | test(catalog_rejects_invalid_) | test(catalog_refresh_keeps_)'
+      - name: Exercise signing, transfer and atomic publication with disposable keys
+        run: |
+          python3 -B -m unittest discover -s scripts/packages -p 'test_schema_catalog.py'
+          python3 -B -m unittest discover -s deploy/cr-switch-download -p 'test_*.py'
+
+  sign:
+    needs: verify
+    if: github.event.repository.private && github.repository == 'CloudRelay-Code/CR-Switch' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends minisign
+      - name: Sign the approved canonical payload
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          mkdir catalog-transfer
+          python3 -B scripts/packages/schema_catalog.py sign --output catalog-transfer/compatibility-v1.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-cr-switch-catalog
+          path: catalog-transfer/compatibility-v1.json
+          if-no-files-found: error
+          retention-days: 14
+
+  deliver:
+    needs: sign
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-cr-switch-catalog
+          path: catalog-transfer
+      - name: Transfer signed public catalog
+        env:
+          CR_SWITCH_KR_SSH_TARGET: ${{ vars.CR_SWITCH_KR_SSH_TARGET }}
+          CR_SWITCH_KR_SSH_PORT: ${{ vars.CR_SWITCH_KR_SSH_PORT }}
+          CR_SWITCH_KR_SSH_KEY: ${{ secrets.CR_SWITCH_KR_SSH_KEY }}
+          CR_SWITCH_KR_KNOWN_HOSTS: ${{ secrets.CR_SWITCH_KR_KNOWN_HOSTS }}
+        run: bash deploy/cr-switch-download/upload.sh catalog catalog-transfer

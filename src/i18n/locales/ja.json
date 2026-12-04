@@ -3026,9 +3026,27 @@
     "description": "設定フォルダーをバックアップしてから、CR-Switch のリリースページでこのデータベースに対応するバージョンを確認してください。",
     "versionInfo": "データベース v{{db}} · アプリ対応 v{{supported}}",
     "dbPath": "データベースファイル",
-    "openReleases": "リリースページを開く",
+    "openReleases": "CR-Switch をダウンロード",
     "openConfigDir": "設定フォルダを開く",
-    "quit": "終了"
+    "quit": "終了",
+    "recoveryTitle": "データベースの復元",
+    "unsupported_schema": "検証済みの形式と一致しません。元のファイルを保管して再確認するか、対応する CRS をダウンロードしてください。",
+    "database_busy": "データベースを使用しているアプリを終了して再確認してください。",
+    "backup_failed": "完全なバックアップを保存・検証できません。バックアップフォルダーを確認してください。",
+    "permission_denied": "元のデータベースの読み取り権限と CRS フォルダーの書き込み権限を確認してください。",
+    "disk_full": "データベースまたはバックアップのディスクに空き容量を確保してください。",
+    "damaged_database": "整合性チェックに失敗しました。元のファイルとバックアップを保管してサポートに連絡してください。",
+    "open_failed": "データベースを開けません。以下のファイルとフォルダーを確認してください。",
+    "formatInfo": "データベース v{{db}} · 新規は v{{supported}} · 検証済みの v30 形式に対応",
+    "sourceFile": "元のデータベース",
+    "targetFile": "CRS データベース",
+    "openSource": "元のフォルダーを開く",
+    "openDestination": "保存先を開く",
+    "recheck": "再確認して再起動",
+    "actionError": "操作を完了できませんでした。もう一度お試しください。",
+    "rulesUnavailable": "新しい互換性ルールを検証できなかったため、ローカルのルールを使用します。",
+    "takeoverNotice": "データを復元しました。{{apps}} のルーティングを管理するには、各クライアントのプロバイダーページで有効にしてください。",
+    "directory_conflict": "CRS 専用のデータフォルダーを選んで再試行してください。"
   },
   "errors": {
     "usage_query_failed": "利用状況の取得に失敗しました",
@@ -4591,6 +4609,7 @@
     "viewUsage": "このアプリの使用量を見る"
   },
   "mode": {
+    "takeoverDeferred": "プロキシ設定は保存されています。このクライアントを CR-Switch で管理するにはローカルルーティングを有効にしてください。",
     "tabsLabel": "接続モード",
     "names": {
       "direct": "直接接続",

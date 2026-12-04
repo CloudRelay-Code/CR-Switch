@@ -1347,9 +1347,7 @@ fn write_desktop_files(
 ) -> Result<(), AppError> {
     let app = AppType::ClaudeDesktop.as_str();
     let guard = lock_app(app);
-    operation::run(&paths.device, &guard, op, changes, target, &|target| {
-        operation::commit_target(db, &paths.device, app, target)
-    })?;
+    operation::run_for_database(db, &paths.device, &guard, op, changes, target)?;
     Ok(())
 }
 

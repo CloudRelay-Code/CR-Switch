@@ -3026,9 +3026,27 @@
     "description": "請先備份整個設定目錄，再開啟 CR-Switch 發布頁尋找支援此資料庫版本的安裝套件。",
     "versionInfo": "資料庫版本 v{{db}} · 應用支援 v{{supported}}",
     "dbPath": "資料庫檔案",
-    "openReleases": "開啟發佈頁",
+    "openReleases": "下載 CR-Switch",
     "openConfigDir": "開啟設定目錄",
-    "quit": "結束"
+    "quit": "結束",
+    "recoveryTitle": "資料庫復原",
+    "unsupported_schema": "資料庫結構未符合已驗證的格式。請保留原始檔案，重新檢查或下載相容的 CRS 版本。",
+    "database_busy": "請關閉佔用資料庫的程式，再重新檢查。",
+    "backup_failed": "CRS 無法儲存並驗證完整備份。請檢查備份資料夾後重試。",
+    "permission_denied": "請檢查來源資料庫的讀取權限與 CRS 資料夾的寫入權限，再重試。",
+    "disk_full": "請釋放資料庫或備份所在磁碟的空間，再重試。",
+    "damaged_database": "資料庫完整性檢查失敗。請保留原始檔案與現有備份，並聯絡作者。",
+    "open_failed": "CRS 無法開啟資料庫。請檢查下方的檔案和資料夾。",
+    "formatInfo": "資料庫 v{{db}} · 新資料庫使用 v{{supported}} · 支援已驗證的 v30 格式",
+    "sourceFile": "來源資料庫",
+    "targetFile": "CRS 資料庫",
+    "openSource": "開啟來源資料夾",
+    "openDestination": "開啟目標資料夾",
+    "recheck": "重新檢查並啟動",
+    "actionError": "無法完成操作，請再試一次。",
+    "rulesUnavailable": "無法取得可驗證的新規則，CRS 已保留本機規則。",
+    "takeoverNotice": "資料已復原。如要接管 {{apps}}，請在各用戶端的供應商頁面啟用本機路由。",
+    "directory_conflict": "請為 CRS 選擇獨立的資料目錄後重試。"
   },
   "errors": {
     "usage_query_failed": "用量查詢失敗",
@@ -4591,6 +4609,7 @@
     "viewUsage": "查看此應用的用量"
   },
   "mode": {
+    "takeoverDeferred": "已保留原有代理設定。在此啟用本機路由後，CR-Switch 會接管這個用戶端。",
     "tabsLabel": "連線模式",
     "names": {
       "direct": "直連",

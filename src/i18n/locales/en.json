@@ -3026,9 +3026,27 @@
     "description": "Back up the configuration folder, then open CR-Switch releases to look for a version that supports this database.",
     "versionInfo": "Database v{{db}} · App supports v{{supported}}",
     "dbPath": "Database file",
-    "openReleases": "Open releases page",
+    "openReleases": "Download CR-Switch",
     "openConfigDir": "Open config folder",
-    "quit": "Quit"
+    "quit": "Quit",
+    "recoveryTitle": "Database recovery",
+    "unsupported_schema": "This database does not match a verified format. Keep the original file and recheck or download a compatible CRS version.",
+    "database_busy": "Close the application using this database, then recheck.",
+    "backup_failed": "CRS could not save and verify a complete backup. Check the backup folder and try again.",
+    "permission_denied": "Check read access to the source and write access to the CRS folder, then try again.",
+    "disk_full": "Free space on the volume containing the database or its backup, then try again.",
+    "damaged_database": "The database failed its integrity check. Keep the file and your backups and contact support.",
+    "open_failed": "CRS could not open the database. Check the file and folder shown below.",
+    "formatInfo": "Database v{{db}} · New databases use v{{supported}} · Verified v30 formats are supported",
+    "sourceFile": "Source database",
+    "targetFile": "CRS database",
+    "openSource": "Open source folder",
+    "openDestination": "Open destination folder",
+    "recheck": "Recheck and restart",
+    "actionError": "The action could not be completed. Try again.",
+    "rulesUnavailable": "New compatibility rules could not be verified. CRS kept the local rules.",
+    "takeoverNotice": "Data recovered. To take over routing for {{apps}}, enable routing on each client’s provider page.",
+    "directory_conflict": "Choose a separate CRS data directory before retrying."
   },
   "errors": {
     "usage_query_failed": "Usage query failed",
@@ -4591,6 +4609,7 @@
     "viewUsage": "View usage for this app"
   },
   "mode": {
+    "takeoverDeferred": "Your proxy settings are saved. Enable local routing here to let CR-Switch manage this client.",
     "tabsLabel": "Connection mode",
     "names": {
       "direct": "Direct",

@@ -2,6 +2,12 @@
 
 CR-Switch releases are listed first. The entries below record the upstream CC-Switch project history.
 
+## CR-Switch 4.0.49
+
+- Back up and open verified v30 databases offline, including committed WAL data. Existing and new v29 databases keep their original format.
+- Import a separate copy of the CC Switch database. When proxy ownership is unclear, enable the local proxy individually for each client you want CR-Switch to manage.
+- Retry recoverable startup errors from the database recovery screen and get signed releases, updates and compatibility rules from the CR-Switch download site.
+
 ## CR-Switch r2 (installation version 4.0.47)
 
 - Sign in to CloudRelay with your account password or browser and import existing API keys. Enable a key when you are ready to apply it to a client's configuration.

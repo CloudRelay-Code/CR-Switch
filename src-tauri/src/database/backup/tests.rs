@@ -2623,3 +2623,493 @@ fn maintenance_prunes_logs_even_when_backup_destination_is_invalid() -> Result<(
     assert_eq!((logs, rollups), (0, 1));
     Ok(())
 }
+
+fn version_30_ddl() -> std::io::Result<String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/database/fixtures");
+    std::fs::read_to_string(dir.join("upstream-4.0.46-v30.sql"))
+}
+
+fn seed_v30_rows(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch("INSERT INTO proxy_config(app_type) VALUES ('claude'),('codex'),('gemini'),('grokbuild');
+        INSERT INTO proxy_config(app_type,listen_port,max_retries,default_cost_multiplier,enabled,proxy_enabled)
+            VALUES ('agy',15888,14,'2.2',1,1);
+        INSERT INTO settings(key,value) VALUES ('sentinel','fixture credential');
+        INSERT INTO proxy_request_logs(request_id,provider_id,app_type,model,latency_ms,status_code,created_at,input_tokens,output_tokens,total_cost_usd) VALUES ('usage-sentinel','example','codex','fixture-model',52,200,1700000000,54,19,'2.37');
+        INSERT INTO providers(id,app_type,name,settings_config) VALUES ('example','codex','Example','{}');
+        INSERT INTO provider_endpoints(provider_id,app_type,url) VALUES ('example','codex','https://example.invalid');
+        INSERT INTO proxy_live_backup(app_type,original_config,backed_up_at) VALUES ('claude','{}','now');")
+}
+
+fn assert_v30_rows(db: &Connection) -> anyhow::Result<()> {
+    assert_eq!(db.query_row("SELECT input_tokens,output_tokens,total_cost_usd FROM proxy_request_logs WHERE request_id='usage-sentinel'",[],|r|Ok((r.get::<_,usize>(0)?,r.get::<_,usize>(1)?,r.get::<_,String>(2)?)))?, (54,19,"2.37".to_string()));
+    assert_eq!(Database::get_user_version(db)?, 30);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM proxy_config", [], |r| r
+            .get::<_, i64>(0))?,
+        5
+    );
+    assert_eq!(db.query_row("SELECT listen_port,max_retries,default_cost_multiplier,enabled,proxy_enabled FROM proxy_config WHERE app_type='agy'", [], |r| Ok((r.get::<_,u16>(0)?,r.get::<_,i32>(1)?,r.get::<_,String>(2)?,r.get::<_,bool>(3)?,r.get::<_,bool>(4)?)))?, (15888,14,"2.2".into(),true,true));
+    assert_eq!(
+        db.query_row("SELECT value FROM settings WHERE key='sentinel'", [], |r| r
+            .get::<_, String>(0))?,
+        "fixture credential"
+    );
+    assert!(db.query_row("SELECT EXISTS (SELECT 1 FROM provider_endpoints JOIN providers ON providers.id=provider_id AND providers.app_type=provider_endpoints.app_type WHERE url='https://example.invalid')", [], |r| r.get::<_, bool>(0))?);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM proxy_live_backup WHERE app_type='claude'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
+        1
+    );
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_compat_roundtrips_sql_and_binary_restore() -> anyhow::Result<()> {
+    let _home = TestHomeGuard::new();
+    let dir = crate::config::get_app_config_dir();
+    let db = Database::init()?;
+    std::fs::create_dir_all(dir.join("backups"))?;
+    let input = Connection::open(dir.join("backups/release.db"))?;
+    input.execute_batch(&version_30_ddl()?)?;
+    seed_v30_rows(&input)?;
+    let sql = Database::dump_sql(&input, &[])?;
+    assert!(sql.contains("PRAGMA user_version=30;"));
+    drop(input);
+    db.import_sql_string(&sql)?;
+    assert_v30_rows(&db.conn.lock().unwrap())?;
+    let second = db.export_sql_string()?;
+    assert!(second.contains("PRAGMA user_version=30;"));
+    assert!(!second.contains("cr_switch/schema_admission/"));
+    db.set_setting("sentinel", "different")?;
+    db.restore_from_backup("release.db")?;
+    assert_v30_rows(&db.conn.lock().unwrap())?;
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_compat_rejects_unknown_before_staging_ddl() -> anyhow::Result<()> {
+    let _home = TestHomeGuard::new();
+    let db = Database::init()?;
+    db.set_setting("local-sentinel", "original")?;
+    let backups = crate::config::get_app_config_dir().join("backups");
+    std::fs::create_dir_all(&backups)?;
+    let raw = Connection::open(backups.join("unknown.db"))?;
+    raw.execute_batch(&version_30_ddl()?)?;
+    let index: String = raw.query_row("SELECT name FROM main.sqlite_schema WHERE type='index' AND sql IS NOT NULL ORDER BY name LIMIT 1", [], |r| r.get(0))?;
+    raw.execute_batch(&format!("DROP INDEX \"{index}\""))?;
+    let sql = Database::dump_sql(&raw, &[])?;
+    drop(raw);
+    let count_before = std::fs::read_dir(&backups)?.count();
+    assert!(db.import_sql_string(&sql).is_err());
+    assert!(db.restore_from_backup("unknown.db").is_err());
+    assert_eq!(
+        db.get_setting("local-sentinel")?.as_deref(),
+        Some("original")
+    );
+    assert_eq!(std::fs::read_dir(&backups)?.count(), count_before);
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_admission_backs_up_existing_v30_once() -> anyhow::Result<()> {
+    let home = TestHomeGuard::new();
+    let path = crate::config::get_app_config_dir().join("cc-switch.db");
+    let writer = Connection::open(&path)?;
+    writer.execute_batch(&version_30_ddl()?)?;
+    writer.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")?;
+    seed_v30_rows(&writer)?;
+    let first = Database::init()?;
+    assert_v30_rows(&first.conn.lock().unwrap())?;
+    first.set_setting("new-user-change", "survives")?;
+    drop(first);
+    let second = Database::init()?;
+    assert_eq!(
+        second.get_setting("new-user-change")?.as_deref(),
+        Some("survives")
+    );
+    let backups = std::fs::read_dir(home.path().join(".cr-switch/schema-compat/snapshots"))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(backups.len(), 1);
+    let saved = Connection::open_with_flags(
+        backups[0].path(),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    assert_v30_rows(&saved)?;
+    assert_eq!(
+        saved.query_row(
+            "SELECT count(*) FROM settings WHERE key GLOB 'cr_switch/schema_admission/*'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
+        0
+    );
+    assert_eq!(
+        saved.query_row(
+            "SELECT count(*) FROM settings WHERE key='new-user-change'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
+        0
+    );
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_admission_native_skips_receipts_and_foreign_file_gets_new_instance() -> anyhow::Result<()>
+{
+    let home = TestHomeGuard::new();
+    let path = crate::config::get_app_config_dir().join("cc-switch.db");
+    let native = Database::init()?;
+    assert!(native.schema_ownership().is_none());
+    assert_eq!(
+        Database::get_user_version(&native.conn.lock().unwrap())?,
+        29
+    );
+    assert!(!home.path().join(".cr-switch/schema-compat").exists());
+    drop(native);
+    let replacement = home.path().join("next.db");
+    let incoming = Connection::open(&replacement)?;
+    incoming.execute_batch(&version_30_ddl()?)?;
+    seed_v30_rows(&incoming)?;
+    drop(incoming);
+    std::fs::rename(&path, home.path().join("previous-native"))?;
+    std::fs::rename(&replacement, &path)?;
+    let app = Database::init()?;
+    let first = app.schema_ownership().unwrap();
+    app.set_setting("changed-before-copy", "user content")?;
+    app.checkpoint_wal()?;
+    drop(app);
+    std::fs::copy(&path, &replacement)?;
+    std::fs::rename(&path, home.path().join("previous-v30"))?;
+    std::fs::rename(&replacement, &path)?;
+    let app = Database::init()?;
+    assert_ne!(app.schema_ownership().unwrap().nonce, first.nonce);
+    assert_eq!(
+        app.get_setting("changed-before-copy")?.as_deref(),
+        Some("user content")
+    );
+    let snapshot_dir = home.path().join(".cr-switch/schema-compat/snapshots");
+    assert_eq!(std::fs::read_dir(snapshot_dir)?.count(), 2);
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_admission_restore_creates_local_generation_and_never_exports_claims() -> anyhow::Result<()>
+{
+    let _home = TestHomeGuard::new();
+    let path = crate::config::get_app_config_dir().join("cc-switch.db");
+    let raw = Connection::open(&path)?;
+    raw.execute_batch(&version_30_ddl()?)?;
+    seed_v30_rows(&raw)?;
+    drop(raw);
+    let db = Database::init()?;
+    let original = db.schema_ownership().unwrap();
+    assert!(!original.defer_routes);
+    db.set_setting("cr_switch/schema_admission/v1/other", "keep")?;
+    let local_backup = db.backup_database_file()?.unwrap();
+    let sql = db.export_sql_string()?;
+    assert!(!sql.contains(&original.nonce));
+    assert!(!db.export_sql_string_for_sync()?.contains(&original.nonce));
+    assert!(sql.contains("cr_switch/schema_admission/v1/other"));
+    db.import_sql_string(&sql)?;
+    let sql_generation = db.schema_ownership().unwrap();
+    assert!(sql_generation.defer_routes);
+    assert_ne!(original.nonce, sql_generation.nonce);
+    db.restore_from_backup(local_backup.file_name().unwrap().to_str().unwrap())?;
+    let replacement = db.schema_ownership().unwrap();
+    assert!(replacement.defer_routes);
+    assert_ne!(replacement.nonce, original.nonce);
+    assert_ne!(replacement.nonce, sql_generation.nonce);
+    drop(db);
+    assert_eq!(Database::init()?.schema_ownership().unwrap(), replacement);
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_admission_snapshot_failure_blocks_all_writes() -> anyhow::Result<()> {
+    let _home = TestHomeGuard::new();
+    let dir = crate::config::get_app_config_dir();
+    let path = dir.join("cc-switch.db");
+    let db = Connection::open(&path)?;
+    db.execute_batch(&version_30_ddl()?)?;
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO settings VALUES ('sentinel','committed');")?;
+    let wal = path.with_extension("db-wal");
+    let before = (std::fs::read(&path)?, std::fs::read(&wal)?);
+    std::fs::write(dir.join("schema-compat"), "synthetic obstruction")?;
+    let issue = Database::init_for_startup()
+        .err()
+        .expect("snapshot must succeed");
+    assert_eq!(issue.reason, "backup_failed");
+    assert_eq!(before, (std::fs::read(&path)?, std::fs::read(&wal)?));
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM settings", [], |r| r
+            .get::<_, usize>(0))?,
+        1
+    );
+    std::fs::remove_file(dir.join("schema-compat"))?;
+    assert!(Database::init()?.schema_ownership().is_some());
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_admission_concurrent_open_binds_one_snapshot() -> anyhow::Result<()> {
+    use std::sync::{Arc, Barrier};
+    let home = TestHomeGuard::new();
+    let path = crate::config::get_app_config_dir().join("cc-switch.db");
+    let writer = Connection::open(&path)?;
+    writer.execute_batch(&version_30_ddl()?)?;
+    writer.execute_batch(
+        "PRAGMA journal_mode=WAL; INSERT INTO settings VALUES ('marker','first');",
+    )?;
+    let barrier = Arc::new(Barrier::new(2));
+    let workers: Vec<_> = (0..2)
+        .map(|_| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                Database::init().map(|db| db.schema_ownership().unwrap())
+            })
+        })
+        .collect();
+    let owners = workers
+        .into_iter()
+        .map(|t| t.join().unwrap())
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(owners[0], owners[1]);
+    assert_eq!(
+        std::fs::read_dir(home.path().join(".cr-switch/schema-compat/snapshots"))?.count(),
+        1
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+#[serial]
+fn schema_admission_rejects_file_swap_without_checkpointing_future_wal() -> anyhow::Result<()> {
+    use crate::database::{admission, compat_catalog::CatalogRules};
+    let home = TestHomeGuard::new();
+    let root = home.path();
+    let path = crate::config::get_app_config_dir().join("cc-switch.db");
+    Connection::open(&path)?.execute_batch("PRAGMA user_version=29;")?;
+    let future = root.join("future.db");
+    let future_db = Connection::open(&future)?;
+    future_db.execute_batch(&version_30_ddl()?)?;
+    future_db.set_db_config(
+        rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+        true,
+    )?;
+    future_db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version=31; INSERT INTO settings VALUES ('marker','committed WAL');")?;
+    drop(future_db);
+    let before = (
+        std::fs::read(&future)?,
+        std::fs::read(future.with_extension("db-wal"))?,
+    );
+    let loc = admission::DbLocation::existing(&path);
+    let rules = CatalogRules::default();
+    let issue = admission::open_live_with_probe(&loc, &rules, || {
+        for ext in ["db", "db-wal", "db-shm"] {
+            let src = future.with_extension(ext);
+            if src.exists() {
+                std::fs::rename(src, path.with_extension(ext))
+                    .map_err(|e| loc.io(&path, "open_failed", e))?;
+            }
+        }
+        Ok(())
+    })
+    .expect_err("changed file is reclassified before writable SQLite opens it");
+    assert_eq!(issue.reason, "unsupported_schema");
+    assert_eq!(issue.db_version, Some(31));
+    assert_eq!(
+        before,
+        (
+            std::fs::read(&path)?,
+            std::fs::read(path.with_extension("db-wal"))?
+        )
+    );
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_admission_interrupted_binding_reuses_backup_and_rechecks_changed_wal(
+) -> anyhow::Result<()> {
+    use crate::database::{admission, compat_catalog::CatalogRules};
+    let _home = TestHomeGuard::new();
+    let dir = crate::config::device_dir();
+    let path = dir.join("cc-switch.db");
+    let writer = Connection::open(&path)?;
+    writer.execute_batch(&version_30_ddl()?)?;
+    writer.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO settings VALUES ('marker','before');")?;
+    let loc = admission::DbLocation::existing(&path);
+    let rules = CatalogRules::default();
+    let (mut conn, file, _) = admission::open_live(&loc, &rules)?;
+    let id = admission::file_id(&file)?;
+    let calls = std::cell::Cell::new(0);
+    let result = admission::admit(
+        &mut conn,
+        &loc,
+        &rules,
+        admission::Origin::Existing,
+        &id,
+        &dir,
+        |_| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 3 {
+                return Err(loc.issue(&path, "open_failed", "interrupted before binding"));
+            }
+            Ok(())
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(
+        writer.query_row("SELECT count(*) FROM settings", [], |r| r.get::<_, i64>(0))?,
+        1
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.join("schema-compat/snapshots"))?.count(),
+        1
+    );
+    let calls = std::cell::Cell::new(0);
+    let owner = admission::admit(
+        &mut conn,
+        &loc,
+        &rules,
+        admission::Origin::Existing,
+        &id,
+        &dir,
+        |_| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 2 {
+                writer
+                    .execute("UPDATE settings SET value='newer' WHERE key='marker'", [])
+                    .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
+            }
+            Ok(())
+        },
+    )?
+    .unwrap();
+    assert!(calls.get() >= 4);
+    let receipts = dir
+        .join("schema-compat/receipts")
+        .join(format!("{}.json", owner.nonce));
+    let receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(receipts)?)?;
+    let saved = Connection::open(dir.join("schema-compat/snapshots").join(format!(
+        "{}.db",
+        receipt["snapshot_sha256"].as_str().unwrap()
+    )))?;
+    assert_eq!(
+        saved.query_row("SELECT value FROM settings WHERE key='marker'", [], |r| {
+            r.get::<_, String>(0)
+        })?,
+        "newer"
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.join("schema-compat/snapshots"))?.count(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_compat_approved_index_variant_roundtrips_as_its_original_version() -> anyhow::Result<()> {
+    let _home = TestHomeGuard::new();
+    let db = Database::init()?;
+    let backups = crate::config::get_app_config_dir().join("backups");
+    std::fs::create_dir_all(&backups)?;
+    let src = Connection::open(backups.join("signed.db"))?;
+    src.execute_batch(&version_30_ddl()?)?;
+    seed_v30_rows(&src)?;
+    src.execute_batch("PRAGMA user_version=31; DROP INDEX idx_model_pricing_nocase; CREATE INDEX signed_release_index ON settings(value)")?;
+    let id = crate::database::compatibility::schema_id(&src)?;
+    let rules = crate::database::compat_catalog::for_test(31, &id);
+    let sql = Database::dump_sql(&src, &[])?;
+    drop(src);
+    assert!(db.import_sql_string(&sql).is_err());
+    db.import_sql_with_rules(
+        &sql,
+        &[],
+        super::SQL_IMPORT_EXECUTION_TIMEOUT,
+        || Ok(()),
+        &rules,
+    )?;
+    assert_eq!(
+        crate::database::compatibility::schema_id(&db.conn.lock().unwrap())?,
+        id
+    );
+    db.set_setting("local_change", "value")?;
+    db.restore_with_rules("signed.db", |_| Ok(()), &rules)?;
+    db.ensure_model_pricing_seeded()?;
+    assert_eq!(
+        crate::database::compatibility::schema_id(&db.conn.lock().unwrap())?,
+        id
+    );
+    assert_eq!(Database::get_user_version(&db.conn.lock().unwrap())?, 31);
+    assert!(db.get_setting("local_change")?.is_none());
+    drop(db);
+    assert_eq!(
+        Database::init_for_startup().err().unwrap().reason,
+        "unsupported_schema"
+    );
+    let db = Database::init_for_startup_with_rules(&rules)?;
+    assert_eq!(
+        db.get_setting("sentinel")?.as_deref(),
+        Some("fixture credential")
+    );
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_admission_busy_writer_times_out_without_mutation_and_can_retry() -> anyhow::Result<()> {
+    let _home = TestHomeGuard::new();
+    let path = crate::config::get_app_config_dir().join("cc-switch.db");
+    let writer = Connection::open(&path)?;
+    writer.execute_batch(&version_30_ddl()?)?;
+    writer.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO settings VALUES ('test','original'); BEGIN IMMEDIATE; UPDATE settings SET value='uncommitted' WHERE key='test';")?;
+    let wal = path.with_extension("db-wal");
+    let before = (std::fs::read(&path)?, std::fs::read(&wal)?);
+    let start = std::time::Instant::now();
+    assert_eq!(
+        Database::init_for_startup().err().unwrap().reason,
+        "database_busy"
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(15));
+    assert_eq!(before, (std::fs::read(&path)?, std::fs::read(&wal)?));
+    writer.execute_batch("ROLLBACK")?;
+    let db = Database::init()?;
+    assert_eq!(db.get_setting("test")?.as_deref(), Some("original"));
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn schema_admission_restore_rechecks_live_format_before_replacement() -> anyhow::Result<()> {
+    let _home = TestHomeGuard::new();
+    let db = Database::init()?;
+    db.set_setting("original", "kept")?;
+    let backup = db.backup_database_file()?.unwrap();
+    db.set_setting("later", "kept")?;
+    let result =
+        db.restore_from_backup_with_hook(backup.file_name().unwrap().to_str().unwrap(), |_| {
+            let writer =
+                Connection::open(crate::config::get_app_config_dir().join("cc-switch.db"))?;
+            writer.pragma_update(None, "user_version", 31)?;
+            Ok(())
+        });
+    assert!(result.is_err());
+    assert_eq!(db.get_setting("later")?.as_deref(), Some("kept"));
+    assert_eq!(Database::get_user_version(&db.conn.lock().unwrap())?, 31);
+    Ok(())
+}
