@@ -3109,6 +3109,81 @@ async fn serve_upstream(app: axum::Router) -> String {
     format!("http://{addr}")
 }
 
+#[tokio::test]
+async fn sub2api_receives_compressed_json_on_both_proxy_transports() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (tx, mut received) = tokio::sync::mpsc::channel(1);
+    let app = axum::Router::new().fallback(move |headers: HeaderMap, body: Bytes| {
+        let tx = tx.clone();
+        async move {
+            tx.send((headers, body)).await.unwrap();
+            (
+                [(http::header::CONTENT_TYPE, "application/json")],
+                r#"{"id":"r1","output":[]}"#,
+            )
+        }
+    });
+    let base = serve_upstream(app).await;
+    let forwarder = test_forwarder(Duration::from_secs(5), Duration::from_secs(5));
+    let prompt = "test message ".repeat(1000);
+    for (app, endpoint, config, body) in [
+        (
+            AppType::Codex,
+            "/responses",
+            json!({"base_url": format!("{base}/v1"), "auth": {"OPENAI_API_KEY": "test"}}),
+            json!({"model":"test","input":prompt,"stream":false}),
+        ),
+        (
+            AppType::Claude,
+            "/v1/messages",
+            json!({"env":{"ANTHROPIC_BASE_URL":base,"ANTHROPIC_API_KEY":"test"}}),
+            json!({"model":"test","messages":[{"role":"user","content":prompt}],"max_tokens":10,"stream":true}),
+        ),
+    ] {
+        let mut provider = test_provider_with_type(None);
+        provider.settings_config = config;
+        provider.meta = Some(
+            serde_json::from_value(json!({"usage_script": {
+            "templateType":"sub2api","enabled":false,"language":"javascript","code":""
+        }, "localProxyRequestOverrides":{"body":{"temperature":0.25}}}))
+            .unwrap(),
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert(http::header::CONTENT_LENGTH, HeaderValue::from_static("1"));
+        let result = forwarder
+            .forward_with_retry(
+                &app,
+                http::Method::POST,
+                endpoint,
+                wire_body(body),
+                headers,
+                Extensions::new(),
+                &[provider],
+            )
+            .await
+            .map_err(|e| e.error)
+            .expect("forward to Sub2API");
+        assert_eq!(result.response.status(), StatusCode::OK);
+        let (headers, wire) = received.recv().await.unwrap();
+        assert_eq!(headers[http::header::CONTENT_ENCODING], "zstd");
+        assert_eq!(
+            headers[http::header::CONTENT_LENGTH],
+            wire.len().to_string()
+        );
+        assert_eq!(headers[http::header::CONTENT_TYPE], "application/json");
+        let decoded: Value =
+            serde_json::from_reader(zstd::stream::Decoder::new(&wire[..]).unwrap()).unwrap();
+        assert_eq!(decoded["temperature"], 0.25);
+        let text = if app == AppType::Claude {
+            assert_eq!(headers[http::header::ACCEPT_ENCODING], "identity");
+            &decoded["messages"][0]["content"]
+        } else {
+            &decoded["input"]
+        };
+        assert_eq!(text, &prompt);
+    }
+}
+
 mod codex_stack {
     use super::*;
     use tokio::sync::Mutex;

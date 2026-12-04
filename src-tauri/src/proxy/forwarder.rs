@@ -9,6 +9,7 @@ mod headers;
 mod managed_auth;
 mod opencode;
 mod request_body;
+mod request_compression;
 mod response_check;
 mod send;
 
@@ -2693,6 +2694,16 @@ impl RequestForwarder {
             resolved_claude_api_format.as_deref(),
             is_copilot,
         );
+
+        let body_bytes = request_compression::prepare(
+            body_bytes,
+            &mut ordered_headers,
+            provider,
+            &url,
+            is_cloudrelay,
+            crate::settings::sub2api_request_compression_enabled(),
+        )
+        .await?;
 
         let response = self
             .send_upstream(

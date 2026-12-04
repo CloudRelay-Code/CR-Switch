@@ -50,6 +50,7 @@ describe("requestOverrides", () => {
   });
 
   it("rejects protected proxy-managed header names", () => {
+    expect(isProtectedLocalProxyHeaderName("Content-Encoding")).toBe(true);
     expect(isProtectedLocalProxyHeaderName("Content-Type")).toBe(true);
     expect(isProtectedLocalProxyHeaderName("authorization")).toBe(true);
     expect(isProtectedLocalProxyHeaderName("X-Test")).toBe(false);
