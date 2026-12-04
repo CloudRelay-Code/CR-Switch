@@ -254,6 +254,74 @@ pub async fn open_app_config_folder(handle: AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RecoveryFolder {
+    Source,
+    Target,
+}
+
+#[tauri::command]
+pub async fn open_startup_database_folder(
+    handle: AppHandle,
+    side: RecoveryFolder,
+) -> Result<(), String> {
+    let issue = crate::init_status::get_init_error().ok_or("No database recovery in progress")?;
+    crate::host_open::open_path(&handle, recovery_directory(&issue, side)?)
+}
+
+fn recovery_directory(
+    issue: &crate::init_status::InitErrorPayload,
+    side: RecoveryFolder,
+) -> Result<&std::path::Path, &'static str> {
+    if !issue.is_database_recovery() {
+        return Err("No database recovery in progress");
+    }
+    let file = match side {
+        RecoveryFolder::Source => issue.source_path.as_deref(),
+        RecoveryFolder::Target => issue.target_path.as_deref().or_else(|| {
+            (issue.kind.as_deref() == Some("db_version_too_new")).then_some(issue.path.as_str())
+        }),
+    }
+    .ok_or("No database path recorded")?;
+    std::path::Path::new(file)
+        .parent()
+        .filter(|dir| dir.is_absolute() && dir.is_dir())
+        .ok_or("Database directory is unavailable")
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::{recovery_directory, RecoveryFolder};
+    use crate::init_status::InitErrorPayload;
+
+    #[test]
+    fn folder_selection_uses_the_recorded_source_and_existing_target_only() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("CC");
+        let target = root.path().join("CRS");
+        std::fs::create_dir(&source).unwrap();
+        let mut issue = InitErrorPayload {
+            kind: Some("database_recovery".into()),
+            source_path: Some(source.join("cc-switch.db").display().to_string()),
+            target_path: Some(target.join("cc-switch.db").display().to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            recovery_directory(&issue, RecoveryFolder::Source),
+            Ok(source.as_path())
+        );
+        assert!(recovery_directory(&issue, RecoveryFolder::Target).is_err());
+        std::fs::create_dir(&target).unwrap();
+        assert_eq!(
+            recovery_directory(&issue, RecoveryFolder::Target),
+            Ok(target.as_path())
+        );
+        issue.kind = None;
+        assert!(recovery_directory(&issue, RecoveryFolder::Source).is_err());
+    }
+}
+
 /// 在文件管理器中定位应用诊断日志 cc-switch.log；文件还没生成时打开日志目录
 #[tauri::command]
 pub async fn reveal_app_log_file() -> Result<bool, String> {

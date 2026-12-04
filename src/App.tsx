@@ -1,3 +1,5 @@
+import { reportFrontendError } from "@/lib/frontendLogger";
+import { getAppLabel } from "@/config/appConfig";
 import {
   lazy,
   Suspense,
@@ -903,6 +905,24 @@ function App() {
 
     checkEnvOnStartup();
   }, []);
+
+  useEffect(() => {
+    void invoke<string[]>("get_db_recovery_notice")
+      .then((apps) => {
+        if (apps?.length) {
+          toast.info(
+            t("dbUpgrade.takeoverNotice", {
+              apps: apps.map(getAppLabel).join(" / "),
+            }),
+            {
+              id: "database-recovery-routes",
+              closeButton: true,
+            },
+          );
+        }
+      })
+      .catch((error) => reportFrontendError("db_recovery_notice", error));
+  }, [t]);
 
   useEffect(() => {
     const checkMigration = async () => {

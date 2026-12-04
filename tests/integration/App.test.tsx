@@ -27,6 +27,7 @@ import { server } from "../msw/server";
 
 const toastSuccessMock = vi.fn();
 const toastErrorMock = vi.fn();
+const toastInfoMock = vi.fn();
 const skillsPanelMocks = vi.hoisted(() => ({
   initialViews: [] as string[],
 }));
@@ -55,6 +56,7 @@ vi.mock("sonner", () => ({
   toast: {
     success: (...args: unknown[]) => toastSuccessMock(...args),
     error: (...args: unknown[]) => toastErrorMock(...args),
+    info: (...args: unknown[]) => toastInfoMock(...args),
   },
 }));
 
@@ -257,6 +259,7 @@ describe("App integration with MSW", () => {
     resetProviderState();
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
+    toastInfoMock.mockReset();
     skillsPanelMocks.initialViews = [];
     windowMocks.isLinux.mockReturnValue(false);
     windowMocks.isMaximized.mockResolvedValue(false);
@@ -272,6 +275,30 @@ describe("App integration with MSW", () => {
     windowMocks.onScaleChanged.mockImplementation(listen);
     localStorage.removeItem("cc-switch-last-view");
     localStorage.removeItem("cc-switch-last-app");
+  });
+
+  it("opens the provider page and tells the user which imported routes await confirmation", async () => {
+    const i18n = (await import("i18next")).default;
+    i18n.addResource(
+      "zh",
+      "translation",
+      "dbUpgrade.takeoverNotice",
+      "待接管 {{apps}}",
+    );
+    server.use(
+      http.post("http://tauri.local/get_db_recovery_notice", () =>
+        HttpResponse.json(["claude", "codex"]),
+      ),
+    );
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    expect(await screen.findByTestId("provider-list")).toBeVisible();
+    await waitFor(() =>
+      expect(toastInfoMock).toHaveBeenCalledWith(
+        expect.stringMatching(/Claude.*Codex/),
+        expect.objectContaining({ id: "database-recovery-routes" }),
+      ),
+    );
   });
 
   it("opens Help without leaving the provider page and copies the author's WeChat ID", async () => {

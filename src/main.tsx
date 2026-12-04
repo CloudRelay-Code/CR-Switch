@@ -1,7 +1,10 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import { DatabaseUpgrade } from "./components/DatabaseUpgrade";
+import {
+  DatabaseUpgrade,
+  type StartupErrorPayload,
+} from "./components/DatabaseUpgrade";
 import "./index.css";
 // 导入国际化配置
 import i18n, { i18nReady, syncLanguageFromSettings } from "./i18n";
@@ -47,20 +50,12 @@ try {
   // 忽略平台检测失败
 }
 
-// 配置加载错误payload类型
-interface ConfigLoadErrorPayload {
-  path?: string;
-  error?: string;
-  /** "db_version_too_new" 表示数据库版本过新，渲染应用内升级恢复界面 */
-  kind?: string;
-}
-
 /**
  * 处理配置加载失败：显示错误消息并强制退出应用
  * 不给用户"取消"选项，因为配置损坏时应用无法正常运行
  */
 async function handleConfigLoadError(
-  payload: ConfigLoadErrorPayload | null,
+  payload: StartupErrorPayload | null,
 ): Promise<void> {
   const path = payload?.path ?? "~/.cr-switch/config.json";
   const detail = payload?.error ?? "Unknown error";
@@ -84,7 +79,7 @@ async function handleConfigLoadError(
 // 监听后端的配置加载错误事件：仅提醒用户并强制退出，不修改任何配置文件
 try {
   void listen("configLoadError", async (evt) => {
-    await handleConfigLoadError(evt.payload as ConfigLoadErrorPayload | null);
+    await handleConfigLoadError(evt.payload as StartupErrorPayload | null);
   });
 } catch (e) {
   // 忽略事件订阅异常（例如在非 Tauri 环境下）
@@ -104,9 +99,13 @@ async function bootstrap() {
 
   // 启动早期主动查询后端初始化错误，避免事件竞态
   try {
-    const initError = (await initErrorPromise) as ConfigLoadErrorPayload | null;
-    if (initError && initError.kind === "db_version_too_new") {
-      // 数据库版本过新：渲染手动恢复界面，不进入正常 App
+    const initError = (await initErrorPromise) as StartupErrorPayload | null;
+    if (
+      initError &&
+      (initError.kind === "database_recovery" ||
+        initError.kind === "db_version_too_new")
+    ) {
+      // Database recovery runs before the normal AppState is available.
       ReactDOM.createRoot(document.getElementById("root")!).render(
         <React.StrictMode>
           <FrontendErrorBoundary>
