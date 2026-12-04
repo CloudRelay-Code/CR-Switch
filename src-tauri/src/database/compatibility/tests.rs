@@ -139,7 +139,7 @@ fn schema_compat_catalog_source_roundtrips() -> anyhow::Result<()> {
             db.get_setting("catalog-read-write")?.as_deref(),
             Some("fixture")
         );
-        assert_eq!(schema_id(&*db.conn.lock().unwrap())?, identifier);
+        assert_eq!(schema_id(&db.conn.lock().unwrap())?, identifier);
         let app = crate::app_config::AppType::Agy;
         let mut proxy = futures::executor::block_on(db.get_proxy_config_for_app(&app))?;
         assert_eq!(proxy.max_retries, 14);
@@ -166,5 +166,38 @@ fn schema_compat_catalog_source_roundtrips() -> anyhow::Result<()> {
             "No passing DAO fixture for a catalog rule: {descriptor:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn schema_admission_retries_if_a_wal_appears_during_checkpointed_read() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("source.db");
+    let db = Connection::open(&path)?;
+    db.execute_batch(RELEASE)?;
+    db.execute_batch("PRAGMA journal_mode=WAL; INSERT INTO settings VALUES ('marker','before')")?;
+    drop(db);
+    let loc = crate::database::admission::DbLocation::existing(&path);
+    let mut writer = None;
+    let mut attempts = 0;
+    let result = source_snapshot::read(&path, &loc, |reader| {
+        let value = reader
+            .query_row("SELECT value FROM settings WHERE key='marker'", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
+        attempts += 1;
+        if writer.is_none() {
+            let db = Connection::open(&path).map_err(|e| loc.sqlite(&path, "open_failed", e))?;
+            db.execute_batch(
+                "PRAGMA wal_autocheckpoint=0; UPDATE settings SET value='after' WHERE key='marker'",
+            )
+            .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
+            writer = Some(db);
+        }
+        Ok(value)
+    })?;
+    assert_eq!(result, "after");
+    assert_eq!(attempts, 2);
     Ok(())
 }

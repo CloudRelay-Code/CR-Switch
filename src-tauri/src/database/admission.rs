@@ -20,6 +20,7 @@ use std::{
 use tempfile::NamedTempFile;
 
 const WAIT: Duration = Duration::from_secs(4);
+pub(crate) const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(20);
 const BINDING_PREFIX: &str = "cr_switch/schema_admission/v1/";
 const BINDING_VALUE: &str = "bound-v1";
@@ -288,6 +289,38 @@ pub(crate) fn quick_check(
     Ok(())
 }
 
+/// SQLite can replay even a correctly named WAL belonging to a deleted
+/// database. Preserve orphaned sidecars for recovery before a primary file is
+/// created or published. A concurrent winner is checked as an existing DB.
+pub(crate) fn check_orphan_sidecars(path: &Path, loc: &DbLocation) -> Result<(), StartupDbIssue> {
+    let main_initialized = || match fs::metadata(path) {
+        Ok(meta) => Ok(meta.len() > 0),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(loc.io(path, "open_failed", e)),
+    };
+    if main_initialized()? {
+        return Ok(());
+    }
+
+    for suffix in ["-wal", "-journal", "-shm"] {
+        let side = super::compatibility::source_snapshot::sidecar(path, suffix);
+        match fs::symlink_metadata(&side) {
+            Ok(_) if !main_initialized()? => {
+                return Err(loc.issue(
+                    &side,
+                    "damaged_database",
+                    "SQLite sidecar exists without its primary database",
+                ))
+            }
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                return Err(loc.io(&side, "open_failed", e))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn open_live(
     loc: &DbLocation,
     rules: &CatalogRules,
@@ -301,6 +334,7 @@ pub(super) fn open_live_with_probe(
     after_probe: impl FnOnce() -> Result<(), StartupDbIssue>,
 ) -> Result<(Connection, File, bool), StartupDbIssue> {
     let path = &loc.target;
+    check_orphan_sidecars(path, loc)?;
     let (handle, created) = match File::open(path) {
         Ok(file) => (file, false),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -313,6 +347,7 @@ pub(super) fn open_live_with_probe(
                 use std::os::unix::fs::OpenOptionsExt;
                 options.mode(0o600);
             }
+            check_orphan_sidecars(path, loc)?;
             match options.open(path) {
                 Ok(file) => (file, true),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (
@@ -324,14 +359,27 @@ pub(super) fn open_live_with_probe(
         }
         Err(e) => return Err(loc.io(path, "open_failed", e)),
     };
+    if created {
+        check_orphan_sidecars(path, loc)?;
+    }
     if !created {
-        let mut probe = open_read_only(path, loc)?;
-        let tx = probe
-            .transaction()
-            .map_err(|e| loc.sqlite(path, "open_failed", e))?;
-        loc.classify(&tx, rules)?;
+        super::compatibility::source_snapshot::read(path, loc, |conn| loc.classify(conn, rules))?;
     }
     after_probe()?;
+    let expected = file_id(&handle).map_err(|e| loc.io(path, "open_failed", e))?;
+    let current = File::open(path)
+        .and_then(|f| file_id(&f))
+        .map_err(|e| loc.io(path, "open_failed", e))?;
+    if expected != current {
+        // A winner/replacement has a different file identity. Inspect it
+        // without creating its WAL or SHM before touching a writable handle.
+        super::compatibility::source_snapshot::read(path, loc, |db| loc.classify(db, rules))?;
+        return Err(loc.issue(
+            path,
+            "database_busy",
+            "Database file changed after its startup probe",
+        ));
+    }
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -351,8 +399,16 @@ pub(crate) fn backup_pages(
     path: &Path,
     deadline: Instant,
 ) -> Result<(), StartupDbIssue> {
+    let work_until = Instant::now() + SNAPSHOT_TIMEOUT;
     let backup = Backup::new(src, dst).map_err(|e| loc.sqlite(path, "backup_failed", e))?;
     loop {
+        if Instant::now() >= work_until {
+            return Err(loc.issue(
+                path,
+                "backup_failed",
+                "SQLite snapshot exceeded its time limit",
+            ));
+        }
         match backup
             .step(256)
             .map_err(|e| loc.sqlite(path, "backup_failed", e))?
@@ -407,12 +463,14 @@ fn sync_directory(path: &Path) -> io::Result<()> {
 }
 
 fn durable_directory(path: &Path) -> io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
+    let builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut builder = builder;
         builder.mode(0o700);
-    }
+        builder
+    };
     match builder.create(path) {
         Ok(()) => sync_directory(path.parent().expect("compat directory has a parent")),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => {
@@ -679,8 +737,8 @@ pub(crate) fn admit(
             let tx = conn
                 .transaction()
                 .map_err(|e| loc.sqlite(loc.input(), "open_failed", e))?;
-            let disposition = loc.classify(&tx, rules)?;
             check(&tx)?;
+            let disposition = loc.classify(&tx, rules)?;
             let SchemaDisposition::Compatible(adapter) = disposition else {
                 return Ok(None);
             };

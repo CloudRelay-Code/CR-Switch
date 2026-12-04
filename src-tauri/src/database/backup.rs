@@ -194,6 +194,47 @@ impl ReplacementAdmission {
 }
 
 impl Database {
+    /// Route operations may read the database and backup operations need the
+    /// main connection. Always wait for route quiescence before either lock.
+    fn replacement_guards(
+        &self,
+        incoming: Option<&SchemaOwnership>,
+    ) -> Result<
+        (
+            BackupFileOperationGuard,
+            Option<crate::proxy::route_lifecycle::RouteReplacementGuard>,
+        ),
+        AppError,
+    > {
+        let next = incoming
+            .filter(|instance| instance.defer_routes)
+            .map(|instance| instance.nonce.as_str());
+        let changes_generation = || {
+            self.schema_ownership()
+                .as_ref()
+                .filter(|instance| instance.defer_routes)
+                .map(|instance| instance.nonce.as_str())
+                != next
+        };
+        loop {
+            let route_guard = if changes_generation() {
+                Some(self.route_lifecycle.begin_replacement()?)
+            } else {
+                None
+            };
+            let file_guard = lock_backup_file_operations();
+            if !changes_generation() {
+                return Ok((file_guard, None));
+            }
+            if route_guard.is_some() {
+                return Ok((file_guard, route_guard));
+            }
+            // Another replacement won before the file guard. Retry in the same
+            // lock order, now against the actual live generation.
+            drop(file_guard);
+        }
+    }
+
     fn admit_staging(
         &self,
         staging: &mut Connection,
@@ -259,6 +300,7 @@ impl Database {
         source: &Connection,
         destination: &mut Connection,
         ownership: Option<SchemaOwnership>,
+        route_guard: Option<&mut crate::proxy::route_lifecycle::RouteReplacementGuard>,
         context: &str,
     ) -> Result<(), AppError> {
         let page_size: i64 = destination.query_row("PRAGMA page_size", [], |row| row.get(0))?;
@@ -281,6 +323,12 @@ impl Database {
             .write()
             .unwrap_or_else(|lock| lock.into_inner()) = ownership;
         crate::mode::ownership::select_database(self);
+        if let Some(guard) = route_guard {
+            guard.retire_listener();
+            for app in crate::app_config::AppType::all().filter(|app| app.spec().route_mode) {
+                self.advance_route_revision(&app);
+            }
+        }
         Self::configure_connection(destination).map_err(AppError::from)
     }
 
@@ -465,7 +513,8 @@ impl Database {
         crate::services::provider::icon::strip_invalid_custom_icons(&temp_conn)?;
         on_staging_ready()?;
 
-        let backup_file_guard = lock_backup_file_operations();
+        let (backup_file_guard, mut route_guard) =
+            self.replacement_guards(replacement.ownership.as_ref())?;
         // Keep one main-DB guard across the safety snapshot, local-table read,
         // and final replacement so neither the rollback point nor preserved
         // device-local rows can miss writes that arrived during staging.
@@ -482,6 +531,7 @@ impl Database {
                 &temp_conn,
                 &mut main_conn,
                 replacement.ownership,
+                route_guard.as_mut(),
                 "替换主数据库",
             )?;
             backup_path
@@ -1421,7 +1471,7 @@ impl Database {
         // Security: validate filename to prevent path traversal and drive-relative paths
         Self::validate_backup_filename(filename)?;
 
-        let backup_file_guard = lock_backup_file_operations();
+        let input_guard = lock_backup_file_operations();
         let backup_dir = get_app_config_dir().join("backups");
         let backup_path = backup_dir.join(filename);
 
@@ -1433,11 +1483,6 @@ impl Database {
 
         // Open read-only before creating the safety backup. `Connection::open`
         // would recreate a source removed by retention cleanup as an empty DB.
-        let source_conn = Connection::open_with_flags(
-            &backup_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
 
         // Stage and fully validate the selected file before touching the live
         // connection. A corrupt/future-schema backup or failed migration must
@@ -1448,12 +1493,20 @@ impl Database {
         })?;
         let mut staging_conn =
             Connection::open(temp_file.path()).map_err(|e| AppError::Database(e.to_string()))?;
-        {
-            let backup = Backup::new(&source_conn, &mut staging_conn)
-                .map_err(|e| AppError::Database(e.to_string()))?;
-            Self::complete_backup(&backup, "读取数据库备份")?;
-        }
-        drop(source_conn);
+        let input = DbLocation {
+            source: Some(backup_path.clone()),
+            target: get_app_config_dir().join("cc-switch.db"),
+        };
+        super::compatibility::source_snapshot::read(&backup_path, &input, |conn| {
+            admission::backup_pages(
+                conn,
+                &mut staging_conn,
+                &input,
+                temp_file.path(),
+                admission::deadline(),
+            )
+        })?;
+        drop(input_guard);
 
         Self::validate_sqlite_integrity(&staging_conn)?;
         Self::validate_imported_schema(&staging_conn)?;
@@ -1469,6 +1522,8 @@ impl Database {
 
         // Keep one main-DB guard across the safety snapshot and final apply so
         // the safety file exactly represents the state being replaced.
+        let (backup_file_guard, mut route_guard) =
+            self.replacement_guards(replacement.ownership.as_ref())?;
         let safety_backup = {
             let mut main_conn = lock_conn!(self.conn);
             replacement.check_target(&main_conn, rules)?;
@@ -1483,6 +1538,7 @@ impl Database {
                 &staging_conn,
                 &mut main_conn,
                 replacement.ownership,
+                route_guard.as_mut(),
                 "恢复主数据库",
             )?;
             safety_backup

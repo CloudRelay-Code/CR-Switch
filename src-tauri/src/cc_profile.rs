@@ -203,29 +203,26 @@ fn import_profile_with_rules(
         // No import takes place. Admission of the winner occurs during Database::init.
         return distinct_files(&legacy_db, &target, &loc);
     }
+    admission::check_orphan_sidecars(&target, &loc)?;
     if optional_file(&dest.join("config.json"), &loc)?.is_some() {
         return Ok(());
     }
+    admission::check_orphan_sidecars(&legacy_db, &loc)?;
     let source_db = optional_file(&legacy_db, &loc)?;
     if source_db.is_none() && optional_file(&legacy_json, &loc)?.is_none() {
         return Ok(());
     }
-    fs::create_dir_all(dest).map_err(|e| loc.io(dest, "open_failed", e))?;
-    let tmp = if let Some(source_file) = source_db {
-        let mut old = admission::open_read_only(&legacy_db, &loc)?;
-        let tx = old
-            .transaction()
-            .map_err(|e| loc.sqlite(&legacy_db, "open_failed", e))?;
-        loc.classify(&tx, rules)?;
-        let id =
-            admission::file_id(&source_file).map_err(|e| loc.io(&legacy_db, "open_failed", e))?;
-        admission::check_identity(&tx, &legacy_db, &id, &loc)?;
-        let tmp = temp_for(&target).map_err(|e| loc.app(&target, e))?;
-        let mut snapshot =
-            Connection::open(tmp.path()).map_err(|e| loc.sqlite(&target, "backup_failed", e))?;
-        admission::backup_pages(&tx, &mut snapshot, &loc, &target, admission::deadline())?;
-        drop(tx);
-        drop(old);
+    let tmp = if source_db.is_some() {
+        let (mut snapshot, tmp) =
+            crate::database::compatibility::source_snapshot::read(&legacy_db, &loc, |old| {
+                loc.classify(old, rules)?;
+                fs::create_dir_all(dest).map_err(|e| loc.io(dest, "open_failed", e))?;
+                let tmp = temp_for(&target).map_err(|e| loc.app(&target, e))?;
+                let mut snapshot = Connection::open(tmp.path())
+                    .map_err(|e| loc.sqlite(&target, "backup_failed", e))?;
+                admission::backup_pages(old, &mut snapshot, &loc, &target, admission::deadline())?;
+                Ok((snapshot, tmp))
+            })?;
         snapshot
             .pragma_update(None, "journal_mode", "DELETE")
             .map_err(|e| loc.sqlite(&target, "backup_failed", e))?;
@@ -269,17 +266,19 @@ fn import_profile_with_rules(
     } else {
         None
     };
+    admission::check_orphan_sidecars(&target, &loc)?;
+    fs::create_dir_all(dest).map_err(|e| loc.io(dest, "open_failed", e))?;
     copy_companion_files(source, device, dest).map_err(|e| loc.app(&target, e))?;
     if let Some(tmp) = tmp {
+        admission::check_orphan_sidecars(&target, &loc)?;
         if !admission::publish(tmp, &target, admission::deadline())
             .map_err(|e| loc.io(&target, "backup_failed", e))?
         {
             distinct_files(&legacy_db, &target, &loc)?;
-            let mut winner = admission::open_read_only(&target, &loc)?;
-            let tx = winner
-                .transaction()
-                .map_err(|e| loc.sqlite(&target, "open_failed", e))?;
-            DbLocation::existing(&target).classify(&tx, rules)?;
+            let winner = DbLocation::existing(&target);
+            crate::database::compatibility::source_snapshot::read(&target, &winner, |conn| {
+                winner.classify(conn, rules)
+            })?;
         }
     } else {
         copy_profile_entry(&legacy_json, &dest.join("config.json"))
@@ -526,6 +525,168 @@ mod tests {
         );
         assert_eq!(fs::read(source.join(DB))?, before);
         assert!(!dest.join("schema-compat").exists());
+        Ok(())
+    }
+    #[test]
+    #[serial_test::serial]
+    fn schema_admission_closed_wal_source_directory_stays_byte_exact() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
+        let source = home.path().join(".cc-switch");
+        let dest = home.path().join(".cr-switch");
+        fs::create_dir(&source)?;
+        let path = source.join(DB);
+        let db = Connection::open(&path)?;
+        db.execute_batch(include_str!("database/fixtures/upstream-4.0.46-v30.sql"))?;
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL; INSERT INTO settings VALUES ('wal-mode','closed');",
+        )?;
+        drop(db);
+        let capture = || -> io::Result<Vec<(std::ffi::OsString, Vec<u8>)>> {
+            let mut files = fs::read_dir(&source)?
+                .map(|entry| {
+                    let entry = entry?;
+                    Ok((entry.file_name(), fs::read(entry.path())?))
+                })
+                .collect::<io::Result<Vec<_>>>()?;
+            files.sort_by(|a, b| a.0.cmp(&b.0));
+            Ok(files)
+        };
+        let before = capture()?;
+        assert_eq!(before.len(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&source, fs::Permissions::from_mode(0o555))?;
+        }
+        let result = import_profile(&source, &source, &dest);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&source, fs::Permissions::from_mode(0o700))?;
+        }
+        result?;
+        assert!(
+            capture()? == before,
+            "CC source directory and files must stay byte-exact"
+        );
+        let copy = Connection::open(dest.join(DB))?;
+        assert_eq!(
+            copy.query_row("SELECT value FROM settings WHERE key='wal-mode'", [], |r| r
+                .get::<_, String>(0))?,
+            "closed"
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn schema_admission_unknown_closed_wal_never_creates_source_sidecars() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
+        for first_import in [true, false] {
+            let source = if first_import {
+                home.path().join(".cc-switch")
+            } else {
+                home.path().join(".cr-switch")
+            };
+            fs::create_dir_all(&source)?;
+            let path = source.join(DB);
+            let db = Connection::open(&path)?;
+            db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA user_version=31; CREATE TABLE future(data TEXT); INSERT INTO future VALUES ('test');")?;
+            drop(db);
+            let image = fs::read(&path)?;
+            if first_import {
+                assert_eq!(prepare().unwrap_err().reason, "unsupported_schema");
+                assert!(!home.path().join(".cr-switch").exists());
+            } else {
+                assert_eq!(
+                    Database::init_for_startup().err().unwrap().reason,
+                    "unsupported_schema"
+                );
+            }
+            assert_eq!(fs::read(&path)?, image);
+            assert!(!path.with_extension("db-wal").exists());
+            assert!(!path.with_extension("db-shm").exists());
+        }
+        Ok(())
+    }
+    #[test]
+    #[serial_test::serial]
+    fn schema_admission_orphaned_destination_wal_survives_creation_and_import() -> anyhow::Result<()>
+    {
+        let home = tempfile::tempdir()?;
+        let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
+        let source = home.path().join(".cc-switch");
+        let dest = home.path().join(".cr-switch");
+        fs::create_dir_all(&source)?;
+        fs::create_dir_all(&dest)?;
+        let wal_src = home.path().join("previous.db");
+        let db = Connection::open(&wal_src)?;
+        db.execute_batch(include_str!("database/fixtures/upstream-4.0.46-v30.sql"))?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO settings VALUES ('old-credential','previous profile');")?;
+        let raw = fs::read(wal_src.with_extension("db-wal"))?;
+        assert!(raw.len() > 32);
+        let orphan = dest.join("cc-switch.db-wal");
+        fs::write(&orphan, &raw)?;
+        let old = Connection::open(source.join(DB))?;
+        old.execute_batch(include_str!("database/fixtures/upstream-4.0.46-v30.sql"))?;
+        drop(old);
+        assert!(prepare().is_err());
+        assert!(!dest.join(DB).exists());
+        assert_eq!(fs::read(&orphan)?, raw);
+        assert!(Database::init_for_startup().is_err());
+        assert!(!dest.join(DB).exists());
+        assert_eq!(fs::read(&orphan)?, raw);
+        Ok(())
+    }
+    #[test]
+    #[serial_test::serial]
+    fn schema_admission_private_image_ignores_spilled_uncommitted_wal_frames() -> anyhow::Result<()>
+    {
+        let home = tempfile::tempdir()?;
+        let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
+        let source = home.path().join(".cc-switch");
+        let dest = home.path().join(".cr-switch");
+        fs::create_dir_all(&source)?;
+        let path = source.join(DB);
+        let db = Connection::open(&path)?;
+        db.execute_batch(include_str!("database/fixtures/upstream-4.0.46-v30.sql"))?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA cache_size=4; INSERT INTO settings VALUES ('committed','present');")?;
+        let wal = path.with_extension("db-wal");
+        let committed_len = fs::metadata(&wal)?.len();
+        db.execute_batch("BEGIN IMMEDIATE; WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<256) INSERT INTO settings(key,value) SELECT 'uncommitted-'||i,hex(zeroblob(2048)) FROM seq;")?;
+        assert!(fs::metadata(&wal)?.len() > committed_len);
+        let capture = || -> io::Result<Vec<Vec<u8>>> {
+            [path.clone(), wal.clone(), path.with_extension("db-shm")]
+                .iter()
+                .map(fs::read)
+                .collect()
+        };
+        let before = capture()?;
+        import_profile(&source, &source, &dest)?;
+        assert!(
+            capture()? == before,
+            "CC source DB, WAL and SHM must stay byte-exact"
+        );
+        db.execute_batch("ROLLBACK")?;
+        let copy = Connection::open(dest.join(DB))?;
+        assert_eq!(
+            copy.query_row(
+                "SELECT count(*) FROM settings WHERE key GLOB 'uncommitted-*'",
+                [],
+                |r| r.get::<_, usize>(0)
+            )?,
+            0
+        );
+        assert_eq!(
+            copy.query_row(
+                "SELECT value FROM settings WHERE key='committed'",
+                [],
+                |r| r.get::<_, String>(0)
+            )?,
+            "present"
+        );
         Ok(())
     }
 }

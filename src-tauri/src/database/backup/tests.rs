@@ -2680,13 +2680,13 @@ fn schema_compat_roundtrips_sql_and_binary_restore() -> anyhow::Result<()> {
     assert!(sql.contains("PRAGMA user_version=30;"));
     drop(input);
     db.import_sql_string(&sql)?;
-    assert_v30_rows(&*db.conn.lock().unwrap())?;
+    assert_v30_rows(&db.conn.lock().unwrap())?;
     let second = db.export_sql_string()?;
     assert!(second.contains("PRAGMA user_version=30;"));
     assert!(!second.contains("cr_switch/schema_admission/"));
     db.set_setting("sentinel", "different")?;
     db.restore_from_backup("release.db")?;
-    assert_v30_rows(&*db.conn.lock().unwrap())?;
+    assert_v30_rows(&db.conn.lock().unwrap())?;
     Ok(())
 }
 
@@ -2725,7 +2725,7 @@ fn schema_admission_backs_up_existing_v30_once() -> anyhow::Result<()> {
     writer.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")?;
     seed_v30_rows(&writer)?;
     let first = Database::init()?;
-    assert_v30_rows(&*first.conn.lock().unwrap())?;
+    assert_v30_rows(&first.conn.lock().unwrap())?;
     first.set_setting("new-user-change", "survives")?;
     drop(first);
     let second = Database::init()?;
@@ -2769,7 +2769,7 @@ fn schema_admission_native_skips_receipts_and_foreign_file_gets_new_instance() -
     let native = Database::init()?;
     assert!(native.schema_ownership().is_none());
     assert_eq!(
-        Database::get_user_version(&*native.conn.lock().unwrap())?,
+        Database::get_user_version(&native.conn.lock().unwrap())?,
         29
     );
     assert!(!home.path().join(".cr-switch/schema-compat").exists());
@@ -2917,7 +2917,7 @@ fn schema_admission_rejects_file_swap_without_checkpointing_future_wal() -> anyh
     );
     let loc = admission::DbLocation::existing(&path);
     let rules = CatalogRules::default();
-    let (mut conn, _, _) = admission::open_live_with_probe(&loc, &rules, || {
+    let issue = admission::open_live_with_probe(&loc, &rules, || {
         for ext in ["db", "db-wal", "db-shm"] {
             let src = future.with_extension(ext);
             if src.exists() {
@@ -2926,20 +2926,11 @@ fn schema_admission_rejects_file_swap_without_checkpointing_future_wal() -> anyh
             }
         }
         Ok(())
-    })?;
-    let issue = admission::admit(
-        &mut conn,
-        &loc,
-        &rules,
-        admission::Origin::Existing,
-        "not-reached",
-        &crate::config::device_dir(),
-        |_| Ok(()),
-    )
-    .unwrap_err();
+    })
+    .err()
+    .expect("changed file is reclassified before writable SQLite opens it");
     assert_eq!(issue.reason, "unsupported_schema");
     assert_eq!(issue.db_version, Some(31));
-    drop(conn);
     assert_eq!(
         before,
         (
@@ -3055,17 +3046,17 @@ fn schema_compat_approved_index_variant_roundtrips_as_its_original_version() -> 
         &rules,
     )?;
     assert_eq!(
-        crate::database::compatibility::schema_id(&*db.conn.lock().unwrap())?,
+        crate::database::compatibility::schema_id(&db.conn.lock().unwrap())?,
         id
     );
     db.set_setting("local_change", "value")?;
     db.restore_with_rules("signed.db", |_| Ok(()), &rules)?;
     db.ensure_model_pricing_seeded()?;
     assert_eq!(
-        crate::database::compatibility::schema_id(&*db.conn.lock().unwrap())?,
+        crate::database::compatibility::schema_id(&db.conn.lock().unwrap())?,
         id
     );
-    assert_eq!(Database::get_user_version(&*db.conn.lock().unwrap())?, 31);
+    assert_eq!(Database::get_user_version(&db.conn.lock().unwrap())?, 31);
     assert!(db.get_setting("local_change")?.is_none());
     drop(db);
     assert_eq!(
@@ -3120,6 +3111,6 @@ fn schema_admission_restore_rechecks_live_format_before_replacement() -> anyhow:
         });
     assert!(result.is_err());
     assert_eq!(db.get_setting("later")?.as_deref(), Some("kept"));
-    assert_eq!(Database::get_user_version(&*db.conn.lock().unwrap())?, 31);
+    assert_eq!(Database::get_user_version(&db.conn.lock().unwrap())?, 31);
     Ok(())
 }

@@ -1,4 +1,6 @@
 //! Fingerprints are computed only from persistent SQLite schema objects.
+pub(crate) mod source_snapshot;
+
 use super::{compat_catalog::CatalogRules, Database, SCHEMA_VERSION};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};

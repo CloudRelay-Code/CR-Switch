@@ -132,6 +132,7 @@ pub struct Database {
     pub(crate) admission: Arc<RwLock<Option<admission::SchemaOwnership>>>,
     pub(crate) conn: Arc<Mutex<Connection>>,
     pub(crate) read_cache: Arc<read_cache::ProxyReadCache>,
+    pub(crate) route_lifecycle: Arc<crate::proxy::route_lifecycle::RouteLifecycle>,
     pub(crate) route_revisions: Arc<[AtomicU64; AppType::ALL.len()]>,
     /// 请求日志总数缓存，见 `services::usage_stats::LogCountCache`
     pub(crate) log_count_cache: Arc<Mutex<Option<crate::services::usage_stats::LogCountCache>>>,
@@ -331,6 +332,7 @@ impl Database {
             admission: Arc::new(RwLock::new(ownership)),
             read_cache,
             log_count_cache: Arc::default(),
+            route_lifecycle: Arc::default(),
             route_revisions: Arc::default(),
         };
         if native {
@@ -362,13 +364,17 @@ impl Database {
             Err(e) => return Err(AppError::io(path, e)),
             Ok(_) => {}
         }
-        let mut conn = admission::open_read_only(path, &admission::DbLocation::existing(path))?;
-        let tx = conn.transaction()?;
-        let disposition =
-            compatibility::classify_snapshot_with_rules(&tx, &compat_catalog::cached_rules())?;
-        (disposition == compatibility::SchemaDisposition::Unsupported)
-            .then(|| Self::get_user_version(&tx))
-            .transpose()
+        let loc = admission::DbLocation::existing(path);
+        let rules = compat_catalog::cached_rules();
+        compatibility::source_snapshot::read(path, &loc, |conn| {
+            let disposition = compatibility::classify_snapshot_with_rules(conn, &rules)
+                .map_err(|e| loc.sqlite(path, "open_failed", e))?;
+            (disposition == compatibility::SchemaDisposition::Unsupported)
+                .then(|| conn.pragma_query_value(None, "user_version", |r| r.get(0)))
+                .transpose()
+                .map_err(|e| loc.sqlite(path, "open_failed", e))
+        })
+        .map_err(AppError::from)
     }
 
     /// 创建内存数据库（用于测试）
@@ -389,6 +395,7 @@ impl Database {
             conn: Arc::new(Mutex::new(conn)),
             log_count_cache: Arc::new(Mutex::new(None)),
             read_cache,
+            route_lifecycle: Arc::default(),
             route_revisions: Arc::default(),
         };
         db.create_tables()?;
