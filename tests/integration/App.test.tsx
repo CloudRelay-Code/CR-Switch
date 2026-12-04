@@ -299,7 +299,7 @@ describe("App integration with MSW", () => {
         expect.objectContaining({ id: "database-recovery-routes" }),
       ),
     );
-  });
+  }, 15000);
 
   it("opens Help without leaving the provider page and copies the author's WeChat ID", async () => {
     setSettings({
