@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 
 from verify import digest, hashes
 
@@ -46,6 +45,7 @@ def version_tuple(version):
 
 
 def release_version():
+    import tomllib
     version = read_json("package.json")["version"]
     cargo = tomllib.loads(Path("src-tauri/Cargo.toml").read_text(encoding="utf-8"))["package"]
     lock = tomllib.loads(Path("src-tauri/Cargo.lock").read_text(encoding="utf-8"))["package"]
@@ -147,18 +147,31 @@ def sign_package(path, version, public_key):
     if signed.returncode:
         raise ValueError(f"Could not sign {path.name}. Check the Tauri signing secrets.")
     signature = Path(f"{path}.sig").read_text(encoding="ascii").strip()
-    raw_signature = base64.b64decode(signature, validate=True)
-    trusted_comment = raw_signature.decode("ascii").splitlines()[2]
-    if f"version:{version}" not in trusted_comment.split("\t"):
-        raise ValueError(f"{path.name} is missing the signed version {version}")
+    verify_signature(path, signature, public_key, version)
+    return signature
+
+
+def verify_signature(path, signature, public_key, version=None):
+    try:
+        raw_signature = base64.b64decode(signature, validate=True)
+        lines = raw_signature.decode("ascii").splitlines()
+        if len(lines) != 4 or base64.b64decode(lines[1], validate=True)[:2] != b"ED":
+            raise ValueError("Expected a prehashed Minisign signature")
+        versions = [field for field in lines[2].split("\t") if field.startswith("version:")]
+        if version is not None and versions != [f"version:{version}"]:
+            raise ValueError(f"Signature for {path.name} does not match version {version}")
+    except (UnicodeError, ValueError) as error:
+        raise ValueError(f"Invalid signature for {path.name}") from error
     with tempfile.TemporaryDirectory() as directory:
         raw_path = Path(directory) / "signature"
         raw_path.write_bytes(raw_signature)
-        subprocess.run(
+        verified = subprocess.run(
             ["minisign", "-q", "-Vm", str(path), "-x", str(raw_path), "-P", public_key],
-            check=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-    return signature
+        if verified.returncode:
+            raise ValueError(f"Signature verification failed for {path.name}")
+
 
 
 def assemble(download_dir, version, repo, tag):
