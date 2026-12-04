@@ -59,6 +59,9 @@ for baseline in 4.0.45 r1; do
     python3 scripts/packages/verify.py verify
     xvfb-run -a dbus-run-session -- bash scripts/packages/check-linux-deeplink.sh /usr/bin/cr-switch
     test -x /usr/bin/cc-switch
+    if [[ "$baseline" == r1 ]]; then
+        xvfb-run -a dbus-run-session -- node scripts/packages/check-database-startup.mjs /usr/bin/cr-switch /usr/bin/cc-switch
+    fi
     sudo apt-get remove -y cr-switch
     test -x /usr/bin/cc-switch
     sudo apt-get remove -y cc-switch
