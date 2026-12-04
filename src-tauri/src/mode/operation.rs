@@ -14,11 +14,13 @@
 //!   （两者都不是）的文件以外部为准，不再动，状态照样落定：停在半路的话，已经发布的
 //!   文件和指针、模式就对不上了。比如 Codex 已经删了 `auth.json`、登录还没写进暂存，
 //!   指针还指着官方卡，下一次切换会当成用户在官方卡上登出了，把登录一起忘掉。
+//! - 首次认领路由要完整发布客户端契约。遇到冲突时撤回本次已发布且仍匹配的文件，
+//!   保留客户端的新编辑和待认领状态。已经提交的认领只需清理临时文件。
 
 use std::fs;
 use std::path::PathBuf;
 
-use crate::config::{commit_staged, delete_file};
+use crate::config::{commit_staged, delete_file, stage_write};
 use crate::database::Database;
 use crate::error::AppError;
 use crate::live::engine::{
@@ -69,7 +71,7 @@ pub fn run(
     guard: &AppWriteGuard,
     op: &str,
     changes: &[FileChange<'_>],
-    target: PendingTarget,
+    mut target: PendingTarget,
     commit_target: CommitTarget<'_>,
 ) -> Result<OperationReport, AppError> {
     let mut report = OperationReport {
@@ -83,6 +85,12 @@ pub fn run(
         let planned = plan(&change.file, change.patch)?;
         if !planned.is_noop() {
             plans.push((planned, change.patch));
+        } else if target.claim_route {
+            target
+                .claim_recovery
+                .get_or_insert_with(Default::default)
+                .unchanged
+                .insert(planned.file.path, planned.planned);
         }
     }
     if plans.is_empty() && target.cloudrelay_edit.is_none() && !target.claim_route {
@@ -136,6 +144,7 @@ pub fn run(
             failpoint::before_publish(index, &current_planned.file.path);
             let current = read_current(&current_planned.file.path)?;
             if digest(current.as_deref()) == current_planned.pre {
+                record_claim_original(store, guard, &mut pending, index, current.as_deref())?;
                 // 已启用的 CloudRelay 原生文件可能含有受管凭据，不复制到设备备份。
                 if pending.target.cloudrelay_edit.is_none() {
                     ensure_first_write_backup(
@@ -158,9 +167,15 @@ pub fn run(
                     }
                     failpoint::hit("marked")?;
                 }
+                if pending.target.claim_route
+                    && digest(read_current(&current_planned.file.path)?.as_deref())
+                        != current_planned.pre
+                {
+                    continue;
+                }
                 // 替换失败（文件被占用、只读）时临时文件还在：已发布过就留着 pending 等前滚，
                 // 还没发布过就整体放弃（什么都没改）。
-                if let Err(err) = publish(&pending.files[index]) {
+                if let Err(err) = publish(&pending, index) {
                     if !published_any {
                         drop_unpublished(store, guard, &pending);
                     }
@@ -210,13 +225,18 @@ pub fn run(
     }
 
     // 5. 落定状态，再清掉意图。
+    if let Some(paths) = changed_claim_files(&pending)? {
+        let path = paths[0].clone();
+        rollback_claim(store, guard, &mut pending, paths)?;
+        return Err(LiveWriteError::Conflict { path }.into());
+    }
     commit_target(&pending.target).map_err(|err| {
         AppError::Message(format!(
             "文件已写入，但状态更新失败，将在下次操作或启动时补完: {err}"
         ))
     })?;
     failpoint::hit("target")?;
-    state::set_pending(store, guard.app(), None)?;
+    clear_pending(store, guard, &pending)?;
     Ok(report)
 }
 
@@ -226,9 +246,28 @@ pub fn recover(
     guard: &AppWriteGuard,
     commit_target: CommitTarget<'_>,
 ) -> Result<Option<RecoveryOutcome>, AppError> {
-    let Some(pending) = state::pending(store, guard.app())? else {
+    let Some(mut pending) = state::pending(store, guard.app())? else {
         return Ok(None);
     };
+    if pending.target.claim_route {
+        // A crash after commit_target can leave the completed operation in the journal.
+        if state::load(store)?
+            .apps
+            .get(guard.app())
+            .is_some_and(|entry| entry.route_claimed)
+        {
+            clear_pending(store, guard, &pending)?;
+            return Ok(Some(RecoveryOutcome::RolledForward));
+        }
+        if let Some(paths) = pending
+            .target
+            .claim_recovery
+            .as_ref()
+            .and_then(|record| record.conflicts.clone())
+        {
+            return rollback_claim(store, guard, &mut pending, paths).map(Some);
+        }
+    }
 
     enum At {
         Pre,
@@ -257,8 +296,7 @@ pub fn recover(
     };
 
     if !pending.published && !positions.iter().any(|at| matches!(at, At::Planned)) {
-        discard_pending_files(&pending);
-        state::set_pending(store, guard.app(), None)?;
+        clear_pending(store, guard, &pending)?;
         let paths = elsewhere();
         if paths.is_empty() {
             log::info!("[{}] 丢弃未开始发布的操作 {}", guard.app(), pending.op);
@@ -274,7 +312,7 @@ pub fn recover(
 
     let mut skipped = elsewhere();
     let mut ready = Vec::new();
-    for (file, at) in pending.files.iter().zip(&positions) {
+    for (index, (file, at)) in pending.files.iter().zip(&positions).enumerate() {
         if !matches!(at, At::Pre) {
             continue;
         }
@@ -286,25 +324,35 @@ pub fn recover(
             skipped.push(file.path.clone());
             continue;
         }
-        ready.push(file);
+        ready.push(index);
     }
     if pending.target.claim_route && !skipped.is_empty() {
-        discard_pending_files(&pending);
-        state::set_pending(store, guard.app(), None)?;
-        return Ok(Some(RecoveryOutcome::ClaimDeferred { paths: skipped }));
+        return rollback_claim(store, guard, &mut pending, skipped).map(Some);
     }
-    for file in ready {
-        if pending.target.cloudrelay_edit.is_none() {
+    for index in ready {
+        let file = pending.files[index].clone();
+        if pending.target.claim_route || pending.target.cloudrelay_edit.is_none() {
             let current = read_current(&file.path)?;
-            ensure_first_write_backup(store, &file.path, current.as_deref())?;
+            if pending.target.claim_route && digest(current.as_deref()) != file.pre {
+                return rollback_claim(store, guard, &mut pending, vec![file.path]).map(Some);
+            }
+            record_claim_original(store, guard, &mut pending, index, current.as_deref())?;
+            if pending.target.cloudrelay_edit.is_none() {
+                ensure_first_write_backup(store, &file.path, current.as_deref())?;
+            }
         }
-        publish(file)?;
+        if pending.target.claim_route && digest(read_current(&file.path)?.as_deref()) != file.pre {
+            return rollback_claim(store, guard, &mut pending, vec![file.path]).map(Some);
+        }
+        publish(&pending, index)?;
+    }
+    if let Some(paths) = changed_claim_files(&pending)? {
+        return rollback_claim(store, guard, &mut pending, paths).map(Some);
     }
     failpoint::hit("recover:target")?;
     commit_target(&pending.target)?;
     // 发布过的临时文件已经换进去了；剩下的（被外部改过、内容不对）不再有用。
-    discard_pending_files(&pending);
-    state::set_pending(store, guard.app(), None)?;
+    clear_pending(store, guard, &pending)?;
     if skipped.is_empty() {
         log::info!("[{}] 已补完上次未完成的操作 {}", guard.app(), pending.op);
         return Ok(Some(RecoveryOutcome::RolledForward));
@@ -547,10 +595,239 @@ fn pending_file(planned: &Planned, staged: Option<PathBuf>) -> PendingFile {
     }
 }
 
-/// 发布一个文件：用临时文件替换目标，或者删掉它。
-fn publish(file: &PendingFile) -> Result<(), AppError> {
+/// Save the immediately preceding bytes alongside the target, so recovery can undo
+/// our rename on the same volume. Native secrets stay out of live-state.json.
+fn record_claim_original(
+    store: &DeviceStore,
+    guard: &AppWriteGuard,
+    pending: &mut Pending,
+    index: usize,
+    current: Option<&[u8]>,
+) -> Result<(), AppError> {
+    if !pending.target.claim_route {
+        return Ok(());
+    }
+    let file = &pending.files[index];
+    let original = current
+        .map(|bytes| {
+            if file.planned.is_none() {
+                // The rename itself records that CRS removed this entry. If the
+                // client signed out first, recovery must leave the file absent.
+                let path = file
+                    .path
+                    .with_file_name(format!(".cr-switch-claim-{}.tmp", uuid::Uuid::new_v4()));
+                return Ok(state::ClaimOriginal {
+                    path,
+                    unix_mode: None,
+                });
+            }
+            #[cfg(unix)]
+            let unix_mode = {
+                use std::os::unix::fs::PermissionsExt;
+                Some(
+                    fs::metadata(&file.path)
+                        .map_err(|err| AppError::io(&file.path, err))?
+                        .permissions()
+                        .mode()
+                        & 0o777,
+                )
+            };
+            #[cfg(not(unix))]
+            let unix_mode = None;
+            let copy = stage_write(&file.path, bytes, Some(0o600), true)?;
+            Ok::<_, AppError>(state::ClaimOriginal {
+                path: copy.tmp_path().to_owned(),
+                unix_mode,
+            })
+        })
+        .transpose()?;
+    let old = pending
+        .target
+        .claim_recovery
+        .get_or_insert_with(Default::default)
+        .originals
+        .insert(index, original.clone());
+    if let Err(error) = state::set_pending(store, guard.app(), Some(pending.clone())) {
+        if let Some(copy) = original {
+            let _ = fs::remove_file(copy.path);
+        }
+        return Err(error);
+    }
+    if let Some(Some(replaced)) = old {
+        let _ = fs::remove_file(replaced.path);
+    }
+    Ok(())
+}
+
+fn changed_claim_files(pending: &Pending) -> Result<Option<Vec<PathBuf>>, AppError> {
+    if !pending.target.claim_route {
+        return Ok(None);
+    }
+    let mut changed = Vec::new();
+    if let Some(record) = &pending.target.claim_recovery {
+        for (path, expected) in &record.unchanged {
+            if &digest(read_current(path)?.as_deref()) != expected {
+                changed.push(path.clone());
+            }
+        }
+    }
+    for file in &pending.files {
+        if digest(read_current(&file.path)?.as_deref()) != file.planned {
+            changed.push(file.path.clone());
+        }
+    }
+    Ok((!changed.is_empty()).then_some(changed))
+}
+
+fn rollback_claim(
+    store: &DeviceStore,
+    guard: &AppWriteGuard,
+    pending: &mut Pending,
+    paths: Vec<PathBuf>,
+) -> Result<RecoveryOutcome, AppError> {
+    let record = pending
+        .target
+        .claim_recovery
+        .get_or_insert_with(Default::default);
+    if record.conflicts.is_none() {
+        record.conflicts = Some(paths.clone());
+        state::set_pending(store, guard.app(), Some(pending.clone()))?;
+    }
+    for (index, original) in pending
+        .target
+        .claim_recovery
+        .as_ref()
+        .unwrap()
+        .originals
+        .iter()
+        .rev()
+    {
+        let file = pending.files.get(*index).ok_or_else(|| {
+            AppError::Config("Invalid file index in route recovery journal".into())
+        })?;
+        // A queued rename still has its forward staging file. A matching external
+        // write to that client file was never published by this operation.
+        if file.pre == file.planned
+            || file.staged.as_ref().is_some_and(|staged| staged.exists())
+            || digest(read_current(&file.path)?.as_deref()) != file.planned
+        {
+            continue;
+        }
+        let restored = match original {
+            Some(original) if file.planned.is_none() => {
+                restore_claim_deletion(file, original)?;
+                failpoint::hit("claim:rollback-file")?;
+                continue;
+            }
+            Some(original) => {
+                let bytes = read_current(&original.path)?
+                    .filter(|bytes| digest(Some(bytes)) == file.pre)
+                    .ok_or_else(|| {
+                        AppError::Config(format!(
+                            "Route rollback copy is unavailable for {}",
+                            file.path.display()
+                        ))
+                    })?;
+                Some(stage_write(&file.path, &bytes, original.unix_mode, true)?)
+            }
+            None if file.pre.is_none() => None,
+            None => {
+                return Err(AppError::Config(format!(
+                    "Route rollback copy is missing for {}",
+                    file.path.display()
+                )))
+            }
+        };
+        // The client can write while the backup is being read. Check it again
+        // immediately before replacing or deleting it.
+        let live = match read_current(&file.path) {
+            Ok(live) => live,
+            Err(error) => {
+                if let Some(write) = restored {
+                    write.discard();
+                }
+                return Err(error.into());
+            }
+        };
+        if digest(live.as_deref()) == file.planned {
+            match restored {
+                Some(write) => write.commit()?,
+                // A forward write follows even a dangling native symlink.
+                None => delete_file(&crate::config::resolve_symlink_target(&file.path))?,
+            }
+            failpoint::hit("claim:rollback-file")?;
+        } else if let Some(write) = restored {
+            write.discard();
+        }
+    }
+    clear_pending(store, guard, pending)?;
+    Ok(RecoveryOutcome::ClaimDeferred { paths })
+}
+
+fn restore_claim_deletion(
+    file: &PendingFile,
+    original: &state::ClaimOriginal,
+) -> Result<(), AppError> {
+    let meta = match fs::symlink_metadata(&original.path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(AppError::io(&original.path, err)),
+    };
+    if !meta.file_type().is_symlink()
+        && digest(read_current(&original.path)?.as_deref()) != file.pre
+    {
+        return Err(AppError::Config(format!(
+            "Route rollback copy is invalid for {}",
+            file.path.display()
+        )));
+    }
+    match move_without_replacing(&original.path, &file.path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(err) => Err(AppError::io(&file.path, err)),
+    }
+}
+
+/// Move the original client file without overwriting an entry recreated by the client.
+fn move_without_replacing(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let mut source = tempfile::TempPath::try_from_path(from)?;
+        source.disable_cleanup(true);
+        source.persist_noclobber(to).map_err(|err| err.error)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+        let from: Vec<_> = from.as_os_str().encode_wide().chain(Some(0)).collect();
+        let to: Vec<_> = to.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: the paths are valid NUL-terminated wide strings for this call.
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+/// 发布一个文件：替换目标，或把首次认领删除的原文件保留到事务结束。
+fn publish(pending: &Pending, index: usize) -> Result<(), AppError> {
+    let file = &pending.files[index];
     match &file.staged {
         Some(staged) => commit_staged(staged, &file.path),
+        None if pending.target.claim_route => {
+            let original = pending
+                .target
+                .claim_recovery
+                .as_ref()
+                .and_then(|record| record.originals.get(&index))
+                .and_then(Option::as_ref)
+                .ok_or_else(|| {
+                    AppError::Config("Missing original path for route claim deletion".into())
+                })?;
+            move_without_replacing(&file.path, &original.path)
+                .map_err(|err| AppError::io(&file.path, err))
+        }
         None => delete_file(&file.path),
     }
 }
@@ -567,16 +844,29 @@ fn discard_staged(file: &PendingFile) {
     }
 }
 
-fn discard_pending_files(pending: &Pending) {
+fn clear_pending(
+    store: &DeviceStore,
+    guard: &AppWriteGuard,
+    pending: &Pending,
+) -> Result<(), AppError> {
     for file in &pending.files {
         discard_staged(file);
     }
+    if let Some(record) = &pending.target.claim_recovery {
+        for previous in record.originals.values().flatten() {
+            match fs::remove_file(&previous.path) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(AppError::io(&previous.path, err)),
+            }
+        }
+    }
+    state::set_pending(store, guard.app(), None)
 }
 
 /// 还没发布过任何文件时放弃：删掉临时文件和 pending，什么都没改。
 fn drop_unpublished(store: &DeviceStore, guard: &AppWriteGuard, pending: &Pending) {
-    discard_pending_files(pending);
-    if let Err(err) = state::set_pending(store, guard.app(), None) {
+    if let Err(err) = clear_pending(store, guard, pending) {
         log::warn!("清除写前意图失败: {err}");
     }
 }
@@ -646,6 +936,9 @@ pub(crate) mod failpoint {
         let _ = (index, path);
     }
 }
+
+#[cfg(test)]
+mod claim_rollback_tests;
 
 #[cfg(test)]
 mod tests {

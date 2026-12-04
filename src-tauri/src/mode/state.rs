@@ -258,12 +258,35 @@ pub struct PendingFile {
     pub staged: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClaimOriginal {
+    pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unix_mode: Option<u32>,
+}
+
+/// Private rollback files for the first device-local route claim.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ClaimRecovery {
+    /// Files already matching their requested projection are checked without being written.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unchanged: BTreeMap<PathBuf, Option<String>>,
+    /// Reversible publications by index in Pending.files. None records an originally absent file.
+    #[serde(default)]
+    pub originals: BTreeMap<usize, Option<ClaimOriginal>>,
+    /// Once rollback starts, a later restart must finish it even if the external conflict disappears.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflicts: Option<Vec<PathBuf>>,
+}
+
 /// 文件都写完之后要落定的状态。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PendingTarget {
     /// Explicitly requested entry into a route on this device and database generation.
     #[serde(default, skip_serializing_if = "is_false")]
     pub claim_route: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_recovery: Option<ClaimRecovery>,
     /// 直连指针：切换成功后当前供应商是谁。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer: Option<String>,
