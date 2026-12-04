@@ -2927,8 +2927,7 @@ fn schema_admission_rejects_file_swap_without_checkpointing_future_wal() -> anyh
         }
         Ok(())
     })
-    .err()
-    .expect("changed file is reclassified before writable SQLite opens it");
+    .expect_err("changed file is reclassified before writable SQLite opens it");
     assert_eq!(issue.reason, "unsupported_schema");
     assert_eq!(issue.db_version, Some(31));
     assert_eq!(
