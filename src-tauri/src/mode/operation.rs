@@ -71,8 +71,20 @@ pub fn run(
     guard: &AppWriteGuard,
     op: &str,
     changes: &[FileChange<'_>],
+    target: PendingTarget,
+    commit_target: CommitTarget<'_>,
+) -> Result<OperationReport, AppError> {
+    run_observed(store, guard, op, changes, target, commit_target, None)
+}
+
+fn run_observed(
+    store: &DeviceStore,
+    guard: &AppWriteGuard,
+    op: &str,
+    changes: &[FileChange<'_>],
     mut target: PendingTarget,
     commit_target: CommitTarget<'_>,
+    mut observed: Option<&mut Vec<super::route_files::Publication>>,
 ) -> Result<OperationReport, AppError> {
     let mut report = OperationReport {
         recovered: recover(store, guard, commit_target)?,
@@ -85,12 +97,17 @@ pub fn run(
         let planned = plan(&change.file, change.patch)?;
         if !planned.is_noop() {
             plans.push((planned, change.patch));
-        } else if target.claim_route {
-            target
-                .claim_recovery
-                .get_or_insert_with(Default::default)
-                .unchanged
-                .insert(planned.file.path, planned.planned);
+        } else {
+            if let Some(files) = observed.as_deref_mut() {
+                files.push(super::route_files::Publication::capture(&planned));
+            }
+            if target.claim_route {
+                target
+                    .claim_recovery
+                    .get_or_insert_with(Default::default)
+                    .unchanged
+                    .insert(planned.file.path, planned.planned);
+            }
         }
     }
     if plans.is_empty() && target.cloudrelay_edit.is_none() && !target.claim_route {
@@ -175,11 +192,17 @@ pub fn run(
                 }
                 // 替换失败（文件被占用、只读）时临时文件还在：已发布过就留着 pending 等前滚，
                 // 还没发布过就整体放弃（什么都没改）。
+                let evidence = observed
+                    .as_ref()
+                    .map(|_| super::route_files::Publication::capture(&current_planned));
                 if let Err(err) = publish(&pending, index) {
                     if !published_any {
                         drop_unpublished(store, guard, &pending);
                     }
                     return Err(err);
+                }
+                if let (Some(files), Some(evidence)) = (observed.as_deref_mut(), evidence) {
+                    files.push(evidence);
                 }
                 published_any = true;
                 report.changed.push(current_planned.file.path.clone());
@@ -209,6 +232,9 @@ pub fn run(
             };
             if replanned.is_noop() {
                 // 外部写入的结果恰好就是目标内容。
+                if let Some(files) = observed.as_deref_mut() {
+                    files.push(super::route_files::Publication::capture(&replanned));
+                }
                 discard_staged(&pending.files[index]);
                 pending.files[index] = pending_file(&replanned, None);
                 state::set_pending(store, guard.app(), Some(pending.clone()))?;
@@ -449,10 +475,37 @@ impl<'a> AppWrite<'a> {
         changes: &[FileChange<'_>],
         target: PendingTarget,
     ) -> Result<OperationReport, AppError> {
-        run(&self.store, &self.guard, op, changes, target, &|target| {
-            self.commit(target)
-        })
+        run_for_database(self.db, &self.store, &self.guard, op, changes, target)
     }
+}
+
+/// Record only committed device-local publications for a possible hot database replacement.
+pub(crate) fn run_for_database(
+    db: &Database,
+    store: &DeviceStore,
+    guard: &AppWriteGuard,
+    op: &str,
+    changes: &[FileChange<'_>],
+    target: PendingTarget,
+) -> Result<OperationReport, AppError> {
+    let mode = target.state.clone();
+    let mut files = Vec::new();
+    let track = mode
+        .as_ref()
+        .is_some_and(|mode| mode.attached && mode.contract.is_some());
+    let report = run_observed(
+        store,
+        guard,
+        op,
+        changes,
+        target,
+        &|target| commit_target(db, store, guard.app(), target),
+        track.then_some(&mut files),
+    )?;
+    db.route_lifecycle
+        .files
+        .committed(guard.app(), op, mode.as_ref(), files);
+    Ok(report)
 }
 
 /// 启动时补完所有应用未完成的操作。

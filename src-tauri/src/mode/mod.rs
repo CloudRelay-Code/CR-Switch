@@ -6,5 +6,7 @@ pub mod controller;
 pub mod current;
 pub mod operation;
 pub(crate) mod ownership;
+pub(crate) mod route_files;
+pub(crate) mod route_release;
 pub mod stack;
 pub mod state;
