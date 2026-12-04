@@ -1,6 +1,14 @@
 //! First-run import from CC Switch. Only CR-Switch opens the resulting database for writes.
+#[cfg(test)]
+use crate::database::compat_catalog;
+use crate::database::{
+    admission::{self, DbLocation, Origin, StartupDbIssue},
+    compat_catalog::CatalogRules,
+};
 use crate::{config, database::Database, error::AppError};
-use rusqlite::{backup::Backup, Connection, OpenFlags};
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::OpenFlags;
 use serde_json::Value;
 use std::fs;
 use std::io::{self, Write};
@@ -65,25 +73,66 @@ pub(crate) fn alongside_cc_switch() -> bool {
     dir.join(DB).is_file() || dir.join("config.json").is_file()
 }
 
-pub(crate) fn prepare() -> Result<(), AppError> {
-    let dest = config::get_app_config_dir();
-    if is_legacy_directory(&dest) || is_legacy_directory(&config::device_dir()) {
-        return Err(AppError::Config(
-            "CR-Switch 需要独立于 CC Switch 的数据目录".into(),
+fn optional_file(path: &Path, loc: &DbLocation) -> Result<Option<fs::File>, StartupDbIssue> {
+    match fs::File::open(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(loc.io(path, "open_failed", err)),
+    }
+}
+
+fn distinct_files(source: &Path, target: &Path, loc: &DbLocation) -> Result<(), StartupDbIssue> {
+    if let Some(target_file) = optional_file(target, loc)? {
+        if let Some(source_file) = optional_file(source, loc)? {
+            let src_id =
+                admission::file_id(&source_file).map_err(|e| loc.io(source, "open_failed", e))?;
+            let dst_id =
+                admission::file_id(&target_file).map_err(|e| loc.io(target, "open_failed", e))?;
+            if src_id == dst_id {
+                return Err(loc.issue(
+                    target,
+                    "directory_conflict",
+                    "CC Switch and CR-Switch refer to the same database file",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_target_separate(target: &Path) -> Result<(), StartupDbIssue> {
+    let source = legacy_data_dir().join(DB);
+    let loc = DbLocation {
+        source: Some(source.clone()),
+        target: target.to_owned(),
+    };
+    if is_legacy_directory(target) || is_legacy_directory(&config::device_dir()) {
+        return Err(loc.issue(
+            target,
+            "directory_conflict",
+            "CR-Switch requires a data directory separate from CC Switch",
         ));
     }
+    distinct_files(&source, target, &loc)
+}
+
+#[cfg(test)]
+pub(crate) fn prepare() -> Result<(), StartupDbIssue> {
+    prepare_with_rules(&compat_catalog::cached_rules())
+}
+
+pub(crate) fn prepare_with_rules(rules: &CatalogRules) -> Result<(), StartupDbIssue> {
+    let dest = config::get_app_config_dir();
+    check_target_separate(&dest.join(DB))?;
     if crate::app_store::get_app_config_dir_override().is_none() {
-        import_profile(&legacy_data_dir(), &legacy_device(), &dest)?;
+        import_profile_with_rules(&legacy_data_dir(), &legacy_device(), &dest, rules)?;
     }
     Ok(())
 }
 
 fn publish(tmp: NamedTempFile, dest: &Path) -> Result<(), AppError> {
-    match tmp.persist_noclobber(dest) {
-        Ok(_) => Ok(()),
-        Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        Err(e) => Err(AppError::io(dest, e.error)),
-    }
+    admission::publish(tmp, dest, admission::deadline()).map_err(|e| AppError::io(dest, e))?;
+    Ok(())
 }
 
 fn temp_for(dest: &Path) -> Result<NamedTempFile, AppError> {
@@ -132,47 +181,114 @@ fn copy_profile_entry(source: &Path, dest: &Path) -> Result<(), AppError> {
     Ok(())
 }
 
-fn import_profile(source: &Path, device: &Path, dest: &Path) -> Result<(), AppError> {
+#[cfg(test)]
+fn import_profile(source: &Path, device: &Path, dest: &Path) -> Result<(), StartupDbIssue> {
+    import_profile_with_rules(source, device, dest, &compat_catalog::cached_rules())
+}
+
+fn import_profile_with_rules(
+    source: &Path,
+    device: &Path,
+    dest: &Path,
+    rules: &CatalogRules,
+) -> Result<(), StartupDbIssue> {
     let legacy_db = source.join(DB);
     let legacy_json = source.join("config.json");
-    if dest.join(DB).exists()
-        || dest.join("config.json").exists()
-        || (!legacy_db.is_file() && !legacy_json.is_file())
-    {
+    let target = dest.join(DB);
+    let loc = DbLocation {
+        source: Some(legacy_db.clone()),
+        target: target.clone(),
+    };
+    if optional_file(&target, &loc)?.is_some() {
+        // No import takes place. Admission of the winner occurs during Database::init.
+        return distinct_files(&legacy_db, &target, &loc);
+    }
+    if optional_file(&dest.join("config.json"), &loc)?.is_some() {
         return Ok(());
     }
-    fs::create_dir_all(dest).map_err(|e| AppError::io(dest, e))?;
-    let tmp = if legacy_db.is_file() {
-        let tmp = temp_for(&dest.join(DB))?;
-        let old = Connection::open_with_flags(&legacy_db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        let mut snapshot = Connection::open(tmp.path())?;
-        // SQLite backup includes committed WAL pages while the other app is running.
-        Database::complete_backup(&Backup::new(&old, &mut snapshot)?, "复制 CC Switch 数据库")?;
+    let source_db = optional_file(&legacy_db, &loc)?;
+    if source_db.is_none() && optional_file(&legacy_json, &loc)?.is_none() {
+        return Ok(());
+    }
+    fs::create_dir_all(dest).map_err(|e| loc.io(dest, "open_failed", e))?;
+    let tmp = if let Some(source_file) = source_db {
+        let mut old = admission::open_read_only(&legacy_db, &loc)?;
+        let tx = old
+            .transaction()
+            .map_err(|e| loc.sqlite(&legacy_db, "open_failed", e))?;
+        loc.classify(&tx, rules)?;
+        let id =
+            admission::file_id(&source_file).map_err(|e| loc.io(&legacy_db, "open_failed", e))?;
+        admission::check_identity(&tx, &legacy_db, &id, &loc)?;
+        let tmp = temp_for(&target).map_err(|e| loc.app(&target, e))?;
+        let mut snapshot =
+            Connection::open(tmp.path()).map_err(|e| loc.sqlite(&target, "backup_failed", e))?;
+        admission::backup_pages(&tx, &mut snapshot, &loc, &target, admission::deadline())?;
+        drop(tx);
         drop(old);
-        snapshot.pragma_update(None, "journal_mode", "DELETE")?;
-        let version = Database::get_user_version(&snapshot)?;
-        if version <= crate::database::SCHEMA_VERSION {
-            Database::create_tables_on_conn(&snapshot)?;
-            Database::apply_schema_migrations_on_conn(&snapshot)?;
-            let alternate_port = snapshot.query_row(
-                "SELECT EXISTS(SELECT 1 FROM proxy_config WHERE listen_port = 15722)",
-                [],
-                |r| r.get::<_, bool>(0),
-            )?;
-            let port = if alternate_port { 15723 } else { 15722 };
-            snapshot.execute(
-                "UPDATE proxy_config SET proxy_enabled=0, enabled=0, listen_port=?1",
-                [port],
-            )?;
-            snapshot.execute("DELETE FROM proxy_live_backup", [])?;
+        snapshot
+            .pragma_update(None, "journal_mode", "DELETE")
+            .map_err(|e| loc.sqlite(&target, "backup_failed", e))?;
+        admission::quick_check(&snapshot, &legacy_db, &loc)?;
+        let file =
+            admission::file_id(tmp.as_file()).map_err(|e| loc.io(&target, "open_failed", e))?;
+        let admitted = admission::admit(
+            &mut snapshot,
+            &loc,
+            rules,
+            Origin::CcImport,
+            &file,
+            &config::device_dir(),
+            |_| Ok(()),
+        )?;
+        if admitted.is_none() {
+            Database::create_tables_on_conn(&snapshot).map_err(|e| loc.app(&target, e))?;
+            Database::apply_schema_migrations_on_conn(&snapshot)
+                .map_err(|e| loc.app(&target, e))?;
+            let conflict = snapshot
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM proxy_config WHERE listen_port=15722)",
+                    [],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(|e| loc.sqlite(&target, "open_failed", e))?;
+            snapshot
+                .execute(
+                    "UPDATE proxy_config SET proxy_enabled=0,enabled=0,listen_port=?1",
+                    [if conflict { 15723 } else { 15722 }],
+                )
+                .map_err(|e| loc.sqlite(&target, "open_failed", e))?;
+            snapshot
+                .execute("DELETE FROM proxy_live_backup", [])
+                .map_err(|e| loc.sqlite(&target, "open_failed", e))?;
         }
         snapshot
             .close()
-            .map_err(|(_, e)| AppError::Database(e.to_string()))?;
+            .map_err(|(_, e)| loc.sqlite(&target, "backup_failed", e))?;
         Some(tmp)
     } else {
         None
     };
+    copy_companion_files(source, device, dest).map_err(|e| loc.app(&target, e))?;
+    if let Some(tmp) = tmp {
+        if !admission::publish(tmp, &target, admission::deadline())
+            .map_err(|e| loc.io(&target, "backup_failed", e))?
+        {
+            distinct_files(&legacy_db, &target, &loc)?;
+            let mut winner = admission::open_read_only(&target, &loc)?;
+            let tx = winner
+                .transaction()
+                .map_err(|e| loc.sqlite(&target, "open_failed", e))?;
+            DbLocation::existing(&target).classify(&tx, rules)?;
+        }
+    } else {
+        copy_profile_entry(&legacy_json, &dest.join("config.json"))
+            .map_err(|e| loc.app(&legacy_json, e))?;
+    }
+    Ok(())
+}
+
+fn copy_companion_files(source: &Path, device: &Path, dest: &Path) -> Result<(), AppError> {
     let settings_path = device.join("settings.json");
     let settings_dest = dest.join("settings.json");
     if settings_path.is_file() && !settings_dest.exists() {
@@ -206,12 +322,7 @@ fn import_profile(source: &Path, device: &Path, dest: &Path) -> Result<(), AppEr
     for name in ["skills", "model-pricing.json"] {
         copy_profile_entry(&source.join(name), &dest.join(name))?;
     }
-    // Publish the primary file last. An interrupted import can safely be retried.
-    if let Some(tmp) = tmp {
-        publish(tmp, &dest.join(DB))
-    } else {
-        copy_profile_entry(&legacy_json, &dest.join("config.json"))
-    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -319,5 +430,102 @@ mod tests {
         fs::write(source.join("config.json"), b"changed").unwrap();
         import_profile(&source, &source, &dest).unwrap();
         assert_eq!(fs::read(dest.join("config.json")).unwrap(), b"{}");
+    }
+    #[test]
+    #[serial_test::serial]
+    fn schema_admission_import_keeps_committed_wal_and_original_proxy_rows() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
+        let source = home.path().join(".cc-switch");
+        let dest = home.path().join(".cr-switch");
+        fs::create_dir(&source)?;
+        let old = Connection::open(source.join(DB))?;
+        let ddl = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src/database/fixtures/upstream-4.0.46-v30.sql"),
+        )?;
+        old.execute_batch(&ddl)?;
+        old.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+              INSERT INTO proxy_config(app_type,enabled,listen_port) VALUES ('agy',1,15722);
+              INSERT INTO proxy_live_backup VALUES ('claude','pending','now');
+              INSERT INTO settings VALUES ('fixture','committed');
+              BEGIN IMMEDIATE; UPDATE settings SET value='pending' WHERE key='fixture';",
+        )?;
+        import_profile(&source, &source, &dest)?;
+        old.execute_batch("ROLLBACK")?;
+        let dir = dest.join("schema-compat/snapshots");
+        let saved = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(saved.len(), 1);
+        for path in [source.join(DB), dest.join(DB), saved[0].path()] {
+            let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            assert_eq!(Database::get_user_version(&db)?, 30);
+            assert_eq!(
+                db.query_row("SELECT value FROM settings WHERE key='fixture'", [], |r| {
+                    r.get::<_, String>(0)
+                })?,
+                "committed"
+            );
+            assert_eq!(
+                db.query_row(
+                    "SELECT enabled,listen_port FROM proxy_config WHERE app_type='agy'",
+                    [],
+                    |r| Ok((r.get::<_, bool>(0)?, r.get::<_, u16>(1)?))
+                )?,
+                (true, 15722)
+            );
+            assert_eq!(
+                db.query_row(
+                    "SELECT original_config FROM proxy_live_backup WHERE app_type='claude'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )?,
+                "pending"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn schema_admission_unknown_import_leaves_target_unpublished() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let source = home.path().join("old");
+        let dest = home.path().join("new");
+        fs::create_dir(&source)?;
+        let old = Connection::open(source.join(DB))?;
+        Database::create_tables_on_conn(&old)?;
+        old.execute_batch(
+            "PRAGMA user_version=31; INSERT INTO settings VALUES ('marker','original')",
+        )?;
+        fs::write(source.join("settings.json"), br#"{"language":"en"}"#)?;
+        assert!(import_profile(&source, &source, &dest).is_err());
+        assert!(!dest.join(DB).exists());
+        assert!(!dest.join("settings.json").exists());
+        assert_eq!(Database::get_user_version(&old)?, 31);
+        Ok(())
+    }
+    #[test]
+    #[serial_test::serial]
+    fn schema_admission_refuses_shared_file_identity_even_in_separate_directories(
+    ) -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
+        let source = home.path().join(".cc-switch");
+        let dest = home.path().join(".cr-switch");
+        fs::create_dir(&source)?;
+        fs::create_dir(&dest)?;
+        let db = Connection::open(source.join(DB))?;
+        db.execute_batch("CREATE TABLE sentinel(value TEXT); INSERT INTO sentinel VALUES ('source'); PRAGMA user_version=30;")?;
+        drop(db);
+        fs::hard_link(source.join(DB), dest.join(DB))?;
+        let before = fs::read(source.join(DB))?;
+        assert_eq!(prepare().unwrap_err().reason, "directory_conflict");
+        assert_eq!(
+            Database::init_for_startup().err().unwrap().reason,
+            "directory_conflict"
+        );
+        assert_eq!(fs::read(source.join(DB))?, before);
+        assert!(!dest.join("schema-compat").exists());
+        Ok(())
     }
 }

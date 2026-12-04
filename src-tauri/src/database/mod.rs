@@ -23,7 +23,10 @@
 //!     └── settings.rs
 //! ```
 
+pub(crate) mod admission;
 pub(crate) mod backup;
+pub(crate) mod compat_catalog;
+pub(crate) mod compatibility;
 mod dao;
 mod migration;
 mod read_cache;
@@ -49,7 +52,7 @@ use crate::error::AppError;
 use rusqlite::{hooks::Action, Connection};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 // DAO 方法通过 impl Database 提供，无需额外导出
 
@@ -126,6 +129,7 @@ impl RecoverPoisoned for Option<crate::services::usage_stats::LogCountCache> {
 /// rusqlite::Connection 本身不是 Sync 的，因此需要这层包装。
 #[derive(Clone)]
 pub struct Database {
+    pub(crate) admission: Arc<RwLock<Option<admission::SchemaOwnership>>>,
     pub(crate) conn: Arc<Mutex<Connection>>,
     pub(crate) read_cache: Arc<read_cache::ProxyReadCache>,
     pub(crate) route_revisions: Arc<[AtomicU64; AppType::ALL.len()]>,
@@ -191,7 +195,7 @@ impl Database {
         self.route_revisions[app.clone() as usize].fetch_add(1, Ordering::AcqRel);
     }
 
-    fn configure_connection(conn: &Connection) -> Result<(), AppError> {
+    fn configure_connection(conn: &Connection) -> rusqlite::Result<()> {
         conn.execute_batch(
             "PRAGMA busy_timeout = 5000;
             PRAGMA journal_mode = WAL;
@@ -199,7 +203,6 @@ impl Database {
             PRAGMA temp_store = MEMORY;
             PRAGMA cache_size = -16000;",
         )
-        .map_err(|e| AppError::Database(format!("Configure SQLite connection: {e}")))
     }
 
     /// Run synchronous SQLite/file work away from async executor workers.
@@ -236,96 +239,136 @@ impl Database {
     ///
     /// 数据库文件位于 `~/.cr-switch/cc-switch.db`
     pub fn init() -> Result<Self, AppError> {
-        let db_path = get_app_config_dir().join("cc-switch.db");
-        let db_exists = db_path.exists();
+        Self::init_for_startup().map_err(AppError::from)
+    }
 
-        // 确保父目录存在
-        if let Some(parent) = db_path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| AppError::io(parent, e))?;
+    pub(crate) fn init_for_startup() -> Result<Self, admission::StartupDbIssue> {
+        Self::init_for_startup_with_rules(&compat_catalog::cached_rules())
+    }
+
+    pub(crate) fn init_for_startup_with_rules(
+        rules: &compat_catalog::CatalogRules,
+    ) -> Result<Self, admission::StartupDbIssue> {
+        use admission::{DbLocation, Origin};
+        use rusqlite::config::DbConfig;
+
+        let path = get_app_config_dir().join("cc-switch.db");
+        let loc = DbLocation::existing(&path);
+        crate::cc_profile::check_target_separate(&path)?;
+        let (mut conn, file, created) = admission::open_live(&loc, rules)?;
+        let identity = admission::file_id(&file).map_err(|e| loc.io(&path, "open_failed", e))?;
+        let check = |conn: &Connection| {
+            admission::check_identity(conn, &path, &identity, &loc)?;
+            crate::cc_profile::check_target_separate(&path)
+        };
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
+        let ownership = admission::admit(
+            &mut conn,
+            &loc,
+            rules,
+            Origin::Existing,
+            &identity,
+            &crate::config::device_dir(),
+            check,
+        )?;
+        let native = ownership.is_none();
+        if native {
+            // Take the write lock only after the read-only classification. Recheck
+            // the actual file under that lock before any native schema writes.
+            conn.busy_timeout(std::time::Duration::from_secs(4))
+                .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
+            check(&tx)?;
+            if loc.classify(&tx, rules)? != compatibility::SchemaDisposition::Native {
+                return Err(loc.issue(
+                    &path,
+                    "database_busy",
+                    "Database schema changed during initialization",
+                ));
+            }
+            if !created {
+                admission::quick_check(&tx, &path, &loc)?;
+            }
+            if created {
+                tx.pragma_update(None, "auto_vacuum", "INCREMENTAL")
+                    .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
+            }
+            let version = Self::get_user_version(&tx).map_err(|e| loc.app(&path, e))?;
+            if version > 0 && version < SCHEMA_VERSION {
+                // The lock pins this generation; a separate read-only connection
+                // takes the pre-migration snapshot before the first DDL write.
+                let reader = admission::open_read_only(&path, &loc)?;
+                if let Err(err) = Self::backup_before_migration(&reader) {
+                    log::warn!("Pre-migration backup failed, continuing migration: {err}");
+                }
+            }
+            Self::create_tables_on_conn(&tx).map_err(|e| loc.app(&path, e))?;
+            Self::apply_schema_migrations_on_conn(&tx).map_err(|e| loc.app(&path, e))?;
+            tx.commit()
+                .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
         }
-
-        let conn = Connection::open(&db_path).map_err(|e| AppError::Database(e.to_string()))?;
-
-        // 数据库包含供应商 API Key 与账号凭据，在 Unix 上始终收紧为仅属主可读写（0600）。
+        check(&conn)?;
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)
+            .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if let Err(e) =
-                std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o600))
-            {
-                log::warn!(
-                    "Failed to restrict permissions on {}: {e}",
-                    db_path.display()
-                );
+            // Use the checked handle, even if the directory entry is later renamed.
+            if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(0o600)) {
+                log::warn!("Failed to restrict database permissions: {e}");
             }
         }
-
-        // 启用外键约束
-        conn.execute("PRAGMA foreign_keys = ON;", [])
-            .map_err(|e| AppError::Database(e.to_string()))?;
-        if !db_exists {
-            // For a brand-new database, configure incremental auto-vacuum
-            // before creating any tables so no rebuild is needed later.
-            conn.execute("PRAGMA auto_vacuum = INCREMENTAL;", [])
-                .map_err(|e| AppError::Database(e.to_string()))?;
-        }
-        Self::configure_connection(&conn)?;
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(|e| loc.sqlite(&path, "open_failed", e))?;
+        Self::configure_connection(&conn).map_err(|e| loc.sqlite(&path, "open_failed", e))?;
         let read_cache = Arc::new(read_cache::ProxyReadCache::default());
         register_db_change_hook(&conn, read_cache.clone());
-
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
-            log_count_cache: Arc::new(Mutex::new(None)),
+            admission: Arc::new(RwLock::new(ownership)),
             read_cache,
+            log_count_cache: Arc::default(),
             route_revisions: Arc::default(),
         };
-        db.create_tables()?;
-
-        // Pre-migration backup: only when upgrading from an existing database
-        {
-            let conn = lock_conn!(db.conn);
-            let version = Self::get_user_version(&conn)?;
-            drop(conn);
-            if version > 0 && version < SCHEMA_VERSION {
-                log::info!(
-                    "Creating pre-migration database backup (v{version} → v{SCHEMA_VERSION})"
-                );
-                if let Err(e) = db.backup_database_file() {
-                    log::warn!("Pre-migration backup failed, continuing migration: {e}");
-                }
+        if native {
+            if let Err(e) = db.ensure_incremental_auto_vacuum() {
+                log::warn!("Failed to ensure incremental auto-vacuum: {e}");
+            }
+            db.ensure_model_pricing_seeded()
+                .map_err(|e| loc.app(&path, e))?;
+            if let Err(e) = crate::services::model_pricing::sync_local_model_pricing(&db) {
+                log::warn!("Failed to sync local model pricing file: {e}");
             }
         }
-
-        db.apply_schema_migrations()?;
-        if let Err(e) = db.ensure_incremental_auto_vacuum() {
-            log::warn!("Failed to ensure incremental auto-vacuum: {e}");
-        }
-        db.ensure_model_pricing_seeded()?;
-        if let Err(e) = crate::services::model_pricing::sync_local_model_pricing(&db) {
-            log::warn!("Failed to sync local model pricing file: {e}");
-        }
-
-        // Log rollup/pruning and vacuum run in periodic_backup_if_needed after
-        // startup recovery, on a blocking worker. Doing them here holds up the
-        // main window and repeats the same maintenance during startup.
-
         Ok(db)
     }
 
-    /// 读取磁盘上数据库的 `user_version`；仅当它比应用支持的 [`SCHEMA_VERSION`]
-    /// 更新时返回 `Some(version)`。
-    ///
-    /// 用于初始化失败后判断是否为「数据库版本过新（应用过旧，需升级应用）」的可恢复
-    /// 场景——此时不应反复弹出无效的重试对话框，而应引导用户在应用内升级。
+    pub(crate) fn schema_ownership(&self) -> Option<admission::SchemaOwnership> {
+        self.admission
+            .read()
+            .unwrap_or_else(|lock| lock.into_inner())
+            .clone()
+    }
+
+    /// Retained for callers that only need a read-only compatibility check.
     pub fn stored_user_version_exceeds_supported(
-        db_path: &std::path::Path,
+        path: &std::path::Path,
     ) -> Result<Option<i32>, AppError> {
-        if !db_path.exists() {
-            return Ok(None);
+        match std::fs::metadata(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(AppError::io(path, e)),
+            Ok(_) => {}
         }
-        let conn = Connection::open(db_path).map_err(|e| AppError::Database(e.to_string()))?;
-        let version = Self::get_user_version(&conn)?;
-        Ok((version > SCHEMA_VERSION).then_some(version))
+        let mut conn = admission::open_read_only(path, &admission::DbLocation::existing(path))?;
+        let tx = conn.transaction()?;
+        let disposition =
+            compatibility::classify_snapshot_with_rules(&tx, &compat_catalog::cached_rules())?;
+        (disposition == compatibility::SchemaDisposition::Unsupported)
+            .then(|| Self::get_user_version(&tx))
+            .transpose()
     }
 
     /// 创建内存数据库（用于测试）
@@ -342,6 +385,7 @@ impl Database {
         register_db_change_hook(&conn, read_cache.clone());
 
         let db = Self {
+            admission: Default::default(),
             conn: Arc::new(Mutex::new(conn)),
             log_count_cache: Arc::new(Mutex::new(None)),
             read_cache,
