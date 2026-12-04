@@ -337,6 +337,65 @@ try {
       origin + " unknown format displayed recovery and preserved the source",
     );
   }
+  const restoreHome = join(root, "running-restore");
+  const sourceDb = join(restoreHome, ".cc-switch", "cc-switch.db");
+  const targetDb = join(restoreHome, ".cr-switch", "cc-switch.db");
+  runFixture("seed-coexist", sourceDb);
+  runFixture("seed-claimed-route", targetDb);
+  sharedClientFiles(restoreHome);
+  const codexConfig = join(restoreHome, ".codex", "config.toml");
+  const codexAuth = join(restoreHome, ".codex", "auth.json");
+  const foreign = [sourceDb, codexConfig, codexAuth];
+  const originals = foreign.map(hash);
+  const claudePath = join(restoreHome, ".claude", "settings.json");
+  await withDesktop(restoreHome, exe, async (evaluate) => {
+    const invoke = (command, args = {}) =>
+      evaluate(
+        `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`,
+      );
+    await checkKnown(evaluate);
+    const filename = await invoke("create_db_backup");
+    const config = await invoke("get_global_proxy_config");
+    config.listenPort = await localPort();
+    await invoke("update_global_proxy_config", { config });
+    await invoke("set_proxy_takeover_for_app", {
+      appType: "claude",
+      enabled: true,
+      stack: false,
+      route: "gui-synthetic",
+    });
+    const { running, port } = await invoke("get_proxy_status");
+    assert.ok(running);
+    const origin = "http://127.0.0.1:" + port;
+    const claimed = JSON.parse(readFileSync(claudePath, "utf8"));
+    assert.equal(claimed.env.ANTHROPIC_BASE_URL, origin);
+    const health = await fetch(origin + "/health", {
+      signal: AbortSignal.timeout(3_000),
+    });
+    assert.ok(health.ok);
+    await health.text();
+    claimed.hooks = { Stop: [] };
+    writeFileSync(claudePath, JSON.stringify(claimed));
+    await invoke("restore_db_backup", { filename });
+    assert.equal((await invoke("get_proxy_status")).running, false);
+    const restored = JSON.parse(readFileSync(claudePath, "utf8"));
+    assert.equal(
+      restored.env.ANTHROPIC_BASE_URL,
+      "https://probe.example.invalid",
+    );
+    assert.equal(restored.env.ANTHROPIC_AUTH_TOKEN, "fixture-only");
+    assert.deepEqual(restored.hooks, claimed.hooks);
+    assert.equal(
+      (await invoke("get_app_mode", { appType: "codex" })).takeoverDeferred,
+      true,
+    );
+    assert.deepEqual(foreign.map(hash), originals);
+  });
+  assert.deepEqual(foreign.map(hash), originals);
+  runFixture("verify", targetDb);
+  console.log(
+    "Live backup restore returned Claude to direct mode and preserved the unclaimed Codex route",
+  );
   const lockedHome = join(root, "locked");
   const locked = join(lockedHome, ".cr-switch", "cc-switch.db");
   runFixture("seed", locked);

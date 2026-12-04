@@ -43,8 +43,9 @@ def seed(path: Path, case: str = "seed") -> None:
             db.execute("UPDATE proxy_config SET listen_port=19091, max_retries=9 WHERE app_type='agy'")
             config = json.dumps({"env": {"ANTHROPIC_BASE_URL": "https://probe.example.invalid",
                                          "ANTHROPIC_AUTH_TOKEN": "fixture-only"}})
-            db.execute("INSERT INTO providers(id,app_type,name,settings_config) VALUES(?,?,?,?)",
-                       ("gui-synthetic", "claude", "Coexisting CC" if case == "seed-coexist" else "GUI Synthetic", config))
+            db.execute("INSERT INTO providers(id,app_type,name,settings_config,is_current) VALUES(?,?,?,?,?)",
+                       ("gui-synthetic", "claude", "Coexisting CC" if case == "seed-coexist" else "GUI Synthetic",
+                        config, case == "seed-claimed-route"))
             db.execute("INSERT INTO provider_endpoints(provider_id,app_type,url) VALUES(?,?,?)",
                        ("gui-synthetic", "claude", "https://probe.example.invalid"))
             db.executemany("INSERT INTO proxy_live_backup(app_type,original_config,backed_up_at) "
@@ -94,7 +95,7 @@ def hold_exclusive_lock(path: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("seed", "seed-coexist", "seed-v29", "seed-unknown", "verify", "verify-v29", "hold-exclusive"))
+    parser.add_argument("action", choices=("seed", "seed-coexist", "seed-claimed-route", "seed-v29", "seed-unknown", "verify", "verify-v29", "hold-exclusive"))
     parser.add_argument("database", type=Path)
     args = parser.parse_args()
     if args.action == "hold-exclusive":
