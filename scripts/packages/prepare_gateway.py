@@ -92,7 +92,8 @@ def main():
         binaries = []
         for arch in MAC_TARGETS if target == "universal-apple-darwin" else (target,):
             subprocess.run(["rustup", "target", "add", arch], cwd=source, env=env, check=True)
-            subprocess.run(["cargo", "build", "--locked", "--release", "--bin", "cr-code",
+            cargo = ["cargo", "xwin"] if "windows-msvc" in arch and os.name != "nt" else ["cargo"]
+            subprocess.run([*cargo, "build", "--locked", "--release", "--bin", "cr-code",
                             "--target", arch, "--target-dir", str(cache)], cwd=source, env=env, check=True)
             binaries.append(cache / arch / "release" / exe)
         if len(binaries) == 2:

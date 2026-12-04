@@ -60,9 +60,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDNkJDRDE4QkYyRUY4NjkKUldScCtDNi9HTTFyM0pqNnlkZHIvRnVJeFZPeHFmL21SWGZJZmNoVlNMUmZVK0hkV2NuNm9sMXgK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE3NThGMERGMEM1Qzc0OTcKUldTWGRGd00zL0JZcDc2Y3NETCtiSmNqdFN5MXRORmp0djlra1ZiYTByN0ZWeG1nTDVHYytiL3kK",
       "endpoints": [
-        "https://github.com/CloudRelay-Code/CR-Switch/releases/latest/download/latest.json"
+        "https://downloads.vpsairobot.com/cr-switch/latest/latest.json"
       ],
       "requireSignedVersion": true,
       "windows": {

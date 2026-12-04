@@ -38,7 +38,13 @@ fn can_install() -> bool {
     }
     match bundle_type() {
         Some(BundleType::AppImage) => std::env::var_os("APPIMAGE").is_some(),
-        Some(BundleType::Msi | BundleType::App | BundleType::Deb | BundleType::Rpm) => true,
+        Some(
+            BundleType::Msi
+            | BundleType::Nsis
+            | BundleType::App
+            | BundleType::Deb
+            | BundleType::Rpm,
+        ) => true,
         _ => false,
     }
 }
