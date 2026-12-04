@@ -116,7 +116,12 @@ pub(crate) fn blocked_from_routing(app: &AppType, provider: &Provider) -> bool {
 /// 使开关即时生效，无需等下一次切换。当前供应商非官方（或不存在）时为 no-op：开关只
 /// 影响官方直连的选路。代理模式下 live 是代理契约，不受这个开关影响。
 pub fn reapply_current_codex_official_live(state: &AppState) -> Result<bool, AppError> {
-    let _switch_guard = crate::mode::controller::lock_settled_blocking(state, &AppType::Codex)?;
+    let Some(_switch_guard) = futures::executor::block_on(
+        crate::mode::controller::lock_owned_route(state, &AppType::Codex),
+    )?
+    else {
+        return Ok(false);
+    };
     let current_id = ProviderService::current(state, AppType::Codex)?;
     if current_id.is_empty() {
         return Ok(false);
@@ -137,10 +142,12 @@ pub fn reapply_current_codex_official_live(state: &AppState) -> Result<bool, App
 /// 一次一样，不必先切回官方卡再切回来（#9367）。开关只管直连切到第三方：代理模式、当前是
 /// 官方卡或没有当前供应商时为 no-op。
 pub fn reapply_current_codex_third_party_live(state: &AppState) -> Result<bool, AppError> {
-    if crate::mode::ownership::takeover_deferred(state, &AppType::Codex)? {
+    let Some(_switch_guard) = futures::executor::block_on(
+        crate::mode::controller::lock_owned_route(state, &AppType::Codex),
+    )?
+    else {
         return Ok(false);
-    }
-    let _switch_guard = crate::mode::controller::lock_settled_blocking(state, &AppType::Codex)?;
+    };
     if crate::mode::current::is_proxy(&AppType::Codex) {
         return Ok(false);
     }
@@ -189,7 +196,9 @@ impl EditorSaveKind {
         mode: &crate::mode::state::ModeState,
         id: &str,
     ) -> Result<bool, AppError> {
-        if mode.is_proxy() || crate::mode::ownership::takeover_deferred(state, app_type)? {
+        if mode.is_proxy()
+            || !crate::mode::ownership::allows_automatic_route_writes(&state.db, app_type)?
+        {
             return Ok(false);
         }
         let direct = crate::mode::current::provider_for(
@@ -214,7 +223,7 @@ pub struct ProviderService;
 fn lock_native_provider_operations(
     state: &AppState,
     app_type: &AppType,
-) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+) -> Option<crate::proxy::route_lifecycle::RouteSwitchGuard> {
     matches!(
         app_type,
         AppType::Mcode
@@ -6409,7 +6418,9 @@ impl ProviderService {
             &app_type,
             crate::mode::current::Purpose::Direct,
         )?;
-        if current.is_none() && !crate::mode::ownership::takeover_deferred(state, &app_type)? {
+        if current.is_none()
+            && crate::mode::ownership::allows_automatic_route_writes(&state.db, &app_type)?
+        {
             // 第一个供应商同样只写关键字段，不覆盖用户已有的配置文件。
             match app_type {
                 AppType::Claude => {
@@ -6465,7 +6476,9 @@ impl ProviderService {
             &app_type,
             crate::mode::current::Purpose::Direct,
         )?;
-        if current.is_some() || crate::mode::ownership::takeover_deferred(state, &app_type)? {
+        if current.is_some()
+            || !crate::mode::ownership::allows_automatic_route_writes(&state.db, &app_type)?
+        {
             state.db.save_provider(&app_type, &provider)?;
             return Ok(true);
         }
@@ -6941,12 +6954,13 @@ impl ProviderService {
         .is_none();
         state.db.save_provider(&app_type, &provider)?;
 
-        let key_fields = (first && !crate::mode::ownership::takeover_deferred(state, &app_type)?)
-            .then_some(claude_editor::KeyFieldWrite {
-                prev: None,
-                target: &provider,
-                set_pointer: true,
-            });
+        let key_fields = (first
+            && crate::mode::ownership::allows_automatic_route_writes(&state.db, &app_type)?)
+        .then_some(claude_editor::KeyFieldWrite {
+            prev: None,
+            target: &provider,
+            set_pointer: true,
+        });
         let written =
             claude_editor::write_live(state.db.as_ref(), &plan, editor.on_conflict, key_fields);
         Self::keep_row_if_written(state, &app_type, &provider.id, existing.as_ref(), written)
@@ -7235,7 +7249,7 @@ impl ProviderService {
 
         // For other apps: 是否是直连指针那家。代理模式下是不是代理路由或 Stack 名单里的一家，
         // 由同步 live 的那一步判断。
-        if crate::mode::ownership::takeover_deferred(state, &app_type)? {
+        if !crate::mode::ownership::allows_automatic_route_writes(&state.db, &app_type)? {
             state.db.save_provider(&app_type, &provider)?;
             return Ok(true);
         }

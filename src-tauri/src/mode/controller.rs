@@ -18,9 +18,9 @@
 //! 调用方持有这个应用的代理切换锁（`ProxyService::lock_switch_for_app`）；写引擎的应用
 //! 写锁在更里面拿，两把锁不反向嵌套。
 
+use crate::proxy::route_lifecycle::RouteSwitchGuard;
 use crate::sync_utils::MutexExt;
 use serde_json::{json, Value};
-use tokio::sync::OwnedMutexGuard;
 
 use crate::app_config::AppType;
 use crate::claude_desktop_config::{self, DesktopTarget};
@@ -851,21 +851,24 @@ fn require_proxy_app(app: &AppType) -> Result<(), String> {
 pub(crate) async fn lock_settled(
     state: &AppState,
     app: &AppType,
-) -> Result<OwnedMutexGuard<()>, AppError> {
+) -> Result<RouteSwitchGuard, AppError> {
     let guard = state.proxy_service.lock_switch_for_app(app.as_str()).await;
     settle_locked(state, app)?;
     Ok(guard)
 }
 
 /// Startup, shutdown and background work must leave an unclaimed route and its pending files alone.
-async fn lock_owned_route(
+pub(crate) async fn lock_owned_route(
     state: &AppState,
     app: &AppType,
-) -> Result<Option<OwnedMutexGuard<()>>, AppError> {
+) -> Result<Option<RouteSwitchGuard>, AppError> {
+    // Pin the database generation before reading its claim or settling its journal.
+    let guard = state.proxy_service.lock_switch_for_app(app.as_str()).await;
     if !super::ownership::allows_automatic_route_writes(&state.db, app)? {
         return Ok(None);
     }
-    lock_settled(state, app).await.map(Some)
+    settle_locked(state, app)?;
+    Ok(Some(guard))
 }
 
 /// 调用方持有应用切换锁。CloudRelay 的恢复使用保存时相同的 publication 锁顺序。
@@ -897,7 +900,7 @@ pub(crate) fn settle_locked(state: &AppState, app: &AppType) -> Result<(), AppEr
 pub(crate) fn lock_settled_blocking(
     state: &AppState,
     app: &AppType,
-) -> Result<Option<OwnedMutexGuard<()>>, AppError> {
+) -> Result<Option<RouteSwitchGuard>, AppError> {
     if !app.spec().route_mode {
         return Ok(None);
     }

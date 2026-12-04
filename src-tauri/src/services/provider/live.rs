@@ -967,7 +967,7 @@ pub(crate) fn sync_live_for_provider_respecting_mode(
     provider: &Provider,
     prev: Option<&Provider>,
 ) -> Result<LiveSyncOutcome, AppError> {
-    if crate::mode::ownership::takeover_deferred(state, app_type)? {
+    if !crate::mode::ownership::allows_automatic_route_writes(&state.db, app_type)? {
         return Ok(LiveSyncOutcome::Deferred);
     }
     if crate::mode::current::is_proxy(app_type) {
@@ -998,11 +998,11 @@ pub(crate) fn sync_current_provider_for_app_respecting_mode(
     state: &AppState,
     app_type: &AppType,
 ) -> Result<Option<LiveSyncOutcome>, AppError> {
-    if crate::mode::ownership::takeover_deferred(state, app_type)? {
+    let Some(_switch_guard) =
+        futures::executor::block_on(crate::mode::controller::lock_owned_route(state, app_type))?
+    else {
         return Ok(Some(LiveSyncOutcome::Deferred));
-    }
-    let _switch_guard =
-        futures::executor::block_on(crate::mode::controller::lock_settled(state, app_type))?;
+    };
     let current_id = match crate::mode::current::provider_for(
         &state.db,
         app_type,

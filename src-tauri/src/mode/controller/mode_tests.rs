@@ -15,6 +15,9 @@ use std::fs;
 use std::sync::Arc;
 use tempfile::TempDir;
 
+#[path = "route_replacement_tests.rs"]
+mod route_replacement_tests;
+
 struct Home {
     dir: TempDir,
     saved: Vec<(&'static str, Option<OsString>)>,

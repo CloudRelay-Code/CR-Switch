@@ -46,11 +46,14 @@ fn unbound_route_evidence() -> LiveState {
         .unwrap_or_default()
 }
 
-fn deferred_apps(state: &AppState) -> Result<Vec<String>, AppError> {
+fn deferred_apps(
+    state: &AppState,
+    candidates: impl Iterator<Item = AppType>,
+) -> Result<Vec<String>, AppError> {
     let recorded = state.db.saved_takeover_apps()?;
     let unbound = unbound_route_evidence();
     let mut apps = Vec::new();
-    for app in AppType::all().filter(|app| app.spec().route_mode) {
+    for app in candidates {
         let prior_intent = unbound.apps.get(app.as_str()).is_some_and(|entry| {
             entry.attached
                 || entry.mode_state().is_proxy()
@@ -88,7 +91,7 @@ pub(crate) fn prepare(state: &AppState) -> Result<Vec<String>, AppError> {
     if state::load(&store)?.deferred_apps.is_some() {
         return Ok(Vec::new());
     }
-    let apps = deferred_apps(state)?;
+    let apps = deferred_apps(state, AppType::all().filter(|app| app.spec().route_mode))?;
     state::update(&store, |live| {
         if live.deferred_apps.is_some() {
             return Vec::new();
@@ -117,12 +120,14 @@ pub(crate) fn takeover_deferred(state: &AppState, app: &AppType) -> Result<bool,
     {
         return Ok(false);
     }
-    // A database can be replaced while the app is running, before the next startup notice.
-    let recorded = match live.deferred_apps {
-        Some(apps) => apps,
-        None => deferred_apps(state)?,
-    };
-    Ok(recorded.iter().any(|name| name == app.as_str()))
+    if live
+        .deferred_apps
+        .is_some_and(|apps| apps.iter().any(|name| name == app.as_str()))
+    {
+        return Ok(true);
+    }
+    // CC can enable another route after the one-time startup notice has been delivered.
+    Ok(!deferred_apps(state, std::iter::once(app.clone()))?.is_empty())
 }
 
 /// Once the user changes a listener setting, the complete local setting wins over the import default.

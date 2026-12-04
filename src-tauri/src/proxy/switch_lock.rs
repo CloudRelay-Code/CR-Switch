@@ -16,10 +16,6 @@ pub struct SwitchLockManager {
 }
 
 impl SwitchLockManager {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// 获取指定应用的切换锁。
     ///
     /// 返回 `OwnedMutexGuard`，持有期间同一 `app_type` 的其他切换会排队等待。
