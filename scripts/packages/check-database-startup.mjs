@@ -253,9 +253,11 @@ function sharedClientFiles(home) {
   const key = { OPENAI_API_KEY: "cc-codex-fixture-only" };
   writeFileSync(claude, JSON.stringify({ env: route }));
   writeFileSync(auth, JSON.stringify(key));
+  // An existing compression preference lets the restore check compare every byte
+  // without mixing in Codex's normal first-start initialization.
   writeFileSync(
     codex,
-    'model_provider = "cc_fixture"\n[model_providers.cc_fixture]\nname = "CC fixture"\nbase_url = "http://127.0.0.1:15721/v1"\nwire_api = "responses"\n',
+    'model_provider = "cc_fixture"\n[model_providers.cc_fixture]\nname = "CC fixture"\nbase_url = "http://127.0.0.1:15721/v1"\nwire_api = "responses"\n\n[features]\nlocal_thread_store_compression = false\n',
   );
   return () => {
     const current = JSON.parse(readFileSync(claude, "utf8")).env;
