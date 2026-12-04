@@ -171,6 +171,368 @@ fn cloudrelay_compat_model_selection_falls_back_to_chat() {
 }
 
 #[test]
+fn cloudrelay_projects_model_parameters_without_replacing_site_ids() {
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "••••", "status": "active"
+    }))
+    .unwrap();
+    let models = compatibility::parse_models(&json!({"data": [
+        {"id": "gpt-5.4-mini", "displayName": "Site Mini"},
+        {"id": "kimi-k3.1-pro"},
+        {"id": "grok-4.7"},
+        {"id": "gpt-5.4-2026-03-05"}
+    ]}));
+    let projected = |app, protocol| {
+        project(
+            &app,
+            "fixture",
+            &key,
+            "https://relay.example",
+            protocol,
+            &models,
+        )
+        .settings_config
+    };
+
+    let codex = projected(AppType::Codex, Protocol::Responses);
+    assert_eq!(codex["modelCatalog"]["models"][0]["contextWindow"], 272_000);
+    assert_eq!(
+        codex["modelCatalog"]["models"][0]["displayName"],
+        "Site Mini"
+    );
+    assert_eq!(
+        codex["modelCatalog"]["models"][0]["defaultReasoningLevel"],
+        "none"
+    );
+    assert_eq!(codex["modelCatalog"]["models"][0]["fast"], true);
+    assert_eq!(codex["modelCatalog"]["models"][0]["lite"], false);
+    assert!(codex["modelCatalog"]["models"][0]
+        .get("supportsParallelToolCalls")
+        .is_none());
+    assert!(!codex["config"].as_str().unwrap().contains("service_tier"));
+    assert_eq!(
+        codex["modelCatalog"]["models"][3]["model"],
+        "gpt-5.4-2026-03-05"
+    );
+    assert!(codex["modelCatalog"]["models"][3]
+        .get("contextWindow")
+        .is_none());
+
+    let oc = projected(AppType::OpenCode, Protocol::Responses);
+    assert_eq!(
+        oc["models"]["grok-4.7"]["limit"],
+        json!({"context": 272_000, "output": 8192})
+    );
+    assert_eq!(oc["models"]["gpt-5.4-mini"]["tool_call"], true);
+    assert!(oc["models"]["gpt-5.4-2026-03-05"].get("limit").is_none());
+
+    let dsh = projected(AppType::Dsh, Protocol::Responses);
+    assert_eq!(
+        dsh["models"]["gpt-5.4-mini"]["reasoningEfforts"],
+        json!({"off": "none", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh"})
+    );
+    assert!(
+        projected(AppType::Dsh, Protocol::Chat)["models"]["gpt-5.4-mini"]
+            .get("reasoningEfforts")
+            .is_none()
+    );
+
+    let zcode = projected(AppType::ZCode, Protocol::Responses);
+    assert_eq!(
+        zcode["models"]["gpt-5.4-mini"]["limit"],
+        json!({"context": 272_000, "output": 128_000})
+    );
+    assert!(zcode["models"]["grok-4.7"]["limit"].get("output").is_none());
+
+    let pi = projected(AppType::Pi, Protocol::Responses);
+    assert_eq!(pi["models"][1]["id"], "kimi-k3.1-pro");
+    assert_eq!(pi["models"][1]["contextWindow"], 500_000);
+    assert_eq!(pi["models"][1]["maxTokens"], 131_072);
+    assert_eq!(pi["models"][3]["contextWindow"], 65_536);
+    assert_eq!(pi["models"][3]["maxTokens"], 8192);
+
+    let copilot = projected(AppType::Copilot, Protocol::Chat);
+    assert_eq!(copilot["models"][1]["maxContextWindowTokens"], 500_000);
+    assert_eq!(copilot["models"][1]["maxOutputTokens"], 131_072);
+    crate::copilot_config::validate_provider("fixture", &copilot).unwrap();
+
+    let hermes = projected(AppType::Hermes, Protocol::Responses);
+    assert_eq!(hermes["models"][0]["context_length"], 272_000);
+    assert_eq!(hermes["models"][0]["supports_vision"], true);
+    assert!(hermes["models"][0].get("max_tokens").is_none());
+
+    let kimi = projected(AppType::Kimi, Protocol::Messages);
+    let kimi_key = format!("fixture-{}", &digest(b"kimi-k3.1-pro")[..12]);
+    assert_eq!(
+        kimi["models"][kimi_key.as_str()]["max_output_size"],
+        131_072
+    );
+    let kimi_chat = projected(AppType::Kimi, Protocol::Chat);
+    let kimi_chat_row = &kimi_chat["models"][kimi_key.as_str()];
+    assert_eq!(kimi_chat_row["max_context_size"], 500_000);
+    assert_eq!(
+        kimi_chat_row["support_efforts"],
+        json!(["low", "high", "max"])
+    );
+    assert_eq!(kimi_chat_row["default_effort"], "max");
+    assert!(kimi_chat_row.get("max_output_size").is_none());
+}
+
+#[test]
+fn cloudrelay_projects_protocol_and_client_specific_catalog_fields() {
+    let key_for = |platform| {
+        serde_json::from_value(json!({
+            "id": "1", "name": "Fixture", "platform": platform,
+            "maskedKey": "••••", "status": "active"
+        }))
+        .unwrap()
+    };
+    let projected = |app, key: &CloudRelayKey, protocol, ids: &[&str]| {
+        let models = compatibility::parse_models(&json!({"data":
+            ids.iter().map(|id| json!({"id": id})).collect::<Vec<_>>()
+        }));
+        project(
+            &app,
+            "fixture",
+            key,
+            "https://relay.example",
+            protocol,
+            &models,
+        )
+    };
+
+    let opencode = projected(
+        AppType::OpenCode,
+        &key_for("antigravity"),
+        Protocol::Gemini,
+        &["gemini-4-hydrogen", "deepseek-v4-pro"],
+    );
+    let gemini = &opencode.settings_config["models"]["gemini-4-hydrogen"];
+    assert_eq!(
+        gemini["modalities"]["input"],
+        json!(["text", "image", "video", "audio", "pdf"])
+    );
+    assert_eq!(
+        gemini["reasoning_options"],
+        json!([{"type": "effort", "values": ["low", "medium", "high", "xhigh"]}])
+    );
+    assert_eq!(
+        opencode.settings_config["models"]["deepseek-v4-pro"]["modalities"]["input"],
+        json!(["text"])
+    );
+
+    let workbuddy = projected(
+        AppType::WorkBuddy,
+        &key_for("kimi"),
+        Protocol::Chat,
+        &["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"],
+    );
+    let models = workbuddy.settings_config["models"].as_array().unwrap();
+    assert_eq!(models.len(), 1);
+    let model = &models[0];
+    assert_eq!(model["id"], "kimi-k3.1-pro");
+    assert_eq!(model["maxInputTokens"], 500_000);
+    assert_eq!(model["maxOutputTokens"], 131_072);
+    assert_eq!(
+        model["reasoning"],
+        json!({
+            "supportedEfforts": ["low", "high", "max"],
+            "defaultEffort": "max",
+            "canDisableThinking": false
+        })
+    );
+    assert_eq!(model["thinkingLevelMap"]["max"], "max");
+    assert_eq!(model["thinkingLevelMap"]["off"], Value::Null);
+
+    let key = key_for("anthropic");
+    let claude_ids = ["claude-sonnet-4-6", "claude-sonnet-4-5"];
+    let claude = projected(AppType::Claude, &key, Protocol::Messages, &claude_ids);
+    assert_eq!(
+        claude.settings_config["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"],
+        "272000"
+    );
+    let desktop = projected(
+        AppType::ClaudeDesktop,
+        &key,
+        Protocol::Messages,
+        &claude_ids,
+    );
+    assert!(desktop.settings_config["env"]
+        .get("CLAUDE_CODE_MAX_CONTEXT_TOKENS")
+        .is_none());
+    let routes = &desktop.meta.as_ref().unwrap().claude_desktop_model_routes;
+    assert_eq!(routes["claude-sonnet-4-6"].model, "claude-sonnet-4-6");
+    assert!(routes["claude-sonnet-4-6"].supports_1m.is_none());
+
+    let key = key_for("grok");
+    for id in ["grok-4.5", "grok-4.7-build-fast"] {
+        let grok = projected(AppType::GrokBuild, &key, Protocol::Responses, &[id]);
+        let config: toml_edit::DocumentMut = grok.settings_config["config"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(config["models"]["default"].as_str(), Some(id));
+        assert_eq!(
+            config["model"][id]["context_window"].as_integer(),
+            Some(272_000)
+        );
+    }
+}
+
+#[test]
+fn cloudrelay_table_defaults_follow_edited_transport_and_keep_user_limits() {
+    let app = AppType::OpenCode;
+    let base = "https://relay.example";
+    let scope = crate::provider::CloudRelayEditScope::Direct;
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "••••", "status": "active"
+    }))
+    .unwrap();
+    let models = compatibility::parse_models(&json!({"data":[{"id":"gpt-5.4"}]}));
+    let source = project(&app, "fixture", &key, base, Protocol::Responses, &models);
+    let mut edited = source.clone();
+    edited.settings_config["npm"] = json!("@ai-sdk/openai-compatible");
+    edited.settings_config["models"]["gpt-5.4"]["limit"]["context"] = json!(200_000);
+    let edits = edits::diff_provider(&app, &source, &edited, scope).unwrap();
+    edited
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(edits);
+    let effective = save::apply_projection(&app, source, &edited, scope, Some(base)).unwrap();
+
+    assert_eq!(
+        managed_meta(&effective).unwrap().protocol,
+        Some(Protocol::Chat)
+    );
+    let model = &effective.settings_config["models"]["gpt-5.4"];
+    assert_eq!(model["limit"], json!({"context":200_000, "output":128_000}));
+    assert!(model.get("reasoning_options").is_none());
+    assert_eq!(model["tool_call"], true);
+}
+
+#[test]
+fn cloudrelay_table_defaults_follow_codebuddy_model_id_edits() {
+    let app = AppType::Codebuddy;
+    let base = "https://relay.example";
+    let manual_id = "gpt-5.4-mini";
+    let scope = crate::provider::CloudRelayEditScope::Direct;
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "••••", "status": "active"
+    }))
+    .unwrap();
+    let models = compatibility::parse_models(&json!({"data": [{"id":"gpt-5.4"}]}));
+    let source = project(&app, "fixture", &key, base, Protocol::Chat, &models);
+    let mut edited = source.clone();
+    edited
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .native_model = Some(manual_id.into());
+    edited.settings_config["maxInputTokens"] = json!(180_000);
+    let edits = edits::diff_provider(&app, &source, &edited, scope).unwrap();
+    edited
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(edits);
+    let effective = save::apply_projection(&app, source, &edited, scope, Some(base)).unwrap();
+    let assert_only_edited_limits = |provider: &Provider| {
+        assert_eq!(
+            managed_meta(provider).unwrap().native_model.as_deref(),
+            Some(manual_id)
+        );
+        assert_eq!(provider.settings_config["maxInputTokens"], 180_000);
+        assert!(provider.settings_config.get("maxOutputTokens").is_none());
+        assert!(provider.settings_config.get("supportsToolCall").is_none());
+    };
+    assert_only_edited_limits(&effective);
+
+    let catalog = CloudRelayCatalog {
+        account: None,
+        keys: vec![key.clone()],
+        model_base_url: Some(base.into()),
+        generation: 0,
+        persistent: true,
+    };
+    let empty_models = HashMap::from([("/v1/models".into(), Vec::new())]);
+    for cached in [None, Some(&empty_models)] {
+        let selection =
+            compatible_models_for_provider(&app, &catalog, &key, cached, false, Some(&effective))
+                .unwrap();
+        assert!(selection.from_saved);
+        let recovered = selection.project(&app, "fixture", &key, base, Some(&effective));
+        let recovered =
+            save::apply_projection(&app, recovered, &effective, scope, Some(base)).unwrap();
+        assert_only_edited_limits(&recovered);
+    }
+}
+
+#[test]
+fn cloudrelay_table_defaults_follow_copilot_local_context_limit() {
+    let app = AppType::Copilot;
+    let base = "https://relay.example";
+    let scope = crate::provider::CloudRelayEditScope::Direct;
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "••••", "status": "active"
+    }))
+    .unwrap();
+    let models = compatibility::parse_models(&json!({"data": [{"id": "gpt-5.4"}]}));
+    let source = project(&app, "fixture", &key, base, Protocol::Responses, &models);
+    assert_eq!(
+        source.settings_config["models"][0]["maxOutputTokens"],
+        128_000
+    );
+    let mut legacy = source.clone();
+    legacy.settings_config["models"][0]["maxContextWindowTokens"] = json!(65_536);
+    legacy.settings_config["models"][0]["maxOutputTokens"] = json!(8192);
+    for (context, explicit_output, expected_output) in [
+        (64_000, None, Some(8192)),
+        (8_192, None, None),
+        (64_000, Some(16_384), Some(16_384)),
+    ] {
+        let mut edited = legacy.clone();
+        let row = &mut edited.settings_config["models"][0];
+        row["maxContextWindowTokens"] = json!(context);
+        if let Some(output) = explicit_output {
+            row["maxOutputTokens"] = json!(output);
+        }
+        let edits = edits::diff_provider(&app, &legacy, &edited, scope).unwrap();
+        edited
+            .meta
+            .as_mut()
+            .unwrap()
+            .cloudrelay
+            .as_mut()
+            .unwrap()
+            .local_edits = Some(edits);
+        let effective =
+            save::apply_projection(&app, source.clone(), &edited, scope, Some(base)).unwrap();
+        let row = &effective.settings_config["models"][0];
+        assert_eq!(row["maxContextWindowTokens"], context);
+        assert_eq!(
+            row.get("maxOutputTokens").and_then(Value::as_u64),
+            expected_output
+        );
+        crate::copilot_config::validate_provider("fixture", &effective.settings_config).unwrap();
+    }
+}
+
+#[test]
 #[serial]
 fn cloudrelay_sync_backfills_codex_and_claude_model_catalogs() {
     let _home = TestHome::new();
@@ -513,13 +875,31 @@ async fn check_cloudrelay_activation_and_edits() {
         .remove("XDG_DATA_HOME")
         .set("APPDATA", home.path().join("AppData/Roaming"))
         .set("LOCALAPPDATA", home.path().join("AppData/Local"));
+    let alternate_models = Arc::new(Mutex::new(None::<Value>));
+    let models_for_v1 = {
+        let alternate_models = Arc::clone(&alternate_models);
+        move |headers: HeaderMap| {
+            let alternate = alternate_models.lock_recover().clone();
+            async move {
+                let is_second_key = headers
+                    .get("authorization")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    == Some(OPENAI_B);
+                if let Some(alternate) = alternate.filter(|_| is_second_key) {
+                    return Ok(Json(alternate));
+                }
+                models(headers).await
+            }
+        }
+    };
     let router = Router::new()
         .route("/api/v1/settings/public", get(|| async { ok(json!({"api_base_url": ""})) }))
         .route("/api/v1/auth/login", post(|| async { ok(json!({"access_token":"fixture-access", "refresh_token":"fixture-refresh", "expires_in":3600,"user":{"id":1,"email":"test@example.test"}})) }))
         .route("/api/v1/auth/me", get(|| async { ok(json!({"id":1,"email":"test@example.test"})) }))
         .route("/api/v1/auth/logout", post(|| async { ok(json!({})) }))
         .route("/api/v1/keys", get(|| async { keys() }))
-        .route("/v1/models", get(models))
+        .route("/v1/models", get(models_for_v1))
         .route("/v1beta/models", get(models))
         .route("/antigravity/v1/models", get(models))
         .route("/antigravity/v1beta/models", get(models));
@@ -660,6 +1040,7 @@ async fn check_cloudrelay_activation_and_edits() {
 
     check_protocol_default_changes(&state, &origin).await;
     check_manual_route_entry_recovers_missing_pin(&state, &origin).await;
+    check_table_sync_and_reapply(&state, &origin, &alternate_models).await;
 
     let id = card_id(&origin, "1", "1");
     let pi = AppType::Pi;
@@ -724,6 +1105,171 @@ async fn check_cloudrelay_activation_and_edits() {
 
     server.abort();
     drop(env);
+}
+
+async fn check_table_sync_and_reapply(
+    state: &AppState,
+    origin: &str,
+    alternate_models: &Mutex<Option<Value>>,
+) {
+    let id = card_id(origin, "1", "2");
+    let first_id = card_id(origin, "1", "1");
+    let app = AppType::Pi;
+    ProviderService::switch(state, app.clone(), &id).unwrap();
+    let native_path = crate::pi_config::get_pi_models_path().unwrap();
+    let native_before = std::fs::read(&native_path).unwrap();
+    let placements_before = std::fs::read(placements_path()).unwrap();
+    let first_key_before = state
+        .db
+        .get_provider_by_id(&first_id, &app)
+        .unwrap()
+        .unwrap();
+    let cache = &state.cloudrelay.model_cache.entries;
+    *alternate_models.lock_recover() = Some(json!({"data": [
+        {"id":"gpt-5.4", "supported_endpoint_types":["openai-chat", "openai-responses"]},
+        {"id":"gpt-fixture", "supported_endpoint_types":["openai-chat", "openai-responses"]}
+    ]}));
+    // Expire the second key's cached model list so normal sync fetches the new catalog.
+    cache.lock_recover().remove(&id);
+
+    state.cloudrelay.sync_keys().await.unwrap();
+    reconcile(state).await.unwrap();
+    let synced = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    let synced_models = &synced.settings_config["models"];
+    assert_eq!(synced_models[0]["id"], "gpt-5.4");
+    assert_eq!(synced_models[0]["contextWindow"], 500_000);
+    assert_eq!(synced_models[0]["maxTokens"], 128_000);
+    assert_eq!(synced_models[1]["id"], "gpt-fixture");
+    assert_eq!(synced_models[1]["contextWindow"], 65_536);
+    assert_eq!(std::fs::read(&native_path).unwrap(), native_before);
+    assert_eq!(std::fs::read(placements_path()).unwrap(), placements_before);
+
+    ProviderService::switch(state, app.clone(), &id).unwrap();
+    let native = additive_native_provider(&app, &id, &synced);
+    assert_eq!(native["models"][0]["id"], "gpt-5.4");
+    assert_eq!(native["models"][0]["contextWindow"], 500_000);
+    assert_eq!(native["models"][0]["maxTokens"], 128_000);
+
+    let mut edited = synced.clone();
+    edited.settings_config["models"][0]["contextWindow"] = json!(300_000);
+    save_additive_edit(state, &app, &synced, edited, None);
+    reconcile(state).await.unwrap();
+    let after_edit = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(
+        after_edit.settings_config["models"][0]["contextWindow"],
+        300_000
+    );
+    assert_eq!(
+        after_edit.settings_config["models"][0]["maxTokens"],
+        128_000
+    );
+    let native_after_edit = additive_native_provider(&app, &id, &after_edit);
+    assert_eq!(native_after_edit["models"][0]["contextWindow"], 300_000);
+    assert_eq!(native_after_edit["models"][0]["maxTokens"], 128_000);
+    let codex = state
+        .db
+        .get_provider_by_id(&id, &AppType::Codex)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        codex.settings_config["modelCatalog"]["models"][0]["contextWindow"],
+        500_000
+    );
+    let first_key_after = state
+        .db
+        .get_provider_by_id(&first_id, &app)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        first_key_after.settings_config,
+        first_key_before.settings_config
+    );
+
+    save_additive_edit(state, &app, &after_edit, synced, None);
+    ProviderService::remove_from_live_config(state, app, &id).unwrap();
+    check_copilot_saved_output_survives_window_reset(state, &id);
+    check_codebuddy_saved_limit_survives_site_default_change(state, &id, alternate_models).await;
+}
+
+fn check_copilot_saved_output_survives_window_reset(state: &AppState, id: &str) {
+    let app = AppType::Copilot;
+    let load = || state.db.get_provider_by_id(id, &app).unwrap().unwrap();
+    let imported = load();
+    assert_eq!(
+        imported.settings_config["models"][0]["maxOutputTokens"],
+        128_000
+    );
+    let mut draft = imported.clone();
+    draft.settings_config["models"][0]["maxContextWindowTokens"] = json!(64_000);
+    draft.settings_config["models"][0]["maxOutputTokens"] = json!(8192);
+    save_additive_edit(state, &app, &imported, draft, None);
+
+    let narrow = load();
+    assert_eq!(narrow.settings_config["models"][0]["maxOutputTokens"], 8192);
+    let mut draft = narrow.clone();
+    draft.settings_config["models"][0]["maxContextWindowTokens"] = json!(500_000);
+    save_additive_edit(state, &app, &narrow, draft, None);
+    let reset = load();
+    assert_eq!(
+        reset.settings_config["models"][0]["maxContextWindowTokens"],
+        500_000
+    );
+    assert_eq!(reset.settings_config["models"][0]["maxOutputTokens"], 8192);
+
+    save_additive_edit(state, &app, &reset, imported, None);
+}
+
+async fn check_codebuddy_saved_limit_survives_site_default_change(
+    state: &AppState,
+    id: &str,
+    alternate_models: &Mutex<Option<Value>>,
+) {
+    let app = AppType::Codebuddy;
+    let row = || state.db.get_provider_by_id(id, &app).unwrap().unwrap();
+    let imported = row();
+    assert_eq!(imported.settings_config["maxOutputTokens"], 128_000);
+
+    let unlisted = "gpt-5.4-mini";
+    let mut draft = imported.clone();
+    draft.settings_config["maxOutputTokens"] = json!(32_000);
+    save_additive_edit(state, &app, &imported, draft, Some(unlisted));
+
+    let renamed = row();
+    assert_eq!(renamed.settings_config["maxOutputTokens"], 32_000);
+    let mut draft = renamed.clone();
+    // This is a new edit for the custom ID, even though it equals the old site's default.
+    draft.settings_config["maxOutputTokens"] = json!(128_000);
+    save_additive_edit(state, &app, &renamed, draft, None);
+
+    *alternate_models.lock_recover() = None;
+    state
+        .cloudrelay
+        .model_cache
+        .entries
+        .lock_recover()
+        .remove(id);
+    reconcile(state).await.unwrap();
+    let saved = row();
+    assert_eq!(
+        managed_meta(&saved).unwrap().native_model.as_deref(),
+        Some(unlisted)
+    );
+    assert_eq!(saved.settings_config["maxOutputTokens"], 128_000);
+    assert!(saved.settings_config.get("maxInputTokens").is_none());
+
+    ProviderService::switch(state, app.clone(), id).unwrap();
+    let native = additive_native_provider(&app, id, &saved);
+    assert_eq!(native["maxOutputTokens"], 128_000);
+    assert!(native.get("maxInputTokens").is_none());
+    ProviderService::remove_from_live_config(state, app.clone(), id).unwrap();
+
+    let mut draft = saved.clone();
+    draft
+        .settings_config
+        .as_object_mut()
+        .unwrap()
+        .remove("maxOutputTokens");
+    save_additive_edit(state, &app, &saved, draft, Some("gpt-fixture"));
 }
 
 async fn check_direct_parameter_edit_recovery(state: &AppState, origin: &str) {

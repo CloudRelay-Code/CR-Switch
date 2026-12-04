@@ -680,13 +680,21 @@ pub(crate) fn save_from_editor(
             .as_ref()
             .map_or(ConflictPolicy::Refuse, |editor| editor.on_conflict),
     )?;
-    let accepted_display = edits::apply_delta(app, &latest, &delta, scope)?.settings_config;
+    let mut accepted = edits::apply_delta(app, &latest, &delta, scope)?;
+    derive_model(app, &mut accepted)?;
     let (source, base) = source_projection(state, app, &existing, scope)?;
     let current_edits = managed_meta(&existing)
         .and_then(|meta| meta.local_edits.as_ref())
         .cloned()
         .unwrap_or_default();
-    let merged = edits::merge_edit_delta(app, &source, &current_edits, &delta, scope)?;
+    // Transport and model identity change the underlying defaults. Copilot's
+    // fitted output depends on a user setting, so compare edits to the catalog
+    // output and fit the generated value later when applying the projection.
+    let mut merge_source = source.clone();
+    if *app != AppType::Copilot {
+        rebase_model_defaults(app, &mut merge_source, &accepted);
+    }
+    let merged = edits::merge_edit_delta(app, &merge_source, &current_edits, &delta, scope)?;
     let mut holder = existing.clone();
     holder
         .meta
@@ -775,9 +783,44 @@ pub(crate) fn save_from_editor(
         editor.as_ref(),
         editor
             .as_ref()
-            .map(|_| (&latest.settings_config, &accepted_display)),
+            .map(|_| (&latest.settings_config, &accepted.settings_config)),
     )?;
     Ok(true)
+}
+
+fn rebase_model_defaults(app: &AppType, source: &mut Provider, effective: &Provider) -> bool {
+    if *app == AppType::Copilot {
+        return model_projection::fit_copilot_output_defaults(
+            &mut source.settings_config,
+            &effective.settings_config,
+        );
+    }
+    let (Some(original), Some(effective)) = (managed_meta(source), managed_meta(effective)) else {
+        return false;
+    };
+    if *app == AppType::Codebuddy {
+        let previous = original.native_model.clone();
+        return previous
+            .filter(|id| Some(id) != effective.native_model.as_ref())
+            .is_some_and(|id| {
+                model_projection::clear_codebuddy_model_defaults(&mut source.settings_config, &id)
+            });
+    }
+    let Some((from, to)) = original
+        .protocol
+        .zip(effective.protocol)
+        .filter(|(from, to)| from != to)
+    else {
+        return false;
+    };
+    let platform = original.platform.clone();
+    model_projection::refresh_protocol_defaults(
+        app,
+        &mut source.settings_config,
+        platform.as_deref(),
+        from,
+        to,
+    )
 }
 
 pub(super) fn apply_projection(
@@ -791,8 +834,12 @@ pub(super) fn apply_projection(
     if app == &AppType::Claude {
         include_claude_role_models(&mut source, saved, scope)?;
     }
-    let mut provider = edits::apply_provider(app, source, saved, scope)?;
+    let mut provider = edits::apply_provider(app, source.clone(), saved, scope)?;
     derive_model(app, &mut provider)?;
+    if rebase_model_defaults(app, &mut source, &provider) {
+        provider = edits::apply_provider(app, source, saved, scope)?;
+        derive_model(app, &mut provider)?;
+    }
     let protocol = managed_meta(&provider).and_then(|meta| meta.protocol);
     if let Some((protocol, model_base_url)) = protocol
         .filter(|protocol| Some(*protocol) != original)

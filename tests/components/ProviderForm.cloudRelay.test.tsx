@@ -42,6 +42,15 @@ const model = {
   reasoning: false,
 };
 const models = { "custom-model": { name: "Custom model" } };
+const openCodeImportedModel = {
+  name: model.name,
+  limit: { context: 500000, output: 128000 },
+  modalities: { input: ["text", "image"], output: ["text"] },
+  attachment: true,
+  tool_call: true,
+  reasoning: true,
+  reasoning_options: [{ type: "effort", values: ["none", "low", "high"] }],
+};
 const fixtures: Partial<Record<AppId, Record<string, unknown>>> = {
   claude: { env: { ANTHROPIC_BASE_URL: endpoint, ANTHROPIC_MODEL: model.id } },
   codex: {
@@ -64,9 +73,9 @@ const fixtures: Partial<Record<AppId, Record<string, unknown>>> = {
     env: { ANTHROPIC_BASE_URL: endpoint, ANTHROPIC_MODEL: model.id },
   },
   opencode: {
-    npm: "@ai-sdk/openai-compatible",
+    npm: "@ai-sdk/openai",
     options: { baseURL: endpoint },
-    models,
+    models: { [model.id]: openCodeImportedModel },
   },
   mcode: { api: "openai-completions", options: { baseURL: endpoint }, models },
   dsh: { api: "openai-completions", options: { baseURL: endpoint }, models },
@@ -227,6 +236,11 @@ describe("CloudRelay provider forms", () => {
         expect(submit.mock.calls[0][0].nativeModelId).toBe(model.id);
       } else {
         expect(submit.mock.calls[0][0].settingsConfig).toContain(model.id);
+      }
+      if (app === "opencode") {
+        expect(
+          JSON.parse(submit.mock.calls[0][0].settingsConfig).models[model.id],
+        ).toEqual(openCodeImportedModel);
       }
       expect(
         screen.queryByText("providerForm.apiKeyRequired"),

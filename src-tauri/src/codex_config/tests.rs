@@ -2325,6 +2325,46 @@ fn official_gpt_rows_honor_explicit_context_windows() {
 }
 
 #[test]
+fn official_gpt_rows_honor_explicit_input_modalities() {
+    let mut official = official_gpt_rows();
+    let official_modalities = json!(["text", "image"]);
+    for row in &mut official {
+        row["input_modalities"] = official_modalities.clone();
+    }
+    with_official_models(official, || {
+        let profile = CodexCatalogToolProfile::NativeResponses;
+        let models = json!([
+            { "model": "gpt-6-sol", "inputModalities": ["text"] },
+            { "model": "gpt-5.5" }
+        ]);
+        let direct = catalog_for(models.clone(), "", profile);
+        assert_eq!(direct[1]["input_modalities"], official_modalities);
+        assert_eq!(
+            direct[0]["model_messages"]["instructions_template"],
+            "GPT-6 Sol prompt"
+        );
+        assert_eq!(direct[0]["input_modalities"], json!(["text"]));
+
+        let settings = json!({ "modelCatalog": { "models": models } });
+        let stacked = plan_codex_stack_catalog(
+            CodexStackRoute::ThirdParty(CodexCatalogRow {
+                settings: &settings,
+                config_text: "",
+                profile,
+            }),
+            &[],
+            false,
+        )
+        .unwrap();
+        assert_eq!(stacked["models"][0]["input_modalities"], json!(["text"]));
+        assert_eq!(
+            stacked["models"][1]["input_modalities"],
+            official_modalities
+        );
+    });
+}
+
+#[test]
 fn official_gpt_rows_honor_global_context_window_overrides() {
     with_official_models(official_gpt_rows(), || {
         let models = catalog_for(
