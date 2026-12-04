@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import sqlite3
+import sys
 
 FIXTURE = (Path(__file__).resolve().parents[2] / "src-tauri/src/database/fixtures"
            / "upstream-4.0.46-v30.sql")
@@ -80,9 +81,23 @@ def verify(path: Path, case: str = "verify") -> None:
         db.close()
 
 
+def hold_exclusive_lock(path: Path) -> None:
+    db = sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True)
+    try:
+        db.execute("BEGIN EXCLUSIVE")
+        print("locked", flush=True)
+        sys.stdin.read(1)
+        db.rollback()
+    finally:
+        db.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("seed", "seed-coexist", "seed-v29", "seed-unknown", "verify", "verify-v29"))
+    parser.add_argument("action", choices=("seed", "seed-coexist", "seed-v29", "seed-unknown", "verify", "verify-v29", "hold-exclusive"))
     parser.add_argument("database", type=Path)
     args = parser.parse_args()
-    (seed if args.action.startswith("seed") else verify)(args.database, args.action)
+    if args.action == "hold-exclusive":
+        hold_exclusive_lock(args.database)
+    else:
+        (seed if args.action.startswith("seed") else verify)(args.database, args.action)

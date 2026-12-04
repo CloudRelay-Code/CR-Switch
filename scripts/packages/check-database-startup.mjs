@@ -337,6 +337,36 @@ try {
       origin + " unknown format displayed recovery and preserved the source",
     );
   }
+  const lockedHome = join(root, "locked");
+  const locked = join(lockedHome, ".cr-switch", "cc-switch.db");
+  runFixture("seed", locked);
+  runFixture("seed-coexist", join(lockedHome, ".cc-switch", "cc-switch.db"));
+  const lock = spawn(
+    windows ? "python" : "python3",
+    [fixture, "hold-exclusive", locked],
+    { stdio: ["pipe", "pipe", "inherit"] },
+  );
+  try {
+    let signal = "";
+    lock.stdout.on("data", (data) => {
+      signal += data;
+    });
+    await until(() => signal.includes("locked"), "Unable to lock the fixture");
+    const before = hash(locked);
+    await withDesktop(lockedHome, exe, async (evaluate) => {
+      assert.equal((await evaluate(issue)).reason, "database_busy");
+      assert.ok((await evaluate("document.body.innerText")).includes(locked));
+    });
+    assert.equal(hash(locked), before);
+  } finally {
+    lock.stdin.end("q");
+    await until(() => lock.exitCode !== null, "Fixture lock did not release");
+  }
+  await withDesktop(lockedHome, exe, checkKnown);
+  runFixture("verify", locked);
+  console.log(
+    "The locked database stayed intact and opened after the lock was released",
+  );
   const home = join(root, "v29");
   const cr = join(home, ".cr-switch", "cc-switch.db");
   runFixture("seed-v29", cr);
