@@ -218,7 +218,7 @@ impl Database {
         };
         loop {
             let route_guard = if changes_generation() {
-                Some(self.route_lifecycle.begin_replacement()?)
+                Some(self.route_lifecycle.begin_replacement(self)?)
             } else {
                 None
             };
@@ -300,7 +300,7 @@ impl Database {
         source: &Connection,
         destination: &mut Connection,
         ownership: Option<SchemaOwnership>,
-        route_guard: Option<&mut crate::proxy::route_lifecycle::RouteReplacementGuard>,
+        mut route_guard: Option<&mut crate::proxy::route_lifecycle::RouteReplacementGuard>,
         context: &str,
     ) -> Result<(), AppError> {
         let page_size: i64 = destination.query_row("PRAGMA page_size", [], |row| row.get(0))?;
@@ -310,6 +310,12 @@ impl Database {
             source.execute_batch(&format!(
                 "PRAGMA journal_mode = DELETE; PRAGMA page_size = {page_size}; VACUUM;"
             ))?;
+        }
+        // Release only client contracts still owned by this database generation.
+        // Until the SQLite image is published, dropping the guard reattaches
+        // unchanged contracts and leaves the old listener running.
+        if let Some(guard) = route_guard.as_deref_mut() {
+            guard.release_clients()?;
         }
         let result = {
             let backup =
