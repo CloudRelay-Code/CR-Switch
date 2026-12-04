@@ -111,7 +111,7 @@ fn verify(bytes: &[u8], key: &str) -> Result<Verified, &'static str> {
         {
             return Err("rule");
         }
-        if rule.adapter == "AntigravityProxyV1" && installed >= min_client {
+        if rule.adapter == "AntigravityProxyV1" && !installed.cmp_precedence(&min_client).is_lt() {
             rules
                 .antigravity
                 .entry(rule.user_version)
@@ -281,6 +281,57 @@ mod tests {
         assert!(load_cached(&path, KEY)
             .adapter_for(31, &"a".repeat(64))
             .is_none());
+    }
+
+    #[test]
+    fn signed_catalog_reopens_approved_schema_offline_with_compiled_guard() -> anyhow::Result<()> {
+        use crate::database::compatibility::{
+            classify_snapshot_with_rules, schema_id, SchemaDisposition,
+        };
+        const ENVELOPE: &[u8] =
+            include_bytes!("../../tests/fixtures/schema_catalog/adapter-shapes.json");
+        const KEY: &str = include_str!("../../tests/fixtures/schema_catalog/adapter-key.b64");
+        let temporary = tempfile::tempdir()?;
+        let cache = temporary.path().join("catalog-v1.json");
+        assert_eq!(install(&cache, KEY, ENVELOPE), Ok(3));
+        for (change, supported) in [
+            (
+                "CREATE INDEX test_catalog_settings_value ON settings(value DESC)",
+                true,
+            ),
+            (
+                "ALTER TABLE settings ADD COLUMN test_catalog_extra TEXT",
+                false,
+            ),
+        ] {
+            let path = temporary
+                .path()
+                .join(if supported { "index.db" } else { "column.db" });
+            {
+                let conn = rusqlite::Connection::open(&path)?;
+                conn.execute_batch(include_str!("fixtures/upstream-4.0.46-v30.sql"))?;
+                conn.execute_batch("PRAGMA user_version=31")?;
+                conn.execute_batch(change)?;
+            }
+            let reopened = rusqlite::Connection::open_with_flags(
+                &path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?;
+            assert_eq!(
+                classify_snapshot_with_rules(&reopened, &CatalogRules::default())?,
+                SchemaDisposition::Unsupported
+            );
+            let offline = load_cached(&cache, KEY);
+            assert!(offline.adapter_for(31, &schema_id(&reopened)?).is_some());
+            assert_eq!(
+                matches!(
+                    classify_snapshot_with_rules(&reopened, &offline)?,
+                    SchemaDisposition::Compatible(_)
+                ),
+                supported
+            );
+        }
+        Ok(())
     }
 
     #[test]
