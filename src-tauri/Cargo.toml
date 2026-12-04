@@ -2,7 +2,7 @@
 name = "cc-switch"
 default-run = "cr-switch"
 version = "4.0.47"
-description = "All-in-One Assistant for Claude Code, Codex & Gemini CLI"
+description = "CR-Switch (CRS) is CloudRelay's CC-Switch fork with CloudRelay API key import and guided setup for Claude Code, Codex, and other agent clients"
 authors = ["Jason Young"]
 license = "MIT"
 repository = "https://github.com/CloudRelay-Code/CR-Switch"

@@ -2,7 +2,9 @@
 
 # CR-Switch
 
-CR-Switch, [CC-Switch](https://github.com/farion1231/cc-switch) projesinin reklamsız bir çatalıdır.
+CR-Switch (CRS), CloudRelay'in CC-Switch'i temel alarak geliştirdiği bir masaüstü uygulamasıdır. CloudRelay API anahtarlarını kolayca içe aktarmanızı sağlar ve ilk kurulumda yol gösterir. [Orijinal CC-Switch projesi](https://github.com/farion1231/cc-switch)
+
+API anahtarlarınızı eşitlemek ve hangi istemcilerin uyumlu olduğunu görmek için CloudRelay hesabınızla oturum açın. Kullanmak istediğiniz istemcinin sağlayıcı sayfasından uyumlu bir yapılandırmayı etkinleştirin. Böylece yeni kullanıcılar, yapılandırma biçimlerini öğrenmeye ve ayarları elle girmeye daha az zaman ayırarak Claude Code, Codex ve Gemini CLI gibi ajan istemcilerini CloudRelay API'sine hızla bağlayabilir.
 
 ### Claude Code, Claude Desktop, Codex, Gemini CLI, Grok Build, OpenCode, OpenClaw, Hermes Agent, Pi, MiniMax Code, Kimi Code ve Oh My Pi için Hepsi Bir Arada Yönetici
 

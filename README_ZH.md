@@ -2,7 +2,9 @@
 
 # CR-Switch
 
-CR-Switch 基于 [CC-Switch](https://github.com/farion1231/cc-switch) 开发，移除了仓库和应用内的推广内容。
+CR-Switch（简称 CRS）是 CloudRelay 基于 CC-Switch 二次开发的桌面应用，提供 CloudRelay API Key 导入和新手接入指引。 [CC-Switch 上游项目](https://github.com/farion1231/cc-switch)
+
+登录 CloudRelay 后即可同步 API Key，并查看各个 Key 支持的客户端。在所选客户端的供应商页启用兼容配置，就能将 CloudRelay API 接入 Claude Code、Codex、Gemini CLI 等主流 Agent 客户端，省去逐个学习配置格式和手动填写参数的时间。
 
 ### Claude Code、Claude Desktop、Codex、Gemini CLI、Grok Build、OpenCode、OpenClaw、Hermes Agent、Pi、MiniMax Code、Kimi Code、Oh My Pi 的全方位管理工具
 

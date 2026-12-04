@@ -2,7 +2,9 @@
 
 # CR-Switch
 
-CR-Switch は [CC-Switch](https://github.com/farion1231/cc-switch) を基にした広告のないフォークです。
+CR-Switch（CRS）は、CloudRelay が CC-Switch をベースに開発したデスクトップアプリです。CloudRelay の API キーを簡単に取り込めるほか、初回設定の案内も用意しています。 [ベースとなった CC-Switch プロジェクト](https://github.com/farion1231/cc-switch)
+
+CloudRelay にログインすると、API キーを同期して対応クライアントを確認できます。使いたいクライアントのプロバイダ画面で対応する設定を有効にすれば、Claude Code、Codex、Gemini CLI などのエージェントクライアントですぐに CloudRelay の API を使い始められます。初めての方でも、設定ファイルの形式を調べたり項目を手入力したりする手間を減らせます。
 
 ### Claude Code、Claude Desktop、Codex、Gemini CLI、Grok Build、OpenCode、OpenClaw、Hermes Agent、Pi、MiniMax Code、Kimi Code、Oh My Pi のオールインワン管理ツール
 
