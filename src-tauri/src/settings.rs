@@ -522,6 +522,9 @@ pub struct AppSettings {
     /// 是否在主页面启用本地代理功能（默认关闭）
     #[serde(default)]
     pub enable_local_proxy: bool,
+    /// Compress JSON uploads to Sub2API gateways when forwarding through the local proxy.
+    #[serde(default = "default_true")]
+    pub sub2api_request_compression: bool,
     /// 是否在主页面显示 Stack 模式开关（默认关闭）。和 `enable_local_proxy` 二选一，只影响
     /// Claude Code、Codex：它们的开关换成 Stack 模式开关，其余应用仍显示路由开关。
     #[serde(default)]
@@ -784,6 +787,7 @@ impl Default for AppSettings {
             silent_startup: false,
             lightweight_mode: false,
             enable_local_proxy: false,
+            sub2api_request_compression: true,
             enable_stack_mode: false,
             proxy_confirmed: None,
             usage_confirmed: None,
@@ -1151,6 +1155,10 @@ pub(crate) fn resolve_override_path(raw: &str) -> PathBuf {
 
 pub fn get_settings() -> AppSettings {
     read_settings().clone()
+}
+
+pub(crate) fn sub2api_request_compression_enabled() -> bool {
+    read_settings().sub2api_request_compression
 }
 
 pub fn get_settings_for_frontend() -> AppSettings {
@@ -1753,6 +1761,19 @@ mod tests {
 
         let saved = serde_json::to_value(&settings).expect("serialize");
         assert_eq!(saved["preset"], "s3-minio");
+    }
+
+    #[test]
+    fn sub2api_request_compression_defaults_on_and_preserves_opt_out() {
+        assert!(AppSettings::default().sub2api_request_compression);
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.sub2api_request_compression);
+        let saved: AppSettings =
+            serde_json::from_str(r#"{"sub2apiRequestCompression":false}"#).unwrap();
+        assert_eq!(
+            serde_json::to_value(saved).unwrap()["sub2apiRequestCompression"],
+            false
+        );
     }
 
     #[test]

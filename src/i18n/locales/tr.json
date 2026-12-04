@@ -4724,6 +4724,8 @@
     "clientHostHelp": "CR-Switch ana bilgisayarı istemci yapılandırmalarına yazar (Claude Desktop'nin ağ geçidi URL'si dahil). Dinleme adresinden türetmek için boş bırakın. İstemciler bu makineye geridöngü yoluyla erişemediğinde bunu ayarlayın; WSL2 içindeki Claude Desktop oturumları (NAT modu): dinleme adresini 0.0.0.0 olarak ayarlayın ve WSL'nin ulaşabileceği bir Windows IP girin (vEthernet (WSL) bağdaştırıcı adresi gibi) ve bağlantı noktasının güvenlik duvarı üzerinden geçmesine izin verin.",
     "logging": "İstek kullanımını kaydet",
     "loggingHelp": "Kapalıyken Kullanım, yönlendirilen istekler için istek başına ayrıntıya sahip değildir.",
+    "sub2apiRequestCompression": "İstek gövdesi sıkıştırması",
+    "sub2apiRequestCompressionHelp": "Yönlendirme ve birleştirme modları en yüksek zstd sıkıştırma düzeyini kullanır. Kendi ağ geçidiniz için sağlayıcının kullanım ayarlarında Sub2API şablonunu seçin.",
     "usingApps": "Yönlendirmeyi kullanan uygulamalar · {{count}}",
     "noApps": "Hiçbir uygulama yönlendirmeyi kullanmıyor. Bunu bir uygulamanın sayfasındaki Yönlendirme veya Birleştirme sekmesinden girin.",
     "routeDetail": "{{name}}'ye Yönlendirme",

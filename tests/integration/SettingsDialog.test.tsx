@@ -106,6 +106,44 @@ afterEach(() => {
 });
 
 describe("SettingsPage integration", () => {
+  it("defaults Sub2API uploads to compressed and remembers switching them off", async () => {
+    server.use(
+      http.post("http://tauri.local/get_global_proxy_config", () =>
+        HttpResponse.json({ listenAddress: "127.0.0.1", listenPort: 15722 }),
+      ),
+      http.post("http://tauri.local/get_proxy_client_host", () =>
+        HttpResponse.json(""),
+      ),
+      http.post("http://tauri.local/get_rectifier_config", () =>
+        HttpResponse.json({
+          enabled: false,
+          requestThinkingSignature: true,
+          requestThinkingBudget: true,
+          requestMediaFallback: true,
+          requestMediaHeuristic: true,
+        }),
+      ),
+      http.post("http://tauri.local/get_optimizer_config", () =>
+        HttpResponse.json({
+          enabled: false,
+          thinkingOptimizer: true,
+          cacheInjection: true,
+        }),
+      ),
+    );
+    const switchName = { name: "routingSettings.sub2apiRequestCompression" };
+    const page = renderDialog({ section: "routing" });
+    const toggle = await screen.findByRole("switch", switchName);
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(getSettings().sub2apiRequestCompression).toBe(false),
+    );
+    page.unmount();
+    renderDialog({ section: "routing" });
+    expect(await screen.findByRole("switch", switchName)).not.toBeChecked();
+  });
+
   it("opens the mobile control section and reads the local gateway status", async () => {
     server.use(
       http.post("http://tauri.local/mobile_control_status", () =>

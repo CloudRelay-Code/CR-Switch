@@ -280,6 +280,7 @@ pub(super) fn is_protected_local_proxy_override_header(name: &http::HeaderName) 
         name.as_str(),
         "host"
             | "content-length"
+            | "content-encoding"
             | "transfer-encoding"
             | "connection"
             | "proxy-authorization"
@@ -440,6 +441,7 @@ impl OutboundHeaderPlan<'_> {
             if matches!(
                 key_str,
                 "content-length"
+                    | "content-encoding"
                     | "transfer-encoding"
                     | "x-forwarded-host"
                     | "x-forwarded-port"

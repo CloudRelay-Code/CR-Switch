@@ -2,6 +2,7 @@ mod api;
 mod browser;
 mod catalog;
 mod credentials;
+mod model_parameters;
 mod session;
 
 pub(crate) mod compatibility;

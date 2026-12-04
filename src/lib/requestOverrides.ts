@@ -19,6 +19,7 @@ export function isValidHttpHeaderName(name: string): boolean {
 export const PROTECTED_LOCAL_PROXY_HEADER_NAMES = new Set([
   "host",
   "content-length",
+  "content-encoding",
   "transfer-encoding",
   "connection",
   "proxy-authorization",

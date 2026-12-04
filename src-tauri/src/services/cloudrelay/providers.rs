@@ -5,6 +5,9 @@ mod tests;
 #[path = "provider_edits.rs"]
 pub(crate) mod edits;
 
+#[path = "model_projection.rs"]
+mod model_projection;
+
 #[path = "provider_edit_save.rs"]
 pub(crate) mod save;
 
@@ -20,13 +23,14 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::compatibility::{self, ClientCompatibility, Model, Protocol, Reason};
+use super::model_parameters;
 use super::{CloudRelayCatalog, CloudRelayError, CloudRelayKey, CloudRelayService};
 use crate::app_config::AppType;
 use crate::error::AppError;
 use crate::live::engine::DeviceStore;
 use crate::provider::{
-    ClaudeDesktopMode, ClaudeDesktopModelRoute, ClaudeStackModel, CloudRelayProviderMeta, Provider,
-    ProviderMeta,
+    ClaudeDesktopMode, ClaudeDesktopModelRoute, ClaudeStackModel, CloudRelayEditSegment,
+    CloudRelayFieldEdit, CloudRelayProviderMeta, Provider, ProviderMeta,
 };
 use crate::store::AppState;
 use crate::sync_utils::MutexExt;
@@ -245,6 +249,29 @@ impl CompatibleModelSelection {
         saved: Option<&Provider>,
     ) -> Provider {
         let mut provider = project(app, id, key, base, self.protocol, &self.models);
+        if self.from_saved && app == &AppType::Codebuddy {
+            let model_id = self.models[0].id.as_str();
+            let has_manual_id = saved
+                .and_then(managed_meta)
+                .and_then(|meta| meta.local_edits.as_ref())
+                .is_some_and(|edits| {
+                    edits.fields.iter().any(|edit| {
+                        matches!(
+                            edit,
+                            CloudRelayFieldEdit::Set { path, value }
+                            if matches!(path.as_slice(), [CloudRelayEditSegment::Key { key }] if key == "nativeModelId")
+                                && value.as_str() == Some(model_id)
+                        )
+                    })
+                });
+            if has_manual_id {
+                // The saved ID came from an edit rather than a fresh site catalog.
+                model_projection::clear_codebuddy_model_defaults(
+                    &mut provider.settings_config,
+                    model_id,
+                );
+            }
+        }
         if self.from_saved && app == &AppType::ClaudeDesktop {
             let saved_routes = saved
                 .filter(|saved| {
@@ -1482,20 +1509,17 @@ fn project(
         compatibility::endpoint_base(base, key.platform.as_deref().unwrap_or_default(), protocol);
     let versioned = format!("{base}{}", protocol.version());
     let primary = &models[0];
-    let model_map: Map<_, _> = models
-        .iter()
-        .map(|model| (model.id.clone(), json!({ "name": model.label })))
-        .collect();
-    let model_list: Vec<_> = models
-        .iter()
-        .map(|model| {
-            json!({
-                "id": model.id, "name": model.label, "input": ["text"],
-                "contextWindow": 65_536, "maxTokens": 8_192, "reasoning": false,
-                "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+    let model_map = || {
+        models
+            .iter()
+            .map(|model| {
+                (
+                    model.id.clone(),
+                    model_projection::keyed_model(app, protocol, &model.id, &model.label),
+                )
             })
-        })
-        .collect();
+            .collect::<Map<_, _>>()
+    };
     let mut meta = ProviderMeta {
         api_format: Some(protocol.route_format().into()),
         live_config_managed: app.spec().additive.then_some(false),
@@ -1556,9 +1580,20 @@ fn project(
             } else {
                 &versioned
             };
-            json!({"env": {"ANTHROPIC_BASE_URL": endpoint, "ANTHROPIC_MODEL": primary.id,
+            let mut settings = json!({"env": {"ANTHROPIC_BASE_URL": endpoint, "ANTHROPIC_MODEL": primary.id,
                 "ANTHROPIC_DEFAULT_OPUS_MODEL": primary.id, "ANTHROPIC_DEFAULT_SONNET_MODEL": primary.id,
-                "ANTHROPIC_DEFAULT_HAIKU_MODEL": primary.id }})
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL": primary.id }});
+            if *app == AppType::Claude {
+                // Claude Code has a single context-window setting for the provider.
+                // A model missing from the table leaves the existing client default in effect.
+                let window = models.iter().try_fold(u64::MAX, |window, model| {
+                    model_parameters::lookup(&model.id).map(|p| window.min(p.context_window))
+                });
+                if let Some(window) = window {
+                    settings["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = json!(window.to_string());
+                }
+            }
+            settings
         }
         AppType::Codex => {
             let mut config = toml_edit::DocumentMut::new();
@@ -1570,7 +1605,14 @@ fn project(
             model_provider["wire_api"] = toml_edit::value("responses");
             let catalog: Vec<_> = models
                 .iter()
-                .map(|model| json!({"model": model.id, "displayName": model.label}))
+                .map(|model| {
+                    model_projection::codex_model(
+                        key.platform.as_deref(),
+                        protocol,
+                        &model.id,
+                        &model.label,
+                    )
+                })
                 .collect();
             json!({"auth": {}, "config": config.to_string(), "modelCatalog": {"models": catalog}})
         }
@@ -1582,7 +1624,9 @@ fn project(
             entry["model"] = toml_edit::value(primary.id.as_str());
             entry["base_url"] = toml_edit::value(versioned.as_str());
             entry["api_backend"] = toml_edit::value("responses");
-            entry["context_window"] = toml_edit::value(65_536);
+            let window = model_parameters::lookup(&primary.id)
+                .map_or(model_projection::DEFAULT_CONTEXT, |p| p.context_window);
+            entry["context_window"] = toml_edit::value(window as i64);
             json!({"config": config.to_string()})
         }
         AppType::Gemini | AppType::Agy => {
@@ -1595,36 +1639,51 @@ fn project(
         AppType::OpenCode => json!({ "name": key.name, "npm": match protocol {
             Protocol::Messages => "@ai-sdk/anthropic", Protocol::Responses => "@ai-sdk/openai",
             Protocol::Chat => "@ai-sdk/openai-compatible", Protocol::Gemini => "@ai-sdk/google",
-        }, "options": { "baseURL": versioned }, "models": model_map }),
+        }, "options": { "baseURL": versioned }, "models": model_map() }),
         AppType::OpenClaw | AppType::Pi | AppType::Omp => {
+            let model_list: Vec<_> = models
+                .iter()
+                .map(|model| model_projection::list_model(app, protocol, &model.id, &model.label))
+                .collect();
             json!({"name":key.name,"baseUrl":versioned,"api":protocol.api(),"models":model_list})
         }
         AppType::Dsh | AppType::Mcode => {
-            json!({"name":key.name,"api":protocol.api(),"options":{"baseURL":versioned},"models":model_map})
+            json!({"name":key.name,"api":protocol.api(),"options":{"baseURL":versioned},"models":model_map()})
         }
         AppType::ZCode => json!({"name":key.name,"kind":match protocol {
             Protocol::Messages=>"anthropic",Protocol::Responses=>"openai",_=>"openai-compatible"
-        },"options":{"baseURL":versioned},"models":model_map}),
+        },"options":{"baseURL":versioned},"models":model_map()}),
         AppType::Kimi => {
             let models = models
                 .iter()
                 .map(|m| {
                     (
                         format!("{id}-{}", &digest(m.id.as_bytes())[..12]),
-                        json!({"model":m.id,"max_context_size":65536,"display_name":m.label}),
+                        model_projection::kimi_model(protocol, &m.id, &m.label),
                     )
                 })
                 .collect::<Map<_, _>>();
             json!({"provider":{"type":match protocol {Protocol::Messages=>"anthropic",Protocol::Responses=>"openai_responses",Protocol::Chat=>"openai",Protocol::Gemini=>"google-genai"},"base_url":versioned},"models":models})
         }
-        AppType::Hermes => json!({"name":key.name,"base_url":versioned,"api_mode":match protocol {
-            Protocol::Messages=>"anthropic_messages",Protocol::Responses=>"codex_responses",_=>"chat_completions"
-        },"model":primary.id,"models":model_list}),
+        AppType::Hermes => {
+            let model_list: Vec<_> = models
+                .iter()
+                .map(|model| model_projection::hermes_model(&model.id, &model.label))
+                .collect();
+            json!({"name":key.name,"base_url":versioned,"api_mode":match protocol {
+                Protocol::Messages=>"anthropic_messages",Protocol::Responses=>"codex_responses",_=>"chat_completions"
+            },"model":primary.id,"models":model_list})
+        }
         AppType::WorkBuddy => {
-            json!({"vendor":"CloudRelay","url":format!("{versioned}/chat/completions"),"models":[{"id":primary.id,"name":primary.label}]})
+            let mut model = json!({"id":primary.id,"name":primary.label});
+            model_projection::buddy_model_fields(&mut model, &primary.id);
+            model_projection::workbuddy_reasoning(&mut model, key, &primary.id);
+            json!({"vendor":"CloudRelay","url":format!("{versioned}/chat/completions"),"models":[model]})
         }
         AppType::Codebuddy => {
-            json!({"vendor":"CloudRelay","url":format!("{versioned}/chat/completions"),"name":primary.label})
+            let mut settings = json!({"vendor":"CloudRelay","url":format!("{versioned}/chat/completions"),"name":primary.label});
+            model_projection::buddy_model_fields(&mut settings, &primary.id);
+            settings
         }
         AppType::Copilot => {
             let mut transport = json!({"type":if protocol == Protocol::Messages {"anthropic"} else {"openai"},"baseUrl":versioned});
@@ -1633,7 +1692,11 @@ fn project(
                 Protocol::Responses => transport["wireApi"] = json!("responses"),
                 _ => {}
             }
-            json!({"provider":transport,"models":models.iter().map(|m|json!({"id":m.id,"name":m.label,"maxContextWindowTokens":65536,"maxOutputTokens":8192})).collect::<Vec<_>>()})
+            let model_list: Vec<_> = models
+                .iter()
+                .map(|model| model_projection::copilot_model(&model.id, &model.label))
+                .collect();
+            json!({"provider":transport,"models":model_list})
         }
     };
     let mut provider = Provider::with_id(

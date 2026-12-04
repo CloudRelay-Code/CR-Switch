@@ -4795,6 +4795,8 @@
     "clientHostHelp": "CR-Switch 寫入用戶端設定的代理主機（含 Claude Desktop 的閘道位址）。留空時依監聽位址推導。用戶端無法透過本機回送存取時填寫，例如 WSL2（NAT 模式）中的 Claude Desktop 工作階段：將監聽位址設為 0.0.0.0，在此填入 WSL 能存取的 Windows IP（如 vEthernet (WSL) 介面卡的位址），並在防火牆中放行連接埠。",
     "logging": "記錄請求用量",
     "loggingHelp": "關閉後，用量統計裡沒有經路由的請求明細。",
+    "sub2apiRequestCompression": "請求體壓縮",
+    "sub2apiRequestCompressionHelp": "路由和聚合模式會以最高等級的 zstd 壓縮請求。自架閘道可在供應商的用量查詢中選擇 Sub2API 範本。",
     "usingApps": "正在使用路由的應用 · {{count}}",
     "noApps": "沒有應用在用路由。在應用頁的「路由」或「聚合」分頁裡進入。",
     "routeDetail": "路由到 {{name}}",
