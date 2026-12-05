@@ -695,8 +695,9 @@ pub(crate) fn save_from_editor(
         rebase_model_defaults(app, &mut merge_source, &accepted);
     }
     let mut merged = edits::merge_edit_delta(app, &merge_source, &current_edits, &delta, scope)?;
-    if omit_generated_opencode_variants(app, &mut merge_source, &accepted, &merged) {
-        // A saved variant matching a suppressed default is still an explicit edit.
+    let omitted = take_generated_opencode_variants(app, &mut merge_source, &accepted, &merged);
+    if !omitted.is_empty() {
+        preserve_explicit_opencode_variants(&mut merge_source, &accepted, &mut delta, omitted);
         merged = edits::merge_edit_delta(app, &merge_source, &current_edits, &delta, scope)?;
     }
     let mut holder = existing.clone();
@@ -827,28 +828,28 @@ fn rebase_model_defaults(app: &AppType, source: &mut Provider, effective: &Provi
     )
 }
 
-fn omit_generated_opencode_variants(
+fn take_generated_opencode_variants(
     app: &AppType,
     source: &mut Provider,
     effective: &Provider,
     local: &CloudRelayLocalEdits,
-) -> bool {
+) -> Vec<(String, Value)> {
     use CloudRelayEditSegment::Key;
 
     if *app != AppType::OpenCode {
-        return false;
+        return Vec::new();
     }
     let Some(protocol) = managed_meta(effective).and_then(|meta| meta.protocol) else {
-        return false;
+        return Vec::new();
     };
     let Some(models) = source
         .settings_config
         .get_mut("models")
         .and_then(Value::as_object_mut)
     else {
-        return false;
+        return Vec::new();
     };
-    let mut changed = false;
+    let mut omitted = Vec::new();
     for edit in &local.fields {
         let [Key { key: config }, Key { key: collection }, Key { key: id }, Key { key: field }] =
             edits::field_path(edit)
@@ -867,11 +868,45 @@ fn omit_generated_opencode_variants(
         if row.get("variants").is_some_and(|variants| {
             model_projection::keyed_model(app, protocol, id, "").get("variants") == Some(variants)
         }) {
-            row.remove("variants");
-            changed = true;
+            omitted.extend(
+                row.remove("variants")
+                    .map(|variants| (id.clone(), variants)),
+            );
         }
     }
-    changed
+    omitted
+}
+
+fn preserve_explicit_opencode_variants(
+    merge_source: &mut Provider,
+    accepted: &Provider,
+    delta: &mut CloudRelayLocalEdits,
+    omitted: Vec<(String, Value)>,
+) {
+    for (id, generated) in omitted {
+        let path = ["settingsConfig", "models", &id, "variants"]
+            .map(|key| CloudRelayEditSegment::Key { key: key.into() });
+        let before = delta.fields.len();
+        delta
+            .fields
+            .retain(|edit| !edits::field_path(edit).starts_with(&path));
+        if delta.fields.len() == before {
+            continue;
+        }
+        // The accepted map includes unchanged fields that disappeared from the merge baseline.
+        let edit = match edits::field_value(&accepted.settings_config, &path[1..]) {
+            Some(variants) => CloudRelayFieldEdit::Set {
+                path: path.into(),
+                value: variants.clone(),
+            },
+            None => {
+                // Compare an explicit deletion to the catalog so it survives an option reset.
+                merge_source.settings_config["models"][&id]["variants"] = generated;
+                CloudRelayFieldEdit::Remove { path: path.into() }
+            }
+        };
+        delta.fields.push(edit);
+    }
 }
 
 pub(super) fn apply_projection(
@@ -890,7 +925,9 @@ pub(super) fn apply_projection(
     let rebased = rebase_model_defaults(app, &mut source, &provider);
     let omitted = managed_meta(saved)
         .and_then(|meta| meta.local_edits.as_ref())
-        .is_some_and(|edits| omit_generated_opencode_variants(app, &mut source, &provider, edits));
+        .is_some_and(|edits| {
+            !take_generated_opencode_variants(app, &mut source, &provider, edits).is_empty()
+        });
     if rebased || omitted {
         provider = edits::apply_provider(app, source, saved, scope)?;
         derive_model(app, &mut provider)?;

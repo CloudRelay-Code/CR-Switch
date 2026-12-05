@@ -1438,10 +1438,26 @@ fn check_opencode_saved_variant_after_narrowing_reasoning_options(state: &AppSta
         imported.settings_config["models"]["gpt-5.4"]["variants"]["none"]["reasoningEffort"],
         "none"
     );
+    let narrowed_levels = json!([{"type":"effort", "values":["low", "high"]}]);
+    let explicit = json!({"none":{"reasoningEffort":"none", "reasoningSummary":"auto"}});
     let mut draft = imported.clone();
-    draft.settings_config["models"]["gpt-5.4"]["reasoning_options"] =
-        json!([{"type":"effort", "values":["low", "high"]}]);
+    draft.settings_config["models"]["gpt-5.4"]["reasoning_options"] = narrowed_levels.clone();
+    draft.settings_config["models"]["gpt-5.4"]["variants"] = explicit.clone();
     save_additive_edit(state, &app, &imported, draft, None);
+
+    let saved = load();
+    let native = additive_native_provider(&app, id, &saved);
+    assert_eq!(
+        saved.settings_config["models"]["gpt-5.4"]["variants"],
+        explicit
+    );
+    assert_eq!(native["models"]["gpt-5.4"]["variants"], explicit);
+    save_additive_edit(state, &app, &saved, imported.clone(), None);
+
+    let restored = load();
+    let mut draft = restored.clone();
+    draft.settings_config["models"]["gpt-5.4"]["reasoning_options"] = narrowed_levels.clone();
+    save_additive_edit(state, &app, &restored, draft, None);
 
     let customized = load();
     assert!(customized.settings_config["models"]["gpt-5.4"]
@@ -1459,6 +1475,29 @@ fn check_opencode_saved_variant_after_narrowing_reasoning_options(state: &AppSta
         explicit
     );
     assert_eq!(native["models"]["gpt-5.4"]["variants"], explicit);
+    save_additive_edit(state, &app, &saved, imported.clone(), None);
+
+    let restored = load();
+    let mut draft = restored.clone();
+    let row = draft.settings_config["models"]["gpt-5.4"]
+        .as_object_mut()
+        .unwrap();
+    row.insert("reasoning_options".into(), narrowed_levels);
+    row.remove("variants");
+    save_additive_edit(state, &app, &restored, draft, None);
+
+    let removed = load();
+    let mut draft = removed.clone();
+    draft.settings_config["models"]["gpt-5.4"]["reasoning_options"] =
+        imported.settings_config["models"]["gpt-5.4"]["reasoning_options"].clone();
+    save_additive_edit(state, &app, &removed, draft, None);
+
+    let saved = load();
+    let native = additive_native_provider(&app, id, &saved);
+    assert!(saved.settings_config["models"]["gpt-5.4"]
+        .get("variants")
+        .is_none());
+    assert!(native["models"]["gpt-5.4"].get("variants").is_none());
 }
 
 fn check_copilot_saved_output_survives_window_reset(state: &AppState, id: &str) {
