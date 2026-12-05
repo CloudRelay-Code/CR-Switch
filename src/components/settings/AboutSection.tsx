@@ -26,7 +26,7 @@ import {
   type InstallProgress,
   useAppUpdateStatus,
 } from "@/lib/query/appUpdate";
-import ccswitchLogo from "@/assets/icons/logo.svg";
+import crsLogo from "@/assets/icons/cloudrelay-logo.png";
 
 let appVersionCache: string | null = null;
 
@@ -127,7 +127,7 @@ export function AboutSection({ isPortable }: { isPortable: boolean }) {
     <div className="divide-y divide-border overflow-hidden rounded-panel border border-border bg-surface">
       <div className="flex flex-wrap items-center gap-4 px-5 py-4">
         <img
-          src={ccswitchLogo}
+          src={crsLogo}
           alt=""
           draggable={false}
           className="h-10 w-10 shrink-0 p-1"

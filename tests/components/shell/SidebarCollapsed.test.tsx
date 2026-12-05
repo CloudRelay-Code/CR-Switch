@@ -115,4 +115,18 @@ describe("collapsed sidebar width across densities", () => {
     });
     expect(nav).toHaveStyle({ width: "52px" });
   });
+
+  it.each([false, true])("shows the CloudRelay mark on macOS=%s", (mac) => {
+    platform.mac = mac;
+    localStorage.setItem("cc-switch-sidebar-collapsed", "false");
+    renderSidebar();
+
+    const title = screen.getByText("CR-Switch", { exact: true });
+    expect(title).toBeVisible();
+    const logo = title.parentElement?.querySelector("img");
+    expect(logo?.getAttribute("src")).toMatch(
+      /\/assets\/icons\/cloudrelay-logo\.png$/,
+    );
+    expect(logo).toHaveAttribute("alt", "");
+  });
 });
