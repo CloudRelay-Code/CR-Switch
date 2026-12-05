@@ -203,7 +203,7 @@ fn cloudrelay_projects_model_parameters_without_replacing_site_ids() {
     );
     assert_eq!(
         codex["modelCatalog"]["models"][0]["defaultReasoningLevel"],
-        "none"
+        "low"
     );
     assert_eq!(codex["modelCatalog"]["models"][0]["fast"], true);
     assert_eq!(codex["modelCatalog"]["models"][0]["lite"], false);
@@ -277,6 +277,71 @@ fn cloudrelay_projects_model_parameters_without_replacing_site_ids() {
     );
     assert_eq!(kimi_chat_row["default_effort"], "max");
     assert!(kimi_chat_row.get("max_output_size").is_none());
+}
+
+#[test]
+fn cloudrelay_codex_thinking_defaults_follow_verified_protocol() {
+    let codex = |protocol, id| model_projection::codex_model(Some("openai"), protocol, id, id);
+    for id in ["gpt-5.4", "gpt-5.4-mini"] {
+        let responses = codex(Protocol::Responses, id);
+        assert_eq!(responses["defaultReasoningLevel"], "low", "{id}");
+        assert_eq!(responses["reasoningLevels"][0], "none", "{id}");
+        let chat = codex(Protocol::Chat, id);
+        assert!(chat.get("defaultReasoningLevel").is_none(), "{id}");
+        assert!(chat.get("reasoningLevels").is_none(), "{id}");
+    }
+    assert_eq!(
+        codex(Protocol::Responses, "gpt-5.5")["defaultReasoningLevel"],
+        "medium"
+    );
+    let unknown = codex(Protocol::Responses, "gpt-5.4-2026-03-05");
+    assert!(unknown.get("defaultReasoningLevel").is_none());
+    assert!(unknown.get("reasoningLevels").is_none());
+
+    for (id, expected) in [
+        ("claude-opus-4-6", "low"),
+        ("claude-opus-4-7", "low"),
+        ("claude-opus-4-8", "low"),
+        ("claude-sonnet-4-6", "low"),
+        ("claude-sonnet-5", "high"),
+    ] {
+        let row = codex(Protocol::Messages, id);
+        assert_eq!(row["reasoningLevels"][0], "none", "{id}");
+        let settings = json!({"modelCatalog": {"models": [row]}});
+        let catalog = crate::codex_config::plan_codex_model_catalog(
+            &settings,
+            &format!("model = \"{id}\"\n"),
+            crate::codex_config::CodexCatalogToolProfile::Anthropic,
+        )
+        .unwrap()
+        .catalog
+        .unwrap();
+        let effort = &catalog["models"][0]["default_reasoning_level"];
+        assert_eq!(effort, expected, "{id}");
+
+        for (level, thinking) in [(effort.as_str().unwrap(), "adaptive"), ("none", "disabled")] {
+            let body = json!({
+                "model": id,
+                "input": [{"role": "user", "content": "hi"}],
+                "reasoning": {"effort": level}
+            });
+            let request =
+                crate::proxy::providers::transform_codex_anthropic::responses_request_to_anthropic(
+                    body, 4096,
+                )
+                .unwrap();
+            assert_eq!(request["thinking"]["type"], thinking, "{id}/{level}");
+            if thinking == "adaptive" {
+                assert_eq!(request["output_config"]["effort"], expected);
+            }
+        }
+    }
+    let locked = codex(Protocol::Messages, "claude-opus-5-5");
+    assert_eq!(locked["defaultReasoningLevel"], "medium");
+    assert!(!locked["reasoningLevels"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("none")));
 }
 
 #[test]

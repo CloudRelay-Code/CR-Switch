@@ -1288,7 +1288,7 @@ fn codex_reasoning_level_description(effort: &str) -> Option<&'static str> {
 /// in canonical (lowest → highest) order regardless of declaration order.
 /// Unknown efforts are dropped so a typo can never produce an entry Codex
 /// would reject.
-fn codex_canonical_efforts(levels: &[String]) -> Vec<&str> {
+pub(crate) fn codex_canonical_efforts(levels: &[String]) -> Vec<&str> {
     CODEX_REASONING_LEVEL_DESCRIPTIONS
         .iter()
         .filter(|(effort, _)| levels.iter().any(|candidate| candidate == effort))
