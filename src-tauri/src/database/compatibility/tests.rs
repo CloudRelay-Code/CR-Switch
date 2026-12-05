@@ -2,6 +2,7 @@ use super::*;
 use crate::error::AppError;
 
 const RELEASE: &str = include_str!("../fixtures/upstream-4.0.46-v30.sql");
+const UPGRADED_TABLES: &str = include_str!("../fixtures/upgraded-v30-tables.sql");
 
 fn release_at_port(port: u16) -> rusqlite::Result<Connection> {
     let sql = RELEASE.replace(
@@ -27,6 +28,93 @@ fn schema_compat_accepts_release_and_crs_port_shapes() -> anyhow::Result<()> {
         Database::apply_schema_migrations_on_conn(&db)?;
         assert_eq!(schema_id(&db)?, id);
         assert_eq!(Database::get_user_version(&db)?, 30);
+
+        db.execute_batch(UPGRADED_TABLES)?;
+        assert_ne!(schema_id(&db)?, id);
+        assert_eq!(
+            classify_snapshot(&db)?,
+            SchemaDisposition::Compatible(SchemaAdapter::AntigravityProxyV1)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[serial_test::serial]
+fn schema_compat_opens_and_preserves_upgraded_v30() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
+    let dir = crate::config::get_app_config_dir();
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("cc-switch.db");
+    let writer = Connection::open(&path)?;
+    writer.execute_batch(RELEASE)?;
+    writer.execute_batch(UPGRADED_TABLES)?;
+    writer.execute_batch(
+        "ALTER TABLE proxy_request_logs ADD COLUMN \"request_compression\" TEXT;
+         PRAGMA journal_mode=WAL;
+         PRAGMA wal_autocheckpoint=0;
+         INSERT INTO settings(key,value) VALUES ('upgrade-marker','keep me');
+         INSERT INTO skills(id,name,directory,enabled_codex,enabled_zcode)
+             VALUES ('test-skill','Test skill','test-skill',1,1);
+         INSERT INTO proxy_request_logs(request_id,provider_id,app_type,model,latency_ms,
+             status_code,created_at,request_compression)
+             VALUES ('test-log','test-provider','codex','test-model',10,200,1,'zstd');",
+    )?;
+    let original_id = schema_id(&writer)?;
+    assert!(!V30_IDS.contains(&original_id.as_str()));
+
+    let database = Database::init()?;
+    assert_eq!(
+        database.get_setting("upgrade-marker")?.as_deref(),
+        Some("keep me")
+    );
+    drop(writer);
+    database.set_setting("after-upgrade", "persisted")?;
+    let sql = database.export_sql_string()?;
+    database.import_sql_string(&sql)?;
+    drop(database);
+
+    let reopened = Database::init()?;
+    assert_eq!(
+        reopened.get_setting("after-upgrade")?.as_deref(),
+        Some("persisted")
+    );
+    let snapshots = home.path().join(".cr-switch/schema-compat/snapshots");
+    let original = std::fs::read_dir(snapshots)?
+        .find_map(|entry| {
+            let conn = Connection::open_with_flags(
+                entry.ok()?.path(),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .ok()?;
+            let marker: String = conn
+                .query_row(
+                    "SELECT value FROM settings WHERE key='upgrade-marker'",
+                    [],
+                    |row| row.get(0),
+                )
+                .ok()?;
+            (marker == "keep me").then_some(conn)
+        })
+        .expect("pre-write snapshot with the committed WAL row");
+    let current = reopened.conn.lock().unwrap();
+    for conn in [&original, &current] {
+        assert_eq!(Database::get_user_version(conn)?, 30);
+        assert_eq!(schema_id(conn)?, original_id);
+        assert!(conn.query_row(
+            "SELECT enabled_codex AND enabled_zcode FROM skills WHERE id='test-skill'",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?);
+        assert_eq!(
+            conn.query_row(
+                "SELECT request_compression FROM proxy_request_logs WHERE request_id='test-log'",
+                [],
+                |row| row.get::<_, String>(0),
+            )?,
+            "zstd"
+        );
     }
     Ok(())
 }
@@ -35,6 +123,8 @@ fn schema_compat_accepts_release_and_crs_port_shapes() -> anyhow::Result<()> {
 fn schema_compat_rejects_unverified_shapes() -> anyhow::Result<()> {
     for change in [
         "ALTER TABLE settings ADD COLUMN surprising TEXT",
+        "ALTER TABLE skills ADD COLUMN surprising TEXT",
+        "ALTER TABLE proxy_request_logs ADD COLUMN request_compression TEXT NOT NULL DEFAULT ''",
         "CREATE TABLE surprise (id INTEGER)",
         "CREATE INDEX more ON settings(value)",
         "DROP INDEX idx_providers_failover; CREATE INDEX idx_providers_failover ON providers(app_type DESC)",

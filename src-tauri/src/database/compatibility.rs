@@ -22,13 +22,77 @@ const V30_IDS: [&str; 2] = [
     "8a6f6412317e41de0ce7c698bdf936e53b3551fa4af63419c066f1862a38a06e",
 ];
 
+// Release layouts with the column declarations of historically migrated tables
+// ordered by name. SQLite appends ALTER TABLE columns and quotes their names.
+const V30_UPGRADED_LAYOUT_IDS: [&str; 2] = [
+    "1bfc153f9d2d9e94dbff6e936c0f102a308ae7c4b661da7776769e5968ed7f97",
+    "df103bacbbbbff5181446c83a55c1a0e01916a5b457200417b4466d2518287ff",
+];
+
 // Same two release schemas after removing only ordinary non-unique query indexes.
 const ADAPTER_LAYOUT_IDS: [&str; 2] = [
     "288752287c4d3738deb690791e6904511666fa1ae1d324056ad4efee93dee5e2",
     "6c286f4b7e076c8065973eceb53483de269fb5ba4a6deba34ece014397b2fe96",
 ];
 
-fn object_digest(conn: &Connection, omit_plain_indexes: bool) -> rusqlite::Result<String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fingerprint {
+    Exact,
+    WithoutPlainIndexes,
+    UpgradedV30,
+}
+
+/// These five tables use named columns and have simple, comma-free column
+/// definitions. Keep each declaration verbatim, including its constraints and
+/// default, and keep the sole table-level constraint in its original order.
+fn upgraded_v30_table_sql(name: &str, sql: &str) -> Option<String> {
+    let composite_key = match name {
+        "skill_repos" => "PRIMARY KEY (owner, name)",
+        "mcp_servers" | "skills" | "proxy_request_logs" | "session_log_sync" => "",
+        _ => return None,
+    };
+    let (header, body) = sql.split_once('(')?;
+    if header.trim_end().strip_prefix("CREATE TABLE ")? != name {
+        return None;
+    }
+    let mut body = body.strip_suffix(')')?.trim();
+    if !composite_key.is_empty() {
+        body = body
+            .strip_suffix(composite_key)?
+            .trim_end()
+            .strip_suffix(',')?;
+    }
+    let mut columns = Vec::new();
+    for definition in body.split(',') {
+        let (column, declaration) = definition
+            .trim()
+            .split_once(|character: char| character.is_ascii_whitespace())?;
+        let column = column
+            .strip_prefix('"')
+            .and_then(|quoted| quoted.strip_suffix('"'))
+            .unwrap_or(column);
+        if column.is_empty()
+            || !column
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        {
+            return None;
+        }
+        let declaration = declaration.trim();
+        // A local CR/CC Switch variant saved a nullable compression column.
+        // Its contents stay in the database and in exported backups.
+        if (name, column, declaration) != ("proxy_request_logs", "request_compression", "TEXT") {
+            columns.push(format!("{column} {declaration}"));
+        }
+    }
+    columns.sort_unstable();
+    if !composite_key.is_empty() {
+        columns.push(composite_key.to_owned());
+    }
+    Some(format!("CREATE TABLE {name} ({})", columns.join(", ")))
+}
+
+fn object_digest(conn: &Connection, fingerprint: Fingerprint) -> rusqlite::Result<String> {
     let mut stmt = conn.prepare(
         "SELECT type, name, tbl_name, coalesce(sql,'') FROM main.sqlite_schema
          WHERE NOT (type='table' AND name=tbl_name AND (
@@ -49,13 +113,18 @@ fn object_digest(conn: &Connection, omit_plain_indexes: bool) -> rusqlite::Resul
         let kind: String = row.get(0)?;
         let name: String = row.get(1)?;
         let table: String = row.get(2)?;
-        let sql: String = row.get(3)?;
-        if omit_plain_indexes
+        let mut sql: String = row.get(3)?;
+        if fingerprint == Fingerprint::WithoutPlainIndexes
             && kind == "index"
             && !sql.is_empty()
             && index_check.query_row([&table, &name], |r| r.get::<_, bool>(0))?
         {
             continue;
+        }
+        if fingerprint == Fingerprint::UpgradedV30 && kind == "table" {
+            if let Some(normalized) = upgraded_v30_table_sql(&name, &sql) {
+                sql = normalized;
+            }
         }
         for value in [kind, name, table, sql] {
             digest.update((value.len() as u64).to_be_bytes());
@@ -66,7 +135,7 @@ fn object_digest(conn: &Connection, omit_plain_indexes: bool) -> rusqlite::Resul
 }
 
 pub(crate) fn schema_id(conn: &Connection) -> rusqlite::Result<String> {
-    object_digest(conn, false)
+    object_digest(conn, Fingerprint::Exact)
 }
 
 pub(crate) fn classify_snapshot_with_rules(
@@ -78,7 +147,11 @@ pub(crate) fn classify_snapshot_with_rules(
         return Ok(SchemaDisposition::Native);
     }
     let id = schema_id(conn)?;
-    if version == 30 && V30_IDS.contains(&id.as_str()) {
+    if version == 30
+        && (V30_IDS.contains(&id.as_str())
+            || V30_UPGRADED_LAYOUT_IDS
+                .contains(&object_digest(conn, Fingerprint::UpgradedV30)?.as_str()))
+    {
         return Ok(SchemaDisposition::Compatible(
             SchemaAdapter::AntigravityProxyV1,
         ));
@@ -86,7 +159,8 @@ pub(crate) fn classify_snapshot_with_rules(
     if let Some(adapter) = rules.adapter_for(version, &id) {
         match adapter {
             SchemaAdapter::AntigravityProxyV1
-                if ADAPTER_LAYOUT_IDS.contains(&object_digest(conn, true)?.as_str()) =>
+                if ADAPTER_LAYOUT_IDS
+                    .contains(&object_digest(conn, Fingerprint::WithoutPlainIndexes)?.as_str()) =>
             {
                 return Ok(SchemaDisposition::Compatible(adapter));
             }
