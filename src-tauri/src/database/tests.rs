@@ -1901,3 +1901,70 @@ fn migration_from_dev_v27_fills_skill_repo_host_and_keeps_codebuddy_flag() {
         .expect("skill_repos.host exists");
     assert_eq!(host, "github.com");
 }
+
+fn release_fixture(file: &str) -> anyhow::Result<Connection> {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/database/fixtures");
+    let sql = std::fs::read_to_string(directory.join(file))?.replace("\r\n", "\n");
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch(&sql)?;
+    Ok(conn)
+}
+
+#[test]
+fn schema_reference_v29_and_v30_are_ddl_only() -> anyhow::Result<()> {
+    for (name, version) in [("cr-r1-v29.sql", 29), ("upstream-4.0.46-v30.sql", 30)] {
+        let db = release_fixture(name)?;
+        assert_eq!(Database::get_user_version(&db)?, version);
+        let mut tables = db.prepare(
+            "SELECT name FROM main.sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'",
+        )?;
+        let names = tables
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        assert_eq!(names.len(), 17);
+        for table in names {
+            assert_eq!(
+                db.query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |r| r
+                    .get::<_, i64>(0))?,
+                0,
+                "{table}"
+            );
+        }
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM main.sqlite_schema WHERE type='index' AND sql IS NOT NULL",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            11
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn schema_reference_agy_check_is_a_real_format_difference() -> anyhow::Result<()> {
+    let v29 = release_fixture("cr-r1-v29.sql")?;
+    let v30 = release_fixture("upstream-4.0.46-v30.sql")?;
+    let xinfo = |db: &Connection| -> rusqlite::Result<Vec<Vec<rusqlite::types::Value>>> {
+        let mut stmt =
+            db.prepare("SELECT * FROM pragma_table_xinfo('proxy_config') ORDER BY cid")?;
+        let width = stmt.column_count();
+        let values = stmt
+            .query_map([], |r| (0..width).map(|i| r.get(i)).collect())?
+            .collect();
+        values
+    };
+    assert_eq!(xinfo(&v29)?, xinfo(&v30)?);
+    for (db, app) in [(&v29, "agy"), (&v30, "synthetic-unknown")] {
+        let err = db
+            .execute("INSERT INTO proxy_config(app_type) VALUES (?1)", [app])
+            .unwrap_err();
+        assert_eq!(
+            err.sqlite_error().unwrap().extended_code,
+            rusqlite::ffi::SQLITE_CONSTRAINT_CHECK
+        );
+    }
+    v30.execute("INSERT INTO proxy_config(app_type) VALUES ('agy')", [])?;
+    Ok(())
+}

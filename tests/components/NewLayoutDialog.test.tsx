@@ -79,7 +79,7 @@ describe("NewLayoutDialog", () => {
     );
     await waitFor(() =>
       expect(mocks.openExternal).toHaveBeenCalledWith(
-        "https://github.com/CloudRelay-Code/CR-Switch/releases",
+        "https://cloudrelay.cn/downloads#software-cr-switch",
       ),
     );
     await waitFor(() =>

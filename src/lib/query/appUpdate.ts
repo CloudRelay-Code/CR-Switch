@@ -88,7 +88,7 @@ export function useAppUpdateNotifications(openAbout: () => void) {
     toast.info(t("appUpdate.available", { version }), {
       id: "app-update",
       duration: 12000,
-      action: { label: t("settings.about"), onClick: openAbout },
+      action: { label: t("settings.sections.about"), onClick: openAbout },
     });
   }, [version, visible, openAbout, t]);
 }

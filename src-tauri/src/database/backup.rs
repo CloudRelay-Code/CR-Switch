@@ -2,7 +2,12 @@
 //!
 //! 提供 SQL 导出/导入和二进制快照备份功能。
 
-use super::{lock_conn, Database};
+use super::{
+    admission::{self, DbLocation, Origin, SchemaOwnership},
+    compat_catalog::CatalogRules,
+    compatibility::SchemaDisposition,
+    lock_conn, Database,
+};
 use crate::config::get_app_config_dir;
 use crate::error::AppError;
 use chrono::{Local, Utc};
@@ -172,11 +177,130 @@ pub struct BackupEntry {
     pub created_at: String, // ISO 8601
 }
 
+struct ReplacementAdmission {
+    ownership: Option<SchemaOwnership>,
+    file: Option<(PathBuf, String)>,
+}
+
+impl ReplacementAdmission {
+    fn check_target(&self, conn: &Connection, rules: &CatalogRules) -> Result<(), AppError> {
+        if let Some((path, id)) = &self.file {
+            let tx = conn.unchecked_transaction()?;
+            super::compatibility::require_supported(&tx, rules)?;
+            admission::check_identity(&tx, path, id, &DbLocation::existing(path))?;
+        }
+        Ok(())
+    }
+}
+
 impl Database {
+    /// Route operations may read the database and backup operations need the
+    /// main connection. Always wait for route quiescence before either lock.
+    fn replacement_guards(
+        &self,
+        incoming: Option<&SchemaOwnership>,
+    ) -> Result<
+        (
+            BackupFileOperationGuard,
+            Option<crate::proxy::route_lifecycle::RouteReplacementGuard>,
+        ),
+        AppError,
+    > {
+        let next = incoming
+            .filter(|instance| instance.defer_routes)
+            .map(|instance| instance.nonce.as_str());
+        let changes_generation = || {
+            self.schema_ownership()
+                .as_ref()
+                .filter(|instance| instance.defer_routes)
+                .map(|instance| instance.nonce.as_str())
+                != next
+        };
+        loop {
+            let route_guard = if changes_generation() {
+                Some(self.route_lifecycle.begin_replacement(self)?)
+            } else {
+                None
+            };
+            let file_guard = lock_backup_file_operations();
+            if !changes_generation() {
+                return Ok((file_guard, None));
+            }
+            if route_guard.is_some() {
+                return Ok((file_guard, route_guard));
+            }
+            // Another replacement won before the file guard. Retry in the same
+            // lock order, now against the actual live generation.
+            drop(file_guard);
+        }
+    }
+
+    fn admit_staging(
+        &self,
+        staging: &mut Connection,
+        disposition: SchemaDisposition,
+        rules: &CatalogRules,
+    ) -> Result<ReplacementAdmission, AppError> {
+        let main = lock_conn!(self.conn);
+        // SQLite stores Unix filenames as bytes. An unrepresentable UTF-8
+        // path must not accidentally get the in-memory admission behavior.
+        let name: Vec<u8> = main.query_row(
+            "SELECT CAST(file AS BLOB) FROM pragma_database_list WHERE name='main'",
+            [],
+            |r| r.get(0),
+        )?;
+        if name.is_empty() {
+            admission::strip_bindings(staging)?;
+            return Ok(ReplacementAdmission {
+                ownership: None,
+                file: None,
+            });
+        }
+        #[cfg(unix)]
+        let path = {
+            use std::os::unix::ffi::OsStringExt;
+            PathBuf::from(std::ffi::OsString::from_vec(name))
+        };
+        #[cfg(windows)]
+        let path = PathBuf::from(
+            String::from_utf8(name)
+                .map_err(|_| AppError::Database("SQLite database path is invalid".into()))?,
+        );
+        let loc = DbLocation::existing(&path);
+        let handle = fs::File::open(&path).map_err(|e| AppError::io(&path, e))?;
+        let id = admission::file_id(&handle).map_err(|e| AppError::io(&path, e))?;
+        admission::check_identity(&main, &path, &id, &loc)?;
+        drop(main);
+        let ownership = if disposition == SchemaDisposition::Native {
+            admission::strip_bindings(staging)?;
+            None
+        } else {
+            admission::admit(
+                staging,
+                &loc,
+                rules,
+                Origin::Restored,
+                &id,
+                &crate::config::device_dir(),
+                |_| {
+                    let conn =
+                        super::lock_recovering(&self.conn).map_err(|err| loc.app(&path, err))?;
+                    admission::check_identity(&conn, &path, &id, &loc)
+                },
+            )?
+        };
+        Ok(ReplacementAdmission {
+            ownership,
+            file: Some((path, id)),
+        })
+    }
+
     fn replace_from_staging(
         &self,
         source: &Connection,
         destination: &mut Connection,
+        ownership: Option<SchemaOwnership>,
+        mut route_guard: Option<&mut crate::proxy::route_lifecycle::RouteReplacementGuard>,
         context: &str,
     ) -> Result<(), AppError> {
         let page_size: i64 = destination.query_row("PRAGMA page_size", [], |row| row.get(0))?;
@@ -187,6 +311,12 @@ impl Database {
                 "PRAGMA journal_mode = DELETE; PRAGMA page_size = {page_size}; VACUUM;"
             ))?;
         }
+        // Release only client contracts still owned by this database generation.
+        // Until the SQLite image is published, dropping the guard reattaches
+        // unchanged contracts and leaves the old listener running.
+        if let Some(guard) = route_guard.as_deref_mut() {
+            guard.release_clients()?;
+        }
         let result = {
             let backup =
                 Backup::new(source, destination).map_err(|e| AppError::Database(e.to_string()))?;
@@ -194,7 +324,18 @@ impl Database {
         };
         self.read_cache.invalidate_all();
         result?;
-        Self::configure_connection(destination)
+        *self
+            .admission
+            .write()
+            .unwrap_or_else(|lock| lock.into_inner()) = ownership;
+        crate::mode::ownership::select_database(self);
+        if let Some(guard) = route_guard {
+            guard.retire_listener();
+            for app in crate::app_config::AppType::all().filter(|app| app.spec().route_mode) {
+                self.advance_route_revision(&app);
+            }
+        }
+        Self::configure_connection(destination).map_err(AppError::from)
     }
 
     /// 导出为 SQLite 兼容的 SQL 文本（内存字符串，完整导出）
@@ -280,6 +421,26 @@ impl Database {
     where
         F: FnOnce() -> Result<(), AppError>,
     {
+        self.import_sql_with_rules(
+            sql_raw,
+            preserve_tables,
+            execution_timeout,
+            on_staging_ready,
+            &super::compat_catalog::cached_rules(),
+        )
+    }
+
+    fn import_sql_with_rules<F>(
+        &self,
+        sql_raw: &str,
+        preserve_tables: &[&str],
+        execution_timeout: Duration,
+        on_staging_ready: F,
+        rules: &CatalogRules,
+    ) -> Result<String, AppError>
+    where
+        F: FnOnce() -> Result<(), AppError>,
+    {
         validate_sql_import_size(sql_raw.len() as u64, MAX_SQL_IMPORT_BYTES)?;
         let sql_content = sql_raw.trim_start_matches('\u{feff}');
         Self::validate_cc_switch_sql_export(sql_content)?;
@@ -290,7 +451,7 @@ impl Database {
             source: e,
         })?;
         let temp_path = temp_file.path().to_path_buf();
-        let temp_conn =
+        let mut temp_conn =
             Connection::open(&temp_path).map_err(|e| AppError::Database(e.to_string()))?;
         // SQLite Backup copies the source database header into the destination.
         // Configure the empty staging database before creating any tables so a
@@ -348,25 +509,37 @@ impl Database {
         // can create missing tables and accidentally make a truncated file look valid.
         Self::validate_imported_schema(&temp_conn)?;
 
-        // 补齐缺失表/索引并执行迁移
-        Self::create_tables_on_conn(&temp_conn)?;
-        Self::apply_schema_migrations_on_conn(&temp_conn)?;
+        let disposition = super::compatibility::require_supported(&temp_conn, rules)?;
+        let replacement = self.admit_staging(&mut temp_conn, disposition, rules)?;
+        if disposition == super::compatibility::SchemaDisposition::Native {
+            Self::create_tables_on_conn(&temp_conn)?;
+            Self::apply_schema_migrations_on_conn(&temp_conn)?;
+        }
         // 导入和同步不经过保存时的校验：坏的自定义图标在这里清掉，不带进主库
         crate::services::provider::icon::strip_invalid_custom_icons(&temp_conn)?;
         on_staging_ready()?;
 
-        let backup_file_guard = lock_backup_file_operations();
+        let (backup_file_guard, mut route_guard) =
+            self.replacement_guards(replacement.ownership.as_ref())?;
         // Keep one main-DB guard across the safety snapshot, local-table read,
         // and final replacement so neither the rollback point nor preserved
         // device-local rows can miss writes that arrived during staging.
         let backup_path = {
             let mut main_conn = lock_conn!(self.conn);
+            replacement.check_target(&main_conn, rules)?;
             let backup_path =
                 Self::backup_database_file_from_conn(&backup_file_guard, &main_conn, &[])?;
             if !preserve_tables.is_empty() {
                 Self::restore_tables(&main_conn, &temp_conn, preserve_tables)?;
             }
-            self.replace_from_staging(&temp_conn, &mut main_conn, "替换主数据库")?;
+            replacement.check_target(&main_conn, rules)?;
+            self.replace_from_staging(
+                &temp_conn,
+                &mut main_conn,
+                replacement.ownership,
+                route_guard.as_mut(),
+                "替换主数据库",
+            )?;
             backup_path
         };
 
@@ -604,6 +777,12 @@ impl Database {
     }
 
     /// 生成一致性快照备份，返回备份文件路径（不存在主库时返回 None）
+    pub(super) fn backup_before_migration(source: &Connection) -> Result<(), AppError> {
+        let guard = lock_backup_file_operations();
+        Self::backup_database_file_from_conn(&guard, source, &[])?;
+        Ok(())
+    }
+
     pub(crate) fn backup_database_file(&self) -> Result<Option<PathBuf>, AppError> {
         let backup_file_guard = lock_backup_file_operations();
         self.backup_database_file_locked(&backup_file_guard)
@@ -941,7 +1120,7 @@ impl Database {
     }
 
     /// 导出数据库为 SQL 文本
-    fn dump_sql(conn: &Connection, skip_tables: &[&str]) -> Result<String, AppError> {
+    pub(super) fn dump_sql(conn: &Connection, skip_tables: &[&str]) -> Result<String, AppError> {
         let mut output = String::new();
         let timestamp = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
         let user_version: i64 = conn
@@ -1015,8 +1194,15 @@ impl Database {
                 .join(", ");
             let insert_prefix = format!("INSERT INTO {quoted_table} ({quoted_columns}) VALUES ");
 
+            let mut select = format!("SELECT {quoted_columns} FROM {quoted_table}");
+            if table == "settings" {
+                select.push_str(&format!(
+                    " WHERE NOT coalesce({},0)",
+                    admission::BINDING_SQL
+                ));
+            }
             let mut stmt = conn
-                .prepare(&format!("SELECT {quoted_columns} FROM {quoted_table}"))
+                .prepare(&select)
                 .map_err(|e| AppError::Database(e.to_string()))?;
             let mut rows = stmt
                 .query([])
@@ -1272,10 +1458,26 @@ impl Database {
     where
         F: FnOnce(Option<&Path>) -> Result<(), AppError>,
     {
+        self.restore_with_rules(
+            filename,
+            before_replace,
+            &super::compat_catalog::cached_rules(),
+        )
+    }
+
+    fn restore_with_rules<F>(
+        &self,
+        filename: &str,
+        before_replace: F,
+        rules: &CatalogRules,
+    ) -> Result<String, AppError>
+    where
+        F: FnOnce(Option<&Path>) -> Result<(), AppError>,
+    {
         // Security: validate filename to prevent path traversal and drive-relative paths
         Self::validate_backup_filename(filename)?;
 
-        let backup_file_guard = lock_backup_file_operations();
+        let input_guard = lock_backup_file_operations();
         let backup_dir = get_app_config_dir().join("backups");
         let backup_path = backup_dir.join(filename);
 
@@ -1287,11 +1489,6 @@ impl Database {
 
         // Open read-only before creating the safety backup. `Connection::open`
         // would recreate a source removed by retention cleanup as an empty DB.
-        let source_conn = Connection::open_with_flags(
-            &backup_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
 
         // Stage and fully validate the selected file before touching the live
         // connection. A corrupt/future-schema backup or failed migration must
@@ -1302,32 +1499,54 @@ impl Database {
         })?;
         let mut staging_conn =
             Connection::open(temp_file.path()).map_err(|e| AppError::Database(e.to_string()))?;
-        {
-            let backup = Backup::new(&source_conn, &mut staging_conn)
-                .map_err(|e| AppError::Database(e.to_string()))?;
-            Self::complete_backup(&backup, "读取数据库备份")?;
-        }
-        drop(source_conn);
+        let input = DbLocation {
+            source: Some(backup_path.clone()),
+            target: get_app_config_dir().join("cc-switch.db"),
+        };
+        super::compatibility::source_snapshot::read(&backup_path, &input, |conn| {
+            admission::backup_pages(
+                conn,
+                &mut staging_conn,
+                &input,
+                temp_file.path(),
+                admission::deadline(),
+            )
+        })?;
+        drop(input_guard);
 
         Self::validate_sqlite_integrity(&staging_conn)?;
         Self::validate_imported_schema(&staging_conn)?;
+        let disposition = super::compatibility::require_supported(&staging_conn, rules)?;
+        let replacement = self.admit_staging(&mut staging_conn, disposition, rules)?;
         Self::ensure_incremental_auto_vacuum_on_conn(&staging_conn)?;
-        Self::create_tables_on_conn(&staging_conn)?;
-        Self::apply_schema_migrations_on_conn(&staging_conn)?;
+        if disposition == super::compatibility::SchemaDisposition::Native {
+            Self::create_tables_on_conn(&staging_conn)?;
+            Self::apply_schema_migrations_on_conn(&staging_conn)?;
+        }
         Self::ensure_model_pricing_seeded_on_conn(&staging_conn)?;
         Self::validate_sqlite_integrity(&staging_conn)?;
 
         // Keep one main-DB guard across the safety snapshot and final apply so
         // the safety file exactly represents the state being replaced.
+        let (backup_file_guard, mut route_guard) =
+            self.replacement_guards(replacement.ownership.as_ref())?;
         let safety_backup = {
             let mut main_conn = lock_conn!(self.conn);
+            replacement.check_target(&main_conn, rules)?;
             let safety_backup = Self::backup_database_file_from_conn(
                 &backup_file_guard,
                 &main_conn,
                 &[backup_path.as_path()],
             )?;
             before_replace(safety_backup.as_deref())?;
-            self.replace_from_staging(&staging_conn, &mut main_conn, "恢复主数据库")?;
+            replacement.check_target(&main_conn, rules)?;
+            self.replace_from_staging(
+                &staging_conn,
+                &mut main_conn,
+                replacement.ownership,
+                route_guard.as_mut(),
+                "恢复主数据库",
+            )?;
             safety_backup
         };
         let safety_id = safety_backup

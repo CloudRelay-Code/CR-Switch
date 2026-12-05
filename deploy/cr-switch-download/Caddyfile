@@ -1,0 +1,45 @@
+cr-switch-download.cloudrelay.cn {
+	root * /mnt/data/cloudrelay-app-mirror/public/cr-switch
+
+	@catalog path /database/compatibility-v1.json
+	handle @catalog {
+		header Cache-Control "no-cache"
+		rewrite * /.catalog-current/compatibility-v1.json
+		file_server
+	}
+
+	handle /latest.json {
+		header Cache-Control "no-cache"
+		rewrite * /.app-current/latest.json
+		file_server
+	}
+
+	handle / {
+		header Cache-Control "no-cache"
+		rewrite * /.app-current/index.html
+		file_server
+	}
+
+	handle /releases/ {
+		header Cache-Control "no-cache"
+		rewrite * /.app-current/releases.html
+		file_server
+	}
+
+	@releasepage path_regexp releasepage ^/releases/([0-9]+\.[0-9]+\.[0-9]+)/$
+	handle @releasepage {
+		header Cache-Control "public, max-age=31536000, immutable"
+		rewrite * /releases/{re.releasepage.1}/index.html
+		file_server
+	}
+
+	@files path /files/apps/* /files/database/*
+	handle @files {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		respond 404
+	}
+}

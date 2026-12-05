@@ -20,6 +20,7 @@ use super::{
     ProxyError,
 };
 use crate::database::Database;
+use crate::sync_utils::MutexExt;
 use axum::{
     extract::DefaultBodyLimit,
     middleware,
@@ -28,8 +29,8 @@ use axum::{
 };
 use hyper_util::rt::TokioIo;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
-use tokio::sync::{oneshot, RwLock};
+use std::sync::{Arc, Mutex};
+use tokio::sync::{oneshot, watch, RwLock};
 use tokio::task::JoinHandle;
 
 /// 代理服务器状态（共享）
@@ -55,10 +56,28 @@ pub struct ProxyState {
     pub failover_manager: Arc<FailoverSwitchManager>,
 }
 
+// The accept task polls the socket briefly under this mutex. A synchronous SQLite
+// replacement can therefore release the old port even on a single-thread runtime.
+struct BoundListener {
+    socket: tokio::net::TcpListener,
+    _registration: super::http_client::ActiveProxyListenerGuard,
+}
+
+async fn accept(
+    listener: &Mutex<Option<BoundListener>>,
+) -> Option<std::io::Result<(tokio::net::TcpStream, SocketAddr)>> {
+    futures::future::poll_fn(|cx| match listener.lock_recover().as_ref() {
+        Some(listener) => listener.socket.poll_accept(cx).map(Some),
+        None => std::task::Poll::Ready(None),
+    })
+    .await
+}
+
 /// 代理HTTP服务器
 pub struct ProxyServer {
     config: ProxyConfig,
     state: ProxyState,
+    listener: Arc<Mutex<Option<BoundListener>>>,
     shutdown_tx: Arc<RwLock<Option<oneshot::Sender<()>>>>,
     /// 服务器任务句柄，用于等待服务器实际关闭
     server_handle: Arc<RwLock<Option<JoinHandle<()>>>>,
@@ -100,6 +119,7 @@ impl ProxyServer {
         Self {
             config,
             state,
+            listener: Arc::default(),
             shutdown_tx: Arc::new(RwLock::new(None)),
             server_handle: Arc::new(RwLock::new(None)),
         }
@@ -137,6 +157,11 @@ impl ProxyServer {
             actual_port,
         );
 
+        *self.listener.lock_recover() = Some(BoundListener {
+            socket: listener,
+            _registration: active_listener_guard,
+        });
+
         // 保存关闭句柄
         *self.shutdown_tx.write().await = Some(shutdown_tx);
 
@@ -153,82 +178,43 @@ impl ProxyServer {
         // 启动服务器 — 使用手动 hyper HTTP/1.1 accept loop
         // 开启 preserve_header_case 以捕获客户端请求头的原始大小写
         let state = self.state.clone();
+        let listener = self.listener.clone();
+        let mut replaced = state.db.route_lifecycle.replacements();
         let handle = tokio::spawn(async move {
-            let _active_listener_guard = active_listener_guard;
             let mut shutdown_rx = shutdown_rx;
             loop {
                 tokio::select! {
-                    result = listener.accept() => {
+                    biased;
+                    _ = replaced.changed() => break,
+                    _ = &mut shutdown_rx => break,
+                    result = accept(&listener) => {
                         let (stream, remote_addr) = match result {
-                            Ok(v) => v,
-                            Err(e) => {
+                            None => break,
+                            Some(Ok(v)) => v,
+                            Some(Err(e)) => {
                                 log::error!("[{SRV}] accept 失败: {e}", SRV = log_srv::ACCEPT_ERR);
                                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                                 continue;
                             }
                         };
 
-                        let app = app.clone();
+                        let mut closed = replaced.clone();
+                        let connection = serve_connection(
+                            stream, remote_addr, app.clone(), state.db.route_lifecycle.clone(), closed.clone(),
+                        );
                         tokio::spawn(async move {
-                            let conn_addrs = browser_guard::ConnectionAddrs {
-                                remote: remote_addr,
-                                local: stream.local_addr().ok(),
-                            };
-
-                            // Peek raw TCP bytes to capture original header casing
-                            // before hyper parses (and lowercases) the header names.
-                            let original_cases = {
-                                let mut peek_buf = vec![0u8; 8192];
-                                match stream.peek(&mut peek_buf).await {
-                                    Ok(n) => {
-                                        let cases = super::hyper_client::OriginalHeaderCases::from_raw_bytes(&peek_buf[..n]);
-                                        log::debug!(
-                                            "[ProxyServer] Peeked {} bytes, captured {} header casings",
-                                            n, cases.cases.len()
-                                        );
-                                        cases
-                                    }
-                                    Err(e) => {
-                                        log::debug!("[ProxyServer] peek failed (non-fatal): {e}");
-                                        super::hyper_client::OriginalHeaderCases::default()
-                                    }
-                                }
-                            };
-
-                            // service_fn 将 axum Router（tower::Service）桥接到 hyper
-                            let service = hyper::service::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
-                                let mut router = app.clone();
-                                let cases = original_cases.clone();
-                                async move {
-                                    // 将 hyper::body::Incoming 转为 axum::body::Body，保留 extensions
-                                    let (mut parts, body) = req.into_parts();
-
-                                    // Insert our own header case map alongside hyper's internal one
-                                    parts.extensions.insert(cases);
-                                    parts.extensions.insert(conn_addrs);
-
-                                    let body = axum::body::Body::new(body);
-                                    let axum_req = http::Request::from_parts(parts, body);
-                                    <Router as tower::Service<http::Request<axum::body::Body>>>::call(&mut router, axum_req).await
-                                }
-                            });
-
-                            if let Err(e) = hyper::server::conn::http1::Builder::new()
-                                .preserve_header_case(true)
-                                .serve_connection(TokioIo::new(stream), service)
-                                .await
-                            {
-                                // Connection reset / broken pipe 等在代理场景下很常见，debug 级别
-                                log::debug!("[{SRV}] connection error: {e}", SRV = log_srv::CONN_ERR);
+                            // An established keep-alive socket also belongs to the old database.
+                            tokio::select! {
+                                biased;
+                                _ = closed.changed() => {},
+                                _ = connection => {},
                             }
                         });
-                    }
-                    _ = &mut shutdown_rx => {
-                        break;
                     }
                 }
             }
 
+            listener.lock_recover().take();
             // 服务器停止后更新状态
             state.status.write().await.running = false;
             *state.start_time.write().await = None;
@@ -242,6 +228,18 @@ impl ProxyServer {
             port: actual_port,
             started_at: chrono::Utc::now().to_rfc3339(),
         })
+    }
+
+    pub(crate) fn client_origin(&self) -> Option<String> {
+        let listener = self.listener.lock_recover();
+        let port = listener.as_ref()?.socket.local_addr().ok()?.port();
+        let host = crate::settings::get_proxy_client_host()
+            .unwrap_or_else(|| self.config.listen_address.clone());
+        Some(crate::services::proxy::proxy_origin(&host, port))
+    }
+
+    pub(crate) fn release_listener(&self) {
+        self.listener.lock_recover().take();
     }
 
     pub async fn stop(&self) -> Result<(), ProxyError> {
@@ -476,6 +474,112 @@ impl ProxyServer {
     }
 }
 
+// A streaming response is still using the outgoing database after its headers
+// have been returned. Forward frames, trailers and size hints unchanged.
+struct RoutedBody {
+    body: axum::body::Body,
+    _generation: tokio::sync::OwnedRwLockReadGuard<()>,
+}
+
+impl hyper::body::Body for RoutedBody {
+    type Data = bytes::Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        std::pin::Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.body.size_hint()
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+}
+
+async fn serve_connection(
+    stream: tokio::net::TcpStream,
+    remote_addr: SocketAddr,
+    app: Router,
+    lifecycle: Arc<super::route_lifecycle::RouteLifecycle>,
+    closed: watch::Receiver<()>,
+) {
+    let conn_addrs = browser_guard::ConnectionAddrs {
+        remote: remote_addr,
+        local: stream.local_addr().ok(),
+    };
+
+    // Peek raw TCP bytes to capture original header casing
+    // before hyper parses (and lowercases) the header names.
+    let original_cases = {
+        let mut peek_buf = vec![0u8; 8192];
+        match stream.peek(&mut peek_buf).await {
+            Ok(n) => {
+                let cases =
+                    super::hyper_client::OriginalHeaderCases::from_raw_bytes(&peek_buf[..n]);
+                log::debug!(
+                    "[ProxyServer] Peeked {} bytes, captured {} header casings",
+                    n,
+                    cases.cases.len()
+                );
+                cases
+            }
+            Err(e) => {
+                log::debug!("[ProxyServer] peek failed (non-fatal): {e}");
+                super::hyper_client::OriginalHeaderCases::default()
+            }
+        }
+    };
+
+    // service_fn 将 axum Router（tower::Service）桥接到 hyper
+    let service = hyper::service::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+        let mut router = app.clone();
+        let cases = original_cases.clone();
+        let lifecycle = lifecycle.clone();
+        let closed = closed.clone();
+        async move {
+            let generation = lifecycle.generation().await;
+            if closed.has_changed().unwrap_or(true) {
+                // The outer connection task closes this socket on replacement.
+                return futures::future::pending().await;
+            }
+            // 将 hyper::body::Incoming 转为 axum::body::Body，保留 extensions
+            let (mut parts, body) = req.into_parts();
+
+            // Insert our own header case map alongside hyper's internal one
+            parts.extensions.insert(cases);
+            parts.extensions.insert(conn_addrs);
+
+            let body = axum::body::Body::new(body);
+            let axum_req = http::Request::from_parts(parts, body);
+            let response = <Router as tower::Service<http::Request<axum::body::Body>>>::call(
+                &mut router,
+                axum_req,
+            )
+            .await?;
+            Ok::<_, std::convert::Infallible>(response.map(|body| {
+                axum::body::Body::new(RoutedBody {
+                    body,
+                    _generation: generation,
+                })
+            }))
+        }
+    });
+
+    if let Err(e) = hyper::server::conn::http1::Builder::new()
+        .preserve_header_case(true)
+        .serve_connection(TokioIo::new(stream), service)
+        .await
+    {
+        // Connection reset / broken pipe 等在代理场景下很常见，debug 级别
+        log::debug!("[{SRV}] connection error: {e}", SRV = log_srv::CONN_ERR);
+    }
+}
+
 /// 监听地址 + 端口拼成 SocketAddr。不能拼字符串再 parse：裸 IPv6（`::1`）拼出来是
 /// `::1:15721`，`SocketAddr` 只认 `[::1]:15721`（#9743）。方括号写法也收；`localhost`
 /// 是旧库可能留下的值，按 IPv4 回环处理（设置页保存时也是这么改写的）。
@@ -503,6 +607,50 @@ mod tests {
     use axum::http::{header, HeaderMap, StatusCode};
     use serde_json::{json, Value};
     use tokio::sync::Mutex;
+
+    #[tokio::test]
+    async fn database_replacement_waits_for_the_streamed_response_body() {
+        use futures::StreamExt;
+        let db = Arc::new(Database::memory().unwrap());
+        let lifecycle = db.route_lifecycle.clone();
+        let release = Arc::new(tokio::sync::Notify::new());
+        let finish = release.clone();
+        let router = Router::new().route(
+            "/stream",
+            get(move || {
+                let finish = finish.clone();
+                async move {
+                    let body = futures::stream::iter([Ok::<_, std::convert::Infallible>(
+                        bytes::Bytes::from_static(b"one"),
+                    )])
+                    .chain(futures::stream::once(async move {
+                        finish.notified().await;
+                        Ok(bytes::Bytes::from_static(b"two"))
+                    }));
+                    axum::body::Body::from_stream(body)
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let connection = tokio::spawn(async move {
+            let (stream, peer) = listener.accept().await.unwrap();
+            let replaced = lifecycle.replacements();
+            serve_connection(stream, peer, router, lifecycle, replaced).await;
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let mut response = client
+            .get(format!("http://{address}/stream"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.chunk().await.unwrap().unwrap(), "one");
+        assert!(db.route_lifecycle.begin_replacement(&db).is_err());
+        release.notify_one();
+        assert_eq!(response.bytes().await.unwrap(), "two");
+        assert!(db.route_lifecycle.begin_replacement(&db).is_ok());
+        connection.abort();
+    }
 
     #[derive(Debug)]
     struct CapturedRequest {

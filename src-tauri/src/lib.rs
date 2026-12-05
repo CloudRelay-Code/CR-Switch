@@ -19,6 +19,7 @@ mod config;
 mod copilot_config;
 mod copilot_vscode;
 mod database;
+mod database_startup;
 mod deeplink;
 mod dsh_config;
 mod error;
@@ -554,7 +555,7 @@ pub fn run() {
                 log::info!("收到窗口关闭请求: label={}", window.label());
                 // 数据库版本过新的恢复模式下没有托盘可唤回，关闭即退出，避免应用隐身后台
                 let in_db_recovery = crate::init_status::get_init_error()
-                    .map(|p| p.kind.as_deref() == Some("db_version_too_new"))
+                    .map(|p| p.is_database_recovery())
                     .unwrap_or(false);
                 if in_db_recovery {
                     api.prevent_close();
@@ -595,7 +596,11 @@ pub fn run() {
 
             // 预先刷新 Store 覆盖配置，确保后续路径读取正确（日志/数据库等）
             app_store::refresh_app_config_dir_override(app.handle());
-            cc_profile::prepare()?;
+            let mut database_rules = database_startup::StartupRules::new();
+            if let Err(payload) = database_rules.run(cc_profile::prepare_with_rules) {
+                database_startup::show_issue(app.handle(), *payload);
+                return Ok(());
+            }
             panic_hook::init_app_config_dir(crate::config::get_app_config_dir());
 
             // 初始化日志（输出到 <app_config_dir>/logs/cc-switch.log）
@@ -692,59 +697,11 @@ pub fn run() {
                 None
             };
 
-            // 现在创建数据库（包含 Schema 迁移）
-            //
-            // 说明：从 v3.8.* 升级的用户通常会走到这里的 SQLite schema 迁移，
-            // 若迁移失败（数据库损坏/权限不足/user_version 过新等），需要给用户明确提示，
-            // 否则表现可能只是“应用打不开/闪退”。
-            //
-            // 预检：数据库版本过新时，必须先于任何 schema 写操作（create_tables 内含
-            // DROP/ALTER 等 DDL）进入恢复界面，避免旧应用对读不懂的更新版 DB 落写。
-            match crate::database::Database::stored_user_version_exceeds_supported(&db_path) {
-                Ok(Some(version)) => {
-                    log::warn!("数据库版本过新（v{version}），引导用户在应用内升级应用");
-                    crate::init_status::set_init_error(crate::init_status::InitErrorPayload {
-                        path: db_path.display().to_string(),
-                        error: format!(
-                            "数据库版本过新（{version}），当前应用仅支持 {}，请升级应用后再尝试。",
-                            crate::database::SCHEMA_VERSION
-                        ),
-                        kind: Some("db_version_too_new".to_string()),
-                        db_version: Some(version),
-                        supported_version: Some(crate::database::SCHEMA_VERSION),
-                    });
-                    // 主窗口默认 visible:false，恢复界面必须强制显示
-                    if let Some(window) = app.get_webview_window("main") {
-                        #[cfg(target_os = "windows")]
-                        {
-                            let _ = window.set_skip_taskbar(false);
-                        }
-                        window_fit::fit_to_work_area(&window);
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
+            let db = match database_rules.run(database::Database::init_for_startup_with_rules) {
+                Ok(db) => Arc::new(db),
+                Err(payload) => {
+                    database_startup::show_issue(app.handle(), *payload);
                     return Ok(());
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    log::warn!("预检数据库版本失败，继续正常初始化流程: {e}");
-                }
-            }
-
-            let db = loop {
-                match crate::database::Database::init() {
-                    Ok(db) => break Arc::new(db),
-                    Err(e) => {
-                        log::error!("Failed to init database: {e}");
-
-                        if !show_database_init_error_dialog(app.handle(), &db_path, &e.to_string())
-                        {
-                            log::info!("用户选择退出程序");
-                            std::process::exit(1);
-                        }
-
-                        log::info!("用户选择重试初始化数据库");
-                    }
                 }
             };
 
@@ -790,6 +747,21 @@ pub fn run() {
             }
 
             let app_state = AppState::new(db);
+            match crate::mode::ownership::prepare(&app_state) {
+                Ok(deferred) => init_status::set_deferred_routes(deferred),
+                Err(error) => {
+                    let path = db_path.display().to_string();
+                    database_startup::show_issue(app.handle(), init_status::InitErrorPayload {
+                        path: path.clone(),
+                        target_path: Some(path),
+                        kind: Some("database_recovery".into()),
+                        reason: Some("open_failed".into()),
+                        error: error.to_string(),
+                        ..Default::default()
+                    });
+                    return Ok(());
+                }
+            }
 
             // 设置 AppHandle 用于代理故障转移时的 UI 更新
             app_state.proxy_service.set_app_handle(app.handle().clone());
@@ -798,7 +770,10 @@ pub fn run() {
             // 要在任何写客户端文件的启动步骤之前。
             crate::mode::operation::recover_on_startup(&app_state.db);
             // 上次退出或崩溃前没来得及删的 Claude 空值墓碑（切换时给开着的会话写的）接着删
-            crate::services::provider::claude_direct::resume_tombstone_sweep();
+            if crate::mode::ownership::allows_automatic_route_writes(&app_state.db, &AppType::Claude)
+                .unwrap_or(false) {
+                crate::services::provider::claude_direct::resume_tombstone_sweep();
+            }
 
             // ============================================================
             // 按表独立判断的导入逻辑（各类数据独立检查，互不影响）
@@ -1428,13 +1403,11 @@ pub fn run() {
 
                 // 必须排在 auto-extract 之前：先把历史泄漏进 Gemini 共享片段的凭据
                 // 清干净，否则紧接着的提取会基于被污染的 live 再写一遍。
-                if let Err(e) =
-                    crate::services::provider::ProviderService::scrub_leaked_gemini_common_config(
-                        &state,
-                    )
-                    .await
-                {
-                    log::warn!("清理 Gemini 通用配置泄漏凭据失败: {e}");
+                if crate::mode::ownership::allows_automatic_route_writes(&state.db, &AppType::Gemini)
+                    .unwrap_or(false) {
+                    if let Err(e) = crate::services::provider::ProviderService::scrub_leaked_gemini_common_config(&state).await {
+                        log::warn!("清理 Gemini 通用配置泄漏凭据失败: {e}");
+                    }
                 }
 
                 initialize_common_config_snippets(&state);
@@ -1637,6 +1610,8 @@ pub fn run() {
             commands::pick_directory,
             commands::open_external,
             commands::get_init_error,
+            commands::get_db_recovery_notice,
+            commands::open_startup_database_folder,
             commands::get_migration_result,
             commands::get_skills_migration_result,
             commands::open_app_config_folder,
@@ -2134,14 +2109,18 @@ pub async fn cleanup_before_exit(app_handle: &tauri::AppHandle) {
         crate::mode::controller::detach_all(state.inner()).await;
         // 切换后几秒内退出：给开着的 Claude Code 会话写的空值墓碑现在删掉（刚写的最多等 3 秒），
         // 不留到下次启动
-        let _ = tokio::task::spawn_blocking(
-            crate::services::provider::claude_direct::finish_tombstones_before_exit,
-        )
-        .await;
+        if crate::mode::ownership::allows_automatic_route_writes(&state.db, &AppType::Claude)
+            .unwrap_or(false)
+        {
+            let _ = tokio::task::spawn_blocking(
+                crate::services::provider::claude_direct::finish_tombstones_before_exit,
+            )
+            .await;
+        }
         if let Err(error) = state.db.run_blocking(|db| db.checkpoint_wal()).await {
             log::warn!("退出时 WAL checkpoint 失败: {error}");
         }
-        log::info!("退出清理完成：客户端已指回直连，代理已停止");
+        log::info!("退出清理完成");
     }
 }
 
@@ -2353,73 +2332,6 @@ fn show_migration_error_dialog(app: &tauri::AppHandle, error: &str) -> bool {
 
     // 使用 blocking_show 同步等待用户响应
     // OkCancelCustom: 第一个按钮（重试）返回 true，第二个按钮（退出）返回 false
-    let contact = startup_author_contact();
-    app.dialog()
-        .message(format!("{message}\n\n{contact}"))
-        .title(title)
-        .kind(MessageDialogKind::Error)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            retry_text.to_string(),
-            exit_text.to_string(),
-        ))
-        .blocking_show()
-}
-
-/// 显示数据库初始化/Schema 迁移失败对话框
-/// 返回 true 表示用户选择重试，false 表示用户选择退出
-fn show_database_init_error_dialog(
-    app: &tauri::AppHandle,
-    db_path: &std::path::Path,
-    error: &str,
-) -> bool {
-    let title = if is_chinese_locale() {
-        "数据库初始化失败"
-    } else {
-        "Database Initialization Failed"
-    };
-
-    let releases = format!("{}/releases", REPOSITORY_URL.trim_end());
-    let message = if is_chinese_locale() {
-        format!(
-            "初始化数据库或迁移数据库结构时发生错误：\n\n{error}\n\n\
-            数据库文件路径：\n{db}\n\n\
-            您的数据尚未丢失，应用不会自动删除数据库文件。\n\
-            常见原因包括：数据库版本过新、文件损坏、权限不足、磁盘空间不足等。\n\n\
-            建议：\n\
-            1) 先备份整个配置目录（包含 cc-switch.db）\n\
-            2) 如果提示“数据库版本过新”，可在 CR-Switch 发布页查找兼容版本：{releases}\n\
-            3) 如果刚升级出现异常，可回退旧版本导出/备份后再升级\n\n\
-            点击「重试」重新尝试初始化\n\
-            点击「退出」关闭程序",
-            db = db_path.display()
-        )
-    } else {
-        format!(
-            "An error occurred while initializing or migrating the database:\n\n{error}\n\n\
-            Database file path:\n{db}\n\n\
-            Your data is NOT lost - the app will not delete the database automatically.\n\
-            Common causes include: newer database version, corrupted file, permission issues, or low disk space.\n\n\
-            Suggestions:\n\
-            1) Back up the entire config directory (including cc-switch.db)\n\
-            2) If the database is newer, check CR-Switch releases for a compatible build: {releases}\n\
-            3) If this happened right after upgrading, consider rolling back to export/backup then upgrade again\n\n\
-            Click 'Retry' to attempt initialization again\n\
-            Click 'Exit' to close the program",
-            db = db_path.display()
-        )
-    };
-
-    let retry_text = if is_chinese_locale() {
-        "重试"
-    } else {
-        "Retry"
-    };
-    let exit_text = if is_chinese_locale() {
-        "退出"
-    } else {
-        "Exit"
-    };
-
     let contact = startup_author_contact();
     app.dialog()
         .message(format!("{message}\n\n{contact}"))

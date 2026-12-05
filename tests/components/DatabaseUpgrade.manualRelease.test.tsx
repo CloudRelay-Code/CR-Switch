@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { exit } from "@tauri-apps/plugin-process";
 import { DatabaseUpgrade } from "@/components/DatabaseUpgrade";
@@ -21,6 +21,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 describe("manual database recovery", () => {
+  beforeEach(() => vi.clearAllMocks());
   it("shows versions and recovery actions without querying the updater", async () => {
     render(
       <DatabaseUpgrade
@@ -44,12 +45,86 @@ describe("manual database recovery", () => {
       screen.getByRole("button", { name: en.dbUpgrade.openReleases }),
     );
     expect(invoke).toHaveBeenCalledWith("open_external", {
-      url: "https://github.com/CloudRelay-Code/CR-Switch/releases",
+      url: "https://cloudrelay.cn/downloads#software-cr-switch",
     });
     await userEvent.click(
       screen.getByRole("button", { name: en.dbUpgrade.quit }),
     );
     expect(exit).toHaveBeenCalledWith(0);
     expect(invoke).toHaveBeenCalledTimes(2);
+  });
+  it("opens the source or destination recorded by the backend", async () => {
+    const user = userEvent.setup();
+    render(
+      <DatabaseUpgrade
+        payload={{
+          kind: "database_recovery",
+          reason: "unsupported_schema",
+          path: "/legacy/cc-switch.db",
+          source_path: "/legacy/cc-switch.db",
+          target_path: "/crs/cc-switch.db",
+          db_version: 30,
+          supported_version: 29,
+        }}
+      />,
+    );
+    expect(screen.getByText(/verified v30/i)).toBeVisible();
+    expect(screen.getByText("/legacy/cc-switch.db")).toBeVisible();
+    expect(screen.getByText("/crs/cc-switch.db")).toBeVisible();
+    expect(invoke).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: /open source folder/i }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /open destination folder/i }),
+    );
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ["open_startup_database_folder", { side: "source" }],
+      ["open_startup_database_folder", { side: "target" }],
+    ]);
+  });
+
+  it("starts one retry for a locked database", async () => {
+    const user = userEvent.setup();
+    vi.mocked(invoke).mockResolvedValueOnce(true);
+    render(
+      <DatabaseUpgrade
+        payload={{
+          kind: "database_recovery",
+          reason: "database_busy",
+          path: "/crs/cc-switch.db",
+          target_path: "/crs/cc-switch.db",
+        }}
+      />,
+    );
+    expect(screen.getByText(/close the application/i)).toBeVisible();
+    await user.dblClick(
+      screen.getByRole("button", { name: /recheck and restart/i }),
+    );
+    expect(vi.mocked(invoke).mock.calls).toEqual([["restart_app"]]);
+  });
+
+  it("lets the user retry again when restarting fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(invoke)
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce(true);
+    render(
+      <DatabaseUpgrade
+        payload={{
+          kind: "database_recovery",
+          reason: "backup_failed",
+          path: "/crs/cc-switch.db",
+        }}
+      />,
+    );
+    const restart = screen.getByRole("button", {
+      name: /recheck and restart/i,
+    });
+    await user.click(restart);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(restart).toBeEnabled();
+    await user.click(restart);
+    expect(restart).toBeDisabled();
   });
 });

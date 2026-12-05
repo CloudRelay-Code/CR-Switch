@@ -35,7 +35,7 @@ describe("CR-Switch about page", () => {
     );
     expect(api.openExternal).toHaveBeenCalledTimes(1);
     expect(api.openExternal).toHaveBeenCalledWith(
-      "https://github.com/CloudRelay-Code/CR-Switch/releases",
+      "https://cloudrelay.cn/downloads#software-cr-switch",
     );
   });
 
@@ -53,7 +53,7 @@ describe("CR-Switch about page", () => {
     );
     expect(api.openExternal).toHaveBeenCalledTimes(1);
     expect(api.openExternal).toHaveBeenCalledWith(
-      "https://github.com/CloudRelay-Code/CR-Switch/releases",
+      "https://cloudrelay.cn/downloads#software-cr-switch",
     );
     expect(update.install).not.toHaveBeenCalled();
   });

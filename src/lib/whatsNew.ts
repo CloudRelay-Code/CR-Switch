@@ -1,4 +1,4 @@
-import { REPOSITORY_URL } from "@/lib/crSwitch";
+import { RELEASES_URL, REPOSITORY_URL } from "@/lib/crSwitch";
 import { compareVersions } from "@/lib/version";
 
 /**
@@ -94,8 +94,10 @@ export function changelogUrl(
   language: WhatsNewLanguage,
   version?: string,
 ): string {
+  if (!version || compareVersions(version, "4.0.49") >= 0) {
+    return RELEASES_URL;
+  }
   const docs = `${REPOSITORY_URL}/blob/main`;
-  if (!version) return `${docs}/CHANGELOG.md`;
   const locale = language === "zh-TW" ? "zh" : language;
   return `${docs}/docs/release-notes/v${version}-${locale}.md`;
 }

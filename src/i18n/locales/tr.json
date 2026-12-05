@@ -2955,9 +2955,27 @@
     "description": "Yapılandırma klasörünü yedekleyin, ardından bu veritabanını destekleyen bir sürüm bulmak için CR-Switch sürümlerini açın.",
     "versionInfo": "Veritabanı v{{db}} · Uygulama v{{supported}}'yi destekliyor",
     "dbPath": "Veritabanı dosyası",
-    "openReleases": "Sürümler sayfasını aç",
+    "openReleases": "CR-Switch indir",
     "openConfigDir": "Yapılandırma klasörünü aç",
-    "quit": "Çık"
+    "quit": "Çık",
+    "recoveryTitle": "Veritabanı kurtarma",
+    "unsupported_schema": "Veritabanı doğrulanmış bir biçimle eşleşmiyor. Özgün dosyayı saklayıp yeniden denetleyin veya uyumlu bir CRS sürümü indirin.",
+    "database_busy": "Bu veritabanını kullanan uygulamayı kapatıp yeniden denetleyin.",
+    "backup_failed": "Tam yedek kaydedilemedi veya doğrulanamadı. Yedek klasörünü kontrol edin.",
+    "permission_denied": "Kaynak için okuma ve CRS klasörü için yazma izinlerini kontrol edin.",
+    "disk_full": "Veritabanını veya yedeği içeren diskte yer açın.",
+    "damaged_database": "Bütünlük denetimi başarısız oldu. Özgün dosyayı ve yedekleri saklayıp destekle iletişime geçin.",
+    "open_failed": "CRS veritabanını açamadı. Aşağıdaki dosyayı ve klasörü kontrol edin.",
+    "formatInfo": "Veritabanı v{{db}} · Yeni veritabanları v{{supported}} kullanır · Doğrulanmış v30 biçimleri desteklenir",
+    "sourceFile": "Kaynak veritabanı",
+    "targetFile": "CRS veritabanı",
+    "openSource": "Kaynak klasörü aç",
+    "openDestination": "Hedef klasörü aç",
+    "recheck": "Denetle ve yeniden başlat",
+    "actionError": "İşlem tamamlanamadı. Yeniden deneyin.",
+    "rulesUnavailable": "Yeni kurallar doğrulanamadı. CRS yerel kuralları kullanıyor.",
+    "takeoverNotice": "Veriler kurtarıldı. {{apps}} yönlendirmesini yönetmek için her istemcinin sağlayıcı sayfasında yönlendirmeyi açın.",
+    "directory_conflict": "CRS için ayrı bir veri klasörü seçip yeniden deneyin."
   },
   "errors": {
     "usage_query_failed": "Kullanım sorgusu başarısız oldu",
@@ -4520,6 +4538,7 @@
     "viewUsage": "Bu uygulamanın kullanımını görüntüle"
   },
   "mode": {
+    "takeoverDeferred": "Vekil sunucu ayarlarınız kaydedildi. Bu istemciyi yönetmek için yerel yönlendirmeyi etkinleştirin.",
     "tabsLabel": "Bağlantı modu",
     "names": {
       "direct": "Doğrudan",

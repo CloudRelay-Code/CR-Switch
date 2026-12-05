@@ -3026,9 +3026,27 @@
     "description": "Sichern Sie den Konfigurationsordner und suchen Sie auf der Release-Seite von CR-Switch nach einer Version, die diese Datenbank unterstützt.",
     "versionInfo": "Datenbank v{{db}} · App unterstützt v{{supported}}",
     "dbPath": "Datenbankdatei",
-    "openReleases": "Releases-Seite öffnen",
+    "openReleases": "CR-Switch herunterladen",
     "openConfigDir": "Konfigurationsordner öffnen",
-    "quit": "Beenden"
+    "quit": "Beenden",
+    "recoveryTitle": "Datenbankwiederherstellung",
+    "unsupported_schema": "Die Datenbank entspricht keinem geprüften Format. Bewahren Sie die Datei auf und prüfen Sie erneut oder laden Sie eine kompatible CRS-Version herunter.",
+    "database_busy": "Schließen Sie die Anwendung, die diese Datenbank verwendet, und prüfen Sie erneut.",
+    "backup_failed": "Die Sicherung konnte nicht gespeichert und geprüft werden. Prüfen Sie den Sicherungsordner.",
+    "permission_denied": "Prüfen Sie die Leserechte für die Quelle und die Schreibrechte für den CRS-Ordner.",
+    "disk_full": "Geben Sie Speicherplatz auf dem Laufwerk der Datenbank oder Sicherung frei.",
+    "damaged_database": "Die Integritätsprüfung ist fehlgeschlagen. Bewahren Sie die Datei und Sicherungen auf und kontaktieren Sie den Support.",
+    "open_failed": "CRS konnte die Datenbank nicht öffnen. Prüfen Sie die angezeigte Datei und den Ordner.",
+    "formatInfo": "Datenbank v{{db}} · Neue Datenbanken verwenden v{{supported}} · Geprüfte v30-Formate werden unterstützt",
+    "sourceFile": "Quelldatenbank",
+    "targetFile": "CRS-Datenbank",
+    "openSource": "Quellordner öffnen",
+    "openDestination": "Zielordner öffnen",
+    "recheck": "Erneut prüfen und neu starten",
+    "actionError": "Die Aktion konnte nicht abgeschlossen werden. Versuchen Sie es erneut.",
+    "rulesUnavailable": "Neue Regeln konnten nicht geprüft werden. CRS verwendet die lokalen Regeln.",
+    "takeoverNotice": "Daten wiederhergestellt. Aktivieren Sie das Routing für {{apps}} auf der Anbieter-Seite des jeweiligen Clients.",
+    "directory_conflict": "Wählen Sie einen separaten Datenordner für CRS und versuchen Sie es erneut."
   },
   "errors": {
     "usage_query_failed": "Nutzungsabfrage fehlgeschlagen",
@@ -4591,6 +4609,7 @@
     "viewUsage": "Nutzung dieser App ansehen"
   },
   "mode": {
+    "takeoverDeferred": "Ihre Proxy-Einstellungen sind gespeichert. Aktivieren Sie das lokale Routing, um diesen Client mit CR-Switch zu verwalten.",
     "tabsLabel": "Verbindungsmodus",
     "names": {
       "direct": "Direkt",

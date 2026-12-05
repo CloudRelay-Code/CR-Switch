@@ -32,11 +32,14 @@ impl Database {
     ///
     /// 从 claude 行读取（三行镜像一致）
     pub async fn get_global_proxy_config(&self) -> Result<GlobalProxyConfig, AppError> {
-        self.run_blocking(move |db| db.get_global_proxy_config_sync())
+        self.run_blocking(move |db| db.get_global_proxy_config_sync(true))
             .await
     }
 
-    fn get_global_proxy_config_sync(&self) -> Result<GlobalProxyConfig, AppError> {
+    fn get_global_proxy_config_sync(
+        &self,
+        ensure_rows: bool,
+    ) -> Result<GlobalProxyConfig, AppError> {
         // 使用 block 限制 conn 的作用域，避免跨 await 持有锁
         let result = {
             let conn = lock_conn!(self.conn);
@@ -56,20 +59,23 @@ impl Database {
         };
         // conn 已在 block 结束时释放
 
-        match result {
-            Ok(config) => Ok(config),
+        let original = match result {
+            Ok(config) => config,
             Err(rusqlite::Error::QueryReturnedNoRows) => {
                 // 如果不存在，创建默认配置
-                self.init_proxy_config_rows()?;
-                Ok(GlobalProxyConfig {
+                if ensure_rows && crate::mode::ownership::scoped(self).is_none() {
+                    self.init_proxy_config_rows()?;
+                }
+                GlobalProxyConfig {
                     proxy_enabled: false,
                     listen_address: "127.0.0.1".to_string(),
                     listen_port: 15722,
                     enable_logging: true,
-                })
+                }
             }
-            Err(e) => Err(AppError::Database(e.to_string())),
-        }
+            Err(e) => return Err(AppError::Database(e.to_string())),
+        };
+        crate::mode::ownership::effective_config(self, original)
     }
 
     /// 更新全局代理配置（镜像写三行）
@@ -82,6 +88,9 @@ impl Database {
     }
 
     fn update_global_proxy_config_sync(&self, config: GlobalProxyConfig) -> Result<(), AppError> {
+        if crate::mode::ownership::save_local_config(self, &config)? {
+            return Ok(());
+        }
         let conn = lock_conn!(self.conn);
 
         conn.execute(
@@ -90,7 +99,8 @@ impl Database {
                 listen_address = ?2,
                 listen_port = ?3,
                 enable_logging = ?4,
-                updated_at = datetime('now')",
+                updated_at = datetime('now')
+             WHERE app_type IN ('claude', 'codex', 'gemini', 'grokbuild')",
             rusqlite::params![
                 if config.proxy_enabled { 1 } else { 0 },
                 config.listen_address,
@@ -264,6 +274,7 @@ impl Database {
     }
 
     fn update_proxy_config_for_app_sync(&self, config: AppProxyConfig) -> Result<(), AppError> {
+        let can_mirror = crate::mode::ownership::scoped(self).is_none();
         let conn = lock_conn!(self.conn);
         let previous_failover = conn
             .query_row(
@@ -275,7 +286,7 @@ impl Database {
 
         conn.execute(
             "UPDATE proxy_config SET
-                enabled = ?2,
+                enabled = CASE WHEN ?13 THEN ?2 ELSE enabled END,
                 auto_failover_enabled = ?3,
                 max_retries = ?4,
                 streaming_first_byte_timeout = ?5,
@@ -301,6 +312,7 @@ impl Database {
                 config.circuit_timeout_seconds as i32,
                 config.circuit_error_rate_threshold,
                 config.circuit_min_requests as i32,
+                can_mirror,
             ],
         )
         .map_err(|e| AppError::Database(e.to_string()))?;
@@ -699,22 +711,45 @@ impl Database {
     /// （settings.json）就用它，否则是监听地址（交给 `proxy_origin` 处理 `0.0.0.0`）。
     /// 写进客户端文件的代理地址都按这个生成，不需要代理在运行。
     pub fn get_proxy_client_endpoint_sync(&self) -> (String, u16) {
-        let fallback = || {
-            let defaults = crate::proxy::types::ProxyConfig::default();
-            (defaults.listen_address, defaults.listen_port)
-        };
-        let (listen_address, port) = match lock_recovering(&self.conn) {
-            Ok(conn) => conn
-                .query_row(
-                    "SELECT listen_address, listen_port FROM proxy_config WHERE app_type = 'claude'",
-                    [],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)? as u16)),
-                )
-                .unwrap_or_else(|_| fallback()),
-            Err(_) => fallback(),
-        };
+        let (listen_address, port) = self
+            .get_global_proxy_config_sync(false)
+            .map(|c| (c.listen_address, c.listen_port))
+            .unwrap_or_else(|_| {
+                let defaults = ProxyConfig::default();
+                (defaults.listen_address, defaults.listen_port)
+            });
         let host = crate::settings::get_proxy_client_host().unwrap_or(listen_address);
         (host, port)
+    }
+
+    /// Evidence from the original database, independent of this device's effective listener.
+    pub(crate) fn saved_takeover_apps(
+        &self,
+    ) -> Result<std::collections::BTreeSet<String>, AppError> {
+        let conn = lock_conn!(self.conn);
+        let mut query = conn.prepare(
+            "SELECT app_type FROM proxy_config WHERE enabled != 0 OR live_takeover_active != 0
+             UNION SELECT app_type FROM proxy_live_backup",
+        )?;
+        let apps = query
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(apps)
+    }
+
+    pub(crate) fn saved_proxy_endpoint(
+        &self,
+        app: &AppType,
+    ) -> Result<Option<(String, u16)>, AppError> {
+        let conn = lock_conn!(self.conn);
+        Ok(conn
+            .query_row(
+                "SELECT listen_address, listen_port FROM proxy_config
+             WHERE app_type = ?1 OR app_type = 'claude' ORDER BY app_type = ?1 DESC LIMIT 1",
+                [app],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
     }
 
     pub fn get_proxy_flags_sync(&self, app_type: &AppType) -> (bool, bool) {
