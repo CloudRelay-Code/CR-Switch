@@ -1,3 +1,30 @@
+(cloudrelay_r2) {
+	reverse_proxy https://downloads.vpsairobot.com {
+		header_up Host downloads.vpsairobot.com
+		header_up -Authorization
+		header_up -Cookie
+		header_down -Access-Control-Allow-Origin
+		header_down X-CloudRelay-Origin R2
+		transport http {
+			dial_timeout 4s
+			response_header_timeout 12s
+		}
+	}
+}
+
+(cloudrelay_mirror) {
+	root * /mnt/data/cloudrelay-app-mirror/public/cloudrelay-r2
+	header Access-Control-Allow-Origin "*"
+	@on_disk file
+	handle @on_disk {
+		header X-CloudRelay-Origin KR
+		file_server
+	}
+	handle {
+		import cloudrelay_r2
+	}
+}
+
 cr-switch-download.cloudrelay.cn {
 	root * /mnt/data/cloudrelay-app-mirror/public/cr-switch
 
@@ -10,14 +37,29 @@ cr-switch-download.cloudrelay.cn {
 
 	handle /latest.json {
 		header Cache-Control "no-cache"
-		rewrite * /.app-current/latest.json
-		file_server
+		@app_feed file /.app-current/latest.json
+		handle @app_feed {
+			rewrite * /.app-current/latest.json
+			file_server
+		}
+		handle {
+			route {
+				rewrite * /cr-switch/latest/latest.json
+				import cloudrelay_mirror
+			}
+		}
 	}
 
 	handle / {
 		header Cache-Control "no-cache"
-		rewrite * /.app-current/index.html
-		file_server
+		@app_index file /.app-current/index.html
+		handle @app_index {
+			rewrite * /.app-current/index.html
+			file_server
+		}
+		handle {
+			redir https://vpsairobot.com/downloads 302
+		}
 	}
 
 	handle /releases/ {
@@ -37,6 +79,24 @@ cr-switch-download.cloudrelay.cn {
 	handle @files {
 		header Cache-Control "public, max-age=31536000, immutable"
 		file_server
+	}
+
+	@cloudrelay_manifests {
+		method GET HEAD
+		path /cr-switch/latest/update.json /cr-switch/latest/latest.json /cr-code/latest/update.json /cr-code/latest/cr-code-update.json /cursor-byok/latest/update.json /cursor-byok/latest/latest.json /cursor-byok/latest/portable-latest.json
+	}
+	handle @cloudrelay_manifests {
+		header Cache-Control "no-cache"
+		import cloudrelay_mirror
+	}
+
+	@cloudrelay_packages {
+		method GET HEAD
+		path_regexp cloudrelay_packages ^/(cr-switch|cr-code|cursor-byok)/releases/v[0-9]+\.[0-9]+\.[0-9]+/[A-Za-z0-9_][A-Za-z0-9_.+-]*$
+	}
+	handle @cloudrelay_packages {
+		header Cache-Control "public, max-age=31536000, immutable"
+		import cloudrelay_mirror
 	}
 
 	handle {

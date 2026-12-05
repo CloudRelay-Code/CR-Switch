@@ -1,0 +1,15 @@
+[Unit]
+Description=Mirror public CloudRelay releases from R2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=cloudrelay-mirror
+Group=cloudrelay-mirror
+ExecStart=/usr/bin/python3 -B /opt/cr-switch-download/deploy/cr-switch-download/mirror_r2.py /mnt/data/cloudrelay-app-mirror/public/cloudrelay-r2
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/mnt/data/cloudrelay-app-mirror/public/cloudrelay-r2

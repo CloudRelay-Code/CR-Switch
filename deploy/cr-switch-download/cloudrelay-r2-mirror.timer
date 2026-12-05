@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the CloudRelay download mirror
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+RandomizedDelaySec=15s
+
+[Install]
+WantedBy=timers.target

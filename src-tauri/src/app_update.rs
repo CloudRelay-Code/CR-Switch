@@ -7,6 +7,20 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 
 const STATUS_EVENT: &str = "app-update-status";
+const KR_DOWNLOAD_HOST: &str = "cr-switch-download.cloudrelay.cn";
+
+fn mirror_download_url(source: &reqwest::Url) -> Option<reqwest::Url> {
+    if source.scheme() != "https"
+        || source.host_str() != Some("downloads.vpsairobot.com")
+        || source.port().is_some()
+        || !source.path().starts_with("/cr-switch/releases/")
+    {
+        return None;
+    }
+    let mut mirror = source.clone();
+    mirror.set_host(Some(KR_DOWNLOAD_HOST)).ok()?;
+    Some(mirror)
+}
 
 #[derive(Default)]
 pub struct AppUpdates {
@@ -65,6 +79,11 @@ async fn check(app: &AppHandle) -> Result<Option<Update>, String> {
     let update = app
         .updater_builder()
         .timeout(Duration::from_secs(25))
+        .configure_client(|client| {
+            client
+                .connect_timeout(Duration::from_secs(4))
+                .read_timeout(Duration::from_secs(15))
+        })
         .build()
         .map_err(|error| error.to_string())?
         .check()
@@ -106,6 +125,47 @@ pub fn start_background_checks(app: AppHandle) {
     });
 }
 
+async fn download_update(
+    update: &Update,
+    progress: &Channel<InstallProgress>,
+) -> Result<Vec<u8>, String> {
+    let mut downloaded = 0_u64;
+    let mut last_progress = Instant::now();
+    let _ = progress.send(InstallProgress::Downloading {
+        downloaded,
+        total: None,
+    });
+    update
+        .download(
+            |chunk_size, total| {
+                downloaded += chunk_size as u64;
+                if last_progress.elapsed() >= Duration::from_millis(200) {
+                    let _ = progress.send(InstallProgress::Downloading { downloaded, total });
+                    last_progress = Instant::now();
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn download_with_fallback(
+    update: &mut Update,
+    progress: &Channel<InstallProgress>,
+) -> Result<Vec<u8>, String> {
+    if let Some(mirror) = mirror_download_url(&update.download_url) {
+        let r2 = std::mem::replace(&mut update.download_url, mirror);
+        let result = download_update(update, progress).await;
+        update.download_url = r2;
+        match result {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) => log::warn!("KR update download failed, retrying R2: {error}"),
+        }
+    }
+    download_update(update, progress).await
+}
+
 #[tauri::command]
 pub async fn install_app_update(
     app: AppHandle,
@@ -129,21 +189,7 @@ pub async fn install_app_update(
         return Ok(false);
     };
     update.timeout = Some(Duration::from_secs(15 * 60));
-    let mut downloaded = 0_u64;
-    let mut last_progress = Instant::now();
-    let bytes = update
-        .download(
-            |chunk_size, total| {
-                downloaded += chunk_size as u64;
-                if last_progress.elapsed() >= Duration::from_millis(200) {
-                    let _ = progress.send(InstallProgress::Downloading { downloaded, total });
-                    last_progress = Instant::now();
-                }
-            },
-            || {},
-        )
-        .await
-        .map_err(|error| error.to_string())?;
+    let bytes = download_with_fallback(&mut update, &progress).await?;
     let _ = progress.send(InstallProgress::Installing);
 
     // Windows starts msiexec and exits inside the plugin. Stop the bundled
