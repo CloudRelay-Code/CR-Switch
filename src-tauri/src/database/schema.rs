@@ -488,28 +488,17 @@ impl Database {
         Ok(())
     }
 
-    /// 应用 Schema 迁移
-    pub(crate) fn apply_schema_migrations(&self) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
-        Self::apply_schema_migrations_on_conn(&conn)
-    }
-
     /// 在指定连接上应用 Schema 迁移
     pub(crate) fn apply_schema_migrations_on_conn(conn: &Connection) -> Result<(), AppError> {
-        conn.execute("SAVEPOINT schema_migration;", [])
-            .map_err(|e| AppError::Database(format!("开启迁移 savepoint 失败: {e}")))?;
-
-        let mut version = Self::get_user_version(conn)?;
-
-        if version > SCHEMA_VERSION {
-            conn.execute("ROLLBACK TO schema_migration;", []).ok();
-            conn.execute("RELEASE schema_migration;", []).ok();
-            return Err(AppError::Database(format!(
-                "数据库版本过新（{version}），当前应用仅支持 {SCHEMA_VERSION}，请升级应用后再尝试。"
-            )));
-        }
-
-        let result = (|| {
+        Self::in_savepoint(conn, "schema_migration", || {
+            let mut version = Self::get_user_version(conn)?;
+            if !(0..=SCHEMA_VERSION).contains(&version) {
+                super::compatibility::require_supported(
+                    conn,
+                    &super::compat_catalog::cached_rules(),
+                )?;
+                return Ok(());
+            }
             while version < SCHEMA_VERSION {
                 match version {
                     0 => {
@@ -767,20 +756,7 @@ impl Database {
                 version = Self::get_user_version(conn)?;
             }
             Ok(())
-        })();
-
-        match result {
-            Ok(_) => {
-                conn.execute("RELEASE schema_migration;", [])
-                    .map_err(|e| AppError::Database(format!("提交迁移 savepoint 失败: {e}")))?;
-                Ok(())
-            }
-            Err(e) => {
-                conn.execute("ROLLBACK TO schema_migration;", []).ok();
-                conn.execute("RELEASE schema_migration;", []).ok();
-                Err(e)
-            }
-        }
+        })
     }
 
     /// v27 -> v28 迁移：CodeBuddy 的 MCP 与 Skills 开关。
@@ -3994,10 +3970,14 @@ impl Database {
     }
 
     pub(crate) fn ensure_model_pricing_seeded_on_conn(conn: &Connection) -> Result<(), AppError> {
-        conn.execute(
+        // A signed compatible layout can intentionally omit this ordinary index.
+        // Pricing maintenance must keep its admitted schema fingerprint stable.
+        if Self::get_user_version(conn)? <= SCHEMA_VERSION {
+            conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_model_pricing_nocase ON model_pricing(model_id COLLATE NOCASE)",
             [],
         ).map_err(|e| AppError::Database(e.to_string()))?;
+        }
 
         // 每次启动都执行 INSERT OR IGNORE，增量追加新模型；仅修复仍等于旧内置值的定价。
         Self::in_savepoint(conn, "seed_model_pricing", || {

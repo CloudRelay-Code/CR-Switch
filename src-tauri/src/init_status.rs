@@ -1,21 +1,43 @@
 use serde::Serialize;
 use std::sync::{OnceLock, RwLock};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct InitErrorPayload {
     pub path: String,
     pub error: String,
-    /// 错误类别。`Some("db_version_too_new")` 表示数据库版本过新（应用过旧），
-    /// 前端据此展示「升级应用」恢复界面而非直接退出。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// 磁盘上数据库的 user_version（数据库版本过新时填充）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub db_version: Option<i32>,
-    /// 当前应用支持的 SCHEMA_VERSION（数据库版本过新时填充）。
-    /// 当升级到最新版后 db_version 仍 > supported_version，说明可能由第三方客户端创建。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supported_version: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules_unavailable: Option<bool>,
+}
+
+impl InitErrorPayload {
+    pub(crate) fn is_database_recovery(&self) -> bool {
+        matches!(
+            self.kind.as_deref(),
+            Some("database_recovery" | "db_version_too_new")
+        )
+    }
+}
+
+static DEFERRED_ROUTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn set_deferred_routes(apps: Vec<String>) {
+    *DEFERRED_ROUTES.lock().unwrap_or_else(|e| e.into_inner()) = apps;
+}
+
+pub(crate) fn take_deferred_routes() -> Vec<String> {
+    std::mem::take(&mut *DEFERRED_ROUTES.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 static INIT_ERROR: OnceLock<RwLock<Option<InitErrorPayload>>> = OnceLock::new();
@@ -111,9 +133,7 @@ mod tests {
         let payload = InitErrorPayload {
             path: "/tmp/config.json".into(),
             error: "broken json".into(),
-            kind: None,
-            db_version: None,
-            supported_version: None,
+            ..Default::default()
         };
         set_init_error(payload.clone());
         let got = get_init_error().expect("should get payload back");

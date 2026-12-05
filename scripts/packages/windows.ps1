@@ -117,6 +117,7 @@ if (Test-Path -LiteralPath $defaultDir) { throw "Existing files at $defaultDir" 
 Invoke-Msi 'fresh-install' '/i' $msi
 if ((Get-FileHash "$defaultDir/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Installed gateway mismatch' }
 Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
+node scripts/packages/check-database-startup.mjs "$defaultDir/cr-switch.exe"
 Invoke-Msi 'remove-fresh' '/x' $msi
 
 foreach ($baseline in @(
@@ -134,6 +135,9 @@ foreach ($baseline in @(
     if ((Get-FileHash "$portable/cr-switch.exe").Hash -ne $exeHash) { throw 'Portable executable mismatch' }
     if ((Get-FileHash "$portable/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Portable gateway mismatch' }
     if (Compare-Object $marker @(Get-Content "$portable/portable.ini")) { throw 'Invalid portable marker' }
+    if ($ref -eq 'r1') {
+        node scripts/packages/check-database-startup.mjs "$portable/cr-switch.exe" "$portable/cc-switch.exe"
+    }
     python scripts/packages/verify.py verify
 
     $oldMsi = python scripts/packages/verify.py download "Windows$suffix.msi" $ref

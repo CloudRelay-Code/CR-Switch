@@ -385,6 +385,11 @@ export function SwitchModePanel({
   };
 
   const notices: React.ReactNode[] = [];
+  if (!isPlaceholderData && modeView?.takeoverDeferred) {
+    notices.push(
+      <Notice key="takeoverDeferred" title={t("mode.takeoverDeferred")} />,
+    );
+  }
   if (active !== "direct" && proxyStatus !== undefined && !serviceRunning) {
     notices.push(
       <Notice

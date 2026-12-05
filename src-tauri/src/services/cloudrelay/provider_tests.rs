@@ -203,7 +203,7 @@ fn cloudrelay_projects_model_parameters_without_replacing_site_ids() {
     );
     assert_eq!(
         codex["modelCatalog"]["models"][0]["defaultReasoningLevel"],
-        "none"
+        "low"
     );
     assert_eq!(codex["modelCatalog"]["models"][0]["fast"], true);
     assert_eq!(codex["modelCatalog"]["models"][0]["lite"], false);
@@ -237,6 +237,10 @@ fn cloudrelay_projects_model_parameters_without_replacing_site_ids() {
             .get("reasoningEfforts")
             .is_none()
     );
+
+    let unknown_dsh = dsh["models"]["gpt-5.4-2026-03-05"].as_object().unwrap();
+    assert!(!unknown_dsh.contains_key("reasoning"));
+    assert!(!unknown_dsh.contains_key("reasoningEfforts"));
 
     let zcode = projected(AppType::ZCode, Protocol::Responses);
     assert_eq!(
@@ -276,7 +280,185 @@ fn cloudrelay_projects_model_parameters_without_replacing_site_ids() {
         json!(["low", "high", "max"])
     );
     assert_eq!(kimi_chat_row["default_effort"], "max");
+    assert!(kimi_chat_row["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("always_thinking")));
+    assert!(kimi_chat_row.get("off_effort").is_none());
     assert!(kimi_chat_row.get("max_output_size").is_none());
+}
+
+#[test]
+fn cloudrelay_kimi_thinking_uses_native_defaults_and_keeps_user_preference() {
+    let models = compatibility::parse_models(&json!({"data": [
+        {"id": "gpt-5.4-mini", "output_modalities": ["text"]},
+        {"id": "cloudrelay-unlisted-model", "output_modalities": ["text"]},
+        {"id": "only-media", "output_modalities": ["image"]}
+    ]}));
+    assert_eq!(models.len(), 2);
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "fixture", "status": "active"
+    }))
+    .unwrap();
+    let app = AppType::Kimi;
+    let projected = project(
+        &app,
+        "fixture",
+        &key,
+        "https://relay.example",
+        Protocol::Responses,
+        &models,
+    );
+    let provider = hydrate(&app, &projected, OPENAI).unwrap();
+    let native = crate::kimi_config::cloudrelay_edit_content(
+        "[thinking]\nenabled = false\neffort = 'medium'\n",
+        &provider,
+        &provider,
+    )
+    .unwrap();
+    let config: Value = toml::from_str(&native).unwrap();
+    assert_eq!(
+        config["thinking"],
+        json!({"enabled": false, "effort": "medium"})
+    );
+    let alias = |id: &str| format!("fixture-{}", &digest(id.as_bytes())[..12]);
+    let row = &config["models"][alias("gpt-5.4-mini").as_str()];
+    let capabilities = row["capabilities"].as_array().unwrap();
+    assert!(capabilities.contains(&json!("thinking")));
+    assert!(!capabilities.contains(&json!("always_thinking")));
+    assert_eq!(row["off_effort"], "none");
+    let unknown = &config["models"][alias("cloudrelay-unlisted-model").as_str()];
+    assert_eq!(unknown["model"], "cloudrelay-unlisted-model");
+    assert!(unknown.get("capabilities").is_none());
+    assert!(unknown.get("support_efforts").is_none());
+    assert!(unknown.get("default_effort").is_none());
+    assert!(unknown.get("off_effort").is_none());
+}
+
+#[test]
+fn cloudrelay_codex_thinking_defaults_follow_verified_protocol() {
+    let codex = |protocol, id| model_projection::codex_model(Some("openai"), protocol, id, id);
+    for id in ["gpt-5.4", "gpt-5.4-mini"] {
+        let responses = codex(Protocol::Responses, id);
+        assert_eq!(responses["defaultReasoningLevel"], "low", "{id}");
+        assert_eq!(responses["reasoningLevels"][0], "none", "{id}");
+        let chat = codex(Protocol::Chat, id);
+        assert!(chat.get("defaultReasoningLevel").is_none(), "{id}");
+        assert!(chat.get("reasoningLevels").is_none(), "{id}");
+    }
+    assert_eq!(
+        codex(Protocol::Responses, "gpt-5.5")["defaultReasoningLevel"],
+        "medium"
+    );
+    let unknown = codex(Protocol::Responses, "gpt-5.4-2026-03-05");
+    assert!(unknown.get("defaultReasoningLevel").is_none());
+    assert!(unknown.get("reasoningLevels").is_none());
+
+    for (id, expected) in [
+        ("claude-opus-4-6", "low"),
+        ("claude-opus-4-7", "low"),
+        ("claude-opus-4-8", "low"),
+        ("claude-sonnet-4-6", "low"),
+        ("claude-sonnet-5", "high"),
+    ] {
+        let row = codex(Protocol::Messages, id);
+        assert_eq!(row["reasoningLevels"][0], "none", "{id}");
+        let settings = json!({"modelCatalog": {"models": [row]}});
+        let catalog = crate::codex_config::plan_codex_model_catalog(
+            &settings,
+            &format!("model = \"{id}\"\n"),
+            crate::codex_config::CodexCatalogToolProfile::Anthropic,
+        )
+        .unwrap()
+        .catalog
+        .unwrap();
+        let effort = &catalog["models"][0]["default_reasoning_level"];
+        assert_eq!(effort, expected, "{id}");
+
+        for (level, thinking) in [(effort.as_str().unwrap(), "adaptive"), ("none", "disabled")] {
+            let body = json!({
+                "model": id,
+                "input": [{"role": "user", "content": "hi"}],
+                "reasoning": {"effort": level}
+            });
+            let request =
+                crate::proxy::providers::transform_codex_anthropic::responses_request_to_anthropic(
+                    body, 4096,
+                )
+                .unwrap();
+            assert_eq!(request["thinking"]["type"], thinking, "{id}/{level}");
+            if thinking == "adaptive" {
+                assert_eq!(request["output_config"]["effort"], expected);
+            }
+        }
+    }
+    let locked = codex(Protocol::Messages, "claude-opus-5-5");
+    assert_eq!(locked["defaultReasoningLevel"], "medium");
+    assert!(!locked["reasoningLevels"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("none")));
+}
+
+#[test]
+fn cloudrelay_codex_thinking_sync_preserves_saved_opt_out() {
+    use crate::provider::CloudRelayEditScope;
+
+    let app = AppType::Codex;
+    let base = "https://relay.example";
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "fixture", "status": "active"
+    }))
+    .unwrap();
+    let models = compatibility::parse_models(&json!({"data": [{"id": "gpt-5.4"}]}));
+    let source = project(&app, "fixture", &key, base, Protocol::Responses, &models);
+    let scope = CloudRelayEditScope::Direct;
+    let mut saved = source.clone();
+    saved.settings_config["modelCatalog"]["models"][0]["defaultReasoningLevel"] = json!("none");
+
+    let generated =
+        save::apply_projection(&app, source.clone(), &saved, scope, Some(base)).unwrap();
+    assert_eq!(
+        generated.settings_config["modelCatalog"]["models"][0]["defaultReasoningLevel"],
+        "low"
+    );
+
+    let mut config = source.settings_config["config"]
+        .as_str()
+        .unwrap()
+        .parse::<toml_edit::DocumentMut>()
+        .unwrap();
+    config["model_reasoning_effort"] = toml_edit::value("none");
+    saved.settings_config["config"] = json!(config.to_string());
+    let local = edits::diff_provider(&app, &source, &saved, scope).unwrap();
+    saved
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(local);
+
+    let effective = save::apply_projection(&app, source, &saved, scope, Some(base)).unwrap();
+    assert_eq!(
+        effective.settings_config["modelCatalog"]["models"][0]["defaultReasoningLevel"],
+        "none"
+    );
+    let config_text = effective.settings_config["config"].as_str().unwrap();
+    let catalog = crate::codex_config::plan_codex_model_catalog(
+        &effective.settings_config,
+        config_text,
+        crate::codex_config::CodexCatalogToolProfile::NativeResponses,
+    )
+    .unwrap()
+    .catalog
+    .unwrap();
+    assert_eq!(catalog["models"][0]["default_reasoning_level"], "none");
+    let config = config_text.parse::<toml_edit::DocumentMut>().unwrap();
+    assert_eq!(config["model_reasoning_effort"].as_str(), Some("none"));
 }
 
 #[test]
@@ -414,7 +596,100 @@ fn cloudrelay_table_defaults_follow_edited_transport_and_keep_user_limits() {
     let model = &effective.settings_config["models"]["gpt-5.4"];
     assert_eq!(model["limit"], json!({"context":200_000, "output":128_000}));
     assert!(model.get("reasoning_options").is_none());
+    assert!(model.get("variants").is_none());
     assert_eq!(model["tool_call"], true);
+}
+
+#[test]
+fn cloudrelay_opencode_thinking_variants_follow_verified_levels_and_local_edits() {
+    use crate::provider::CloudRelayEditScope;
+
+    let app = AppType::OpenCode;
+    let base = "https://relay.example";
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "fixture", "status": "active"
+    }))
+    .unwrap();
+    let models = compatibility::parse_models(&json!({"data": [
+        {"id": "gpt-5.4-mini"}, {"id": "gpt-5.4"}, {"id": "cloudrelay-unlisted-model"}
+    ]}));
+    let source = project(&app, "fixture", &key, base, Protocol::Responses, &models);
+    let row = &source.settings_config["models"]["gpt-5.4-mini"];
+    assert_eq!(
+        row["variants"],
+        json!({
+            "none": {"reasoningEffort": "none"},
+            "low": {"reasoningEffort": "low"},
+            "medium": {"reasoningEffort": "medium"},
+            "high": {"reasoningEffort": "high"},
+            "xhigh": {"reasoningEffort": "xhigh"}
+        })
+    );
+    assert!(row.get("options").is_none());
+    assert!(
+        source.settings_config["models"]["cloudrelay-unlisted-model"]
+            .get("variants")
+            .is_none()
+    );
+
+    let scope = CloudRelayEditScope::Direct;
+    let mut previous = source.clone();
+    for model in previous.settings_config["models"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        model.as_object_mut().unwrap().remove("variants");
+    }
+    let custom_variants = json!({"local": {"reasoningEffort": "medium"}});
+    let narrowed_levels = json!([{"type": "effort", "values": ["low", "high"]}]);
+    for (field, value, variants) in [
+        ("reasoning", None, Some(&custom_variants)),
+        ("reasoning_options", Some(&narrowed_levels), None),
+    ] {
+        let mut edited = previous.clone();
+        let edited_row = edited.settings_config["models"]["gpt-5.4-mini"]
+            .as_object_mut()
+            .unwrap();
+        if let Some(value) = value {
+            edited_row.insert(field.into(), value.clone());
+        } else {
+            edited_row.remove(field);
+        }
+        if let Some(variants) = variants {
+            edited_row.insert("variants".into(), variants.clone());
+        }
+        let local = edits::diff_provider(&app, &previous, &edited, scope).unwrap();
+        edited
+            .meta
+            .as_mut()
+            .unwrap()
+            .cloudrelay
+            .as_mut()
+            .unwrap()
+            .local_edits = Some(local);
+
+        let effective =
+            save::apply_projection(&app, source.clone(), &edited, scope, Some(base)).unwrap();
+        let models = &effective.settings_config["models"];
+        assert_eq!(models["gpt-5.4-mini"].get(field), value);
+        assert_eq!(models["gpt-5.4-mini"].get("variants"), variants);
+        assert_eq!(models["gpt-5.4"]["variants"], row["variants"]);
+
+        if field == "reasoning_options" {
+            // Without fresh discovery, the source can already contain native variants.
+            let mut fallback = source.clone();
+            fallback.settings_config["models"]["gpt-5.4-mini"]["variants"] =
+                custom_variants.clone();
+            let effective =
+                save::apply_projection(&app, fallback, &edited, scope, Some(base)).unwrap();
+            assert_eq!(
+                effective.settings_config["models"]["gpt-5.4-mini"]["variants"],
+                custom_variants
+            );
+        }
+    }
 }
 
 #[test]
@@ -1118,6 +1393,10 @@ async fn check_table_sync_and_reapply(
     ProviderService::switch(state, app.clone(), &id).unwrap();
     let native_path = crate::pi_config::get_pi_models_path().unwrap();
     let native_before = std::fs::read(&native_path).unwrap();
+    let codex = AppType::Codex;
+    ProviderService::switch(state, codex.clone(), &id).unwrap();
+    let codex_path = crate::codex_config::get_codex_model_catalog_path();
+    let codex_before = std::fs::read(&codex_path).unwrap();
     let placements_before = std::fs::read(placements_path()).unwrap();
     let first_key_before = state
         .db
@@ -1143,6 +1422,21 @@ async fn check_table_sync_and_reapply(
     assert_eq!(synced_models[1]["contextWindow"], 65_536);
     assert_eq!(std::fs::read(&native_path).unwrap(), native_before);
     assert_eq!(std::fs::read(placements_path()).unwrap(), placements_before);
+    let saved_codex = state.db.get_provider_by_id(&id, &codex).unwrap().unwrap();
+    let codex_model = &saved_codex.settings_config["modelCatalog"]["models"][0];
+    assert_eq!(codex_model["model"], "gpt-5.4");
+    assert_eq!(codex_model["defaultReasoningLevel"], "low");
+    assert_eq!(std::fs::read(&codex_path).unwrap(), codex_before);
+
+    ProviderService::switch(state, codex, &id).unwrap();
+    let live: Value = serde_json::from_slice(&std::fs::read(&codex_path).unwrap()).unwrap();
+    let row = live["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["slug"] == "gpt-5.4")
+        .unwrap();
+    assert_eq!(row["default_reasoning_level"], "low");
 
     ProviderService::switch(state, app.clone(), &id).unwrap();
     let native = additive_native_provider(&app, &id, &synced);
@@ -1187,8 +1481,80 @@ async fn check_table_sync_and_reapply(
 
     save_additive_edit(state, &app, &after_edit, synced, None);
     ProviderService::remove_from_live_config(state, app, &id).unwrap();
+    check_opencode_saved_variant_after_narrowing_reasoning_options(state, &id);
     check_copilot_saved_output_survives_window_reset(state, &id);
     check_codebuddy_saved_limit_survives_site_default_change(state, &id, alternate_models).await;
+}
+
+fn check_opencode_saved_variant_after_narrowing_reasoning_options(state: &AppState, id: &str) {
+    let app = AppType::OpenCode;
+    let load = || state.db.get_provider_by_id(id, &app).unwrap().unwrap();
+    ProviderService::switch(state, app.clone(), id).unwrap();
+    let imported = load();
+    assert_eq!(
+        imported.settings_config["models"]["gpt-5.4"]["variants"]["none"]["reasoningEffort"],
+        "none"
+    );
+    let narrowed_levels = json!([{"type":"effort", "values":["low", "high"]}]);
+    let explicit = json!({"none":{"reasoningEffort":"none", "reasoningSummary":"auto"}});
+    let mut draft = imported.clone();
+    draft.settings_config["models"]["gpt-5.4"]["reasoning_options"] = narrowed_levels.clone();
+    draft.settings_config["models"]["gpt-5.4"]["variants"] = explicit.clone();
+    save_additive_edit(state, &app, &imported, draft, None);
+
+    let saved = load();
+    let native = additive_native_provider(&app, id, &saved);
+    assert_eq!(
+        saved.settings_config["models"]["gpt-5.4"]["variants"],
+        explicit
+    );
+    assert_eq!(native["models"]["gpt-5.4"]["variants"], explicit);
+    save_additive_edit(state, &app, &saved, imported.clone(), None);
+
+    let restored = load();
+    let mut draft = restored.clone();
+    draft.settings_config["models"]["gpt-5.4"]["reasoning_options"] = narrowed_levels.clone();
+    save_additive_edit(state, &app, &restored, draft, None);
+
+    let customized = load();
+    assert!(customized.settings_config["models"]["gpt-5.4"]
+        .get("variants")
+        .is_none());
+    let mut draft = customized.clone();
+    let explicit = json!({"none":{"reasoningEffort":"none"}});
+    draft.settings_config["models"]["gpt-5.4"]["variants"] = explicit.clone();
+    save_additive_edit(state, &app, &customized, draft, None);
+
+    let saved = load();
+    let native = additive_native_provider(&app, id, &saved);
+    assert_eq!(
+        saved.settings_config["models"]["gpt-5.4"]["variants"],
+        explicit
+    );
+    assert_eq!(native["models"]["gpt-5.4"]["variants"], explicit);
+    save_additive_edit(state, &app, &saved, imported.clone(), None);
+
+    let restored = load();
+    let mut draft = restored.clone();
+    let row = draft.settings_config["models"]["gpt-5.4"]
+        .as_object_mut()
+        .unwrap();
+    row.insert("reasoning_options".into(), narrowed_levels);
+    row.remove("variants");
+    save_additive_edit(state, &app, &restored, draft, None);
+
+    let removed = load();
+    let mut draft = removed.clone();
+    draft.settings_config["models"]["gpt-5.4"]["reasoning_options"] =
+        imported.settings_config["models"]["gpt-5.4"]["reasoning_options"].clone();
+    save_additive_edit(state, &app, &removed, draft, None);
+
+    let saved = load();
+    let native = additive_native_provider(&app, id, &saved);
+    assert!(saved.settings_config["models"]["gpt-5.4"]
+        .get("variants")
+        .is_none());
+    assert!(native["models"]["gpt-5.4"].get("variants").is_none());
 }
 
 fn check_copilot_saved_output_survives_window_reset(state: &AppState, id: &str) {

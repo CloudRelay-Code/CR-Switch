@@ -276,9 +276,12 @@ pub async fn refresh_live_after_account_change(
     _accounts: &ClaudeAccountManager,
 ) -> Result<(), String> {
     let app = AppType::Claude;
-    let _guard = crate::mode::controller::lock_settled(state, &app)
+    let Some(_guard) = crate::mode::controller::lock_owned_route(state, &app)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(());
+    };
     if crate::mode::current::is_proxy(&app) {
         return Ok(());
     }

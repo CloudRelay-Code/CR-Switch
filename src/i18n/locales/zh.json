@@ -3026,9 +3026,27 @@
     "description": "请先备份整个配置目录，再打开 CR-Switch 发布页查找支持此数据库版本的安装包。",
     "versionInfo": "数据库版本 v{{db}} · 应用支持 v{{supported}}",
     "dbPath": "数据库文件",
-    "openReleases": "打开发布页",
+    "openReleases": "下载 CR-Switch",
     "openConfigDir": "打开配置目录",
-    "quit": "退出"
+    "quit": "退出",
+    "recoveryTitle": "数据库恢复",
+    "unsupported_schema": "数据库结构未匹配已验证的格式。请保留原文件，重新检查或下载兼容的 CRS 版本。",
+    "database_busy": "请退出占用数据库的程序，再重新检查。",
+    "backup_failed": "CRS 无法保存并验证完整备份。请检查备份目录后重试。",
+    "permission_denied": "请检查源数据库的读取权限和 CRS 目录的写入权限，然后重试。",
+    "disk_full": "请释放数据库或备份所在磁盘的空间，然后重试。",
+    "damaged_database": "数据库完整性检查失败。请保留原文件和已有备份，并联系作者。",
+    "open_failed": "CRS 无法打开数据库。请检查下方显示的文件和目录。",
+    "formatInfo": "数据库 v{{db}} · 新库使用 v{{supported}} · 兼容已验证的 v30 格式",
+    "sourceFile": "来源数据库",
+    "targetFile": "CRS 数据库",
+    "openSource": "打开来源目录",
+    "openDestination": "打开目标目录",
+    "recheck": "重新检查并重启",
+    "actionError": "操作未完成，请重试。",
+    "rulesUnavailable": "未取得可验证的新规则，CRS 已保留本机规则。",
+    "takeoverNotice": "数据已恢复。如需接管 {{apps}}，请在对应客户端的供应商页面启用本地路由。",
+    "directory_conflict": "请为 CRS 选择独立的数据目录，然后重试。"
   },
   "errors": {
     "usage_query_failed": "用量查询失败",
@@ -4591,6 +4609,7 @@
     "viewUsage": "查看此应用的用量"
   },
   "mode": {
+    "takeoverDeferred": "已保留原有代理设置。在此启用本地路由后，CR-Switch 会接管这个客户端。",
     "tabsLabel": "连接模式",
     "names": {
       "direct": "直连",

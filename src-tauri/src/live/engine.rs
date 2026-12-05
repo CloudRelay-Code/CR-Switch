@@ -30,19 +30,37 @@ use super::patch::{LivePatch, LiveWriteError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceStore {
     root: PathBuf,
+    state_dir: PathBuf,
 }
+
+// Only the client operation journal follows a verified database generation. Login
+// stashes, file backups and other machine resources keep their established paths.
+static ACTIVE_JOURNAL: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
 
 impl DeviceStore {
     pub fn for_device() -> Self {
-        Self::at(crate::config::device_dir())
+        let root = crate::config::device_dir();
+        let active = ACTIVE_JOURNAL.lock_recover();
+        let nonce = active.as_ref().filter(|(device, _)| device == &root);
+        Self::with_generation(root, nonce.map(|(_, id)| id.as_str()))
     }
 
     pub fn at(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self::with_generation(root.into(), None)
+    }
+
+    pub(crate) fn with_generation(root: PathBuf, nonce: Option<&str>) -> Self {
+        let state_dir =
+            nonce.map_or_else(|| root.clone(), |id| root.join("schema-compat").join(id));
+        Self { root, state_dir }
+    }
+
+    pub(crate) fn select_generation(nonce: Option<String>) {
+        *ACTIVE_JOURNAL.lock_recover() = nonce.map(|id| (crate::config::device_dir(), id));
     }
 
     pub fn state_path(&self) -> PathBuf {
-        self.root.join("live-state.json")
+        self.state_dir.join("live-state.json")
     }
 
     /// 这台设备状态目录下的一个文件（比如 Codex 的登录暂存）。

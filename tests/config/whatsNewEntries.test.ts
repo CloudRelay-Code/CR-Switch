@@ -1,7 +1,6 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { REPOSITORY_URL } from "@/lib/crSwitch";
 import {
   changelogUrl,
   WHATS_NEW_ENTRIES,
@@ -83,18 +82,32 @@ describe("what's new entries", () => {
   it("ships the version details document for each summary language", () => {
     const directory = "docs/release-notes";
     const docs = new Set(
-      readdirSync(path.resolve(__dirname, "../..", directory)).map(
-        (name) => `${REPOSITORY_URL}/blob/main/${directory}/${name}`,
-      ),
+      readdirSync(path.resolve(__dirname, "../..", directory)),
     );
     for (const entry of WHATS_NEW_ENTRIES.filter(
       (entry) => entry.items.length,
     )) {
       for (const language of WHATS_NEW_LANGUAGES) {
-        const url = changelogUrl(language, entry.version);
-        expect(docs.has(url), url).toBe(true);
+        const locale = language === "zh-TW" ? "zh" : language;
+        const name = `v${entry.version}-${locale}.md`;
+        expect(docs.has(name), name).toBe(true);
       }
     }
+  });
+
+  it("opens the signed public notes in the selected language for KR releases", () => {
+    const origin = "https://cr-switch-download.cloudrelay.cn";
+    for (const [language, section] of [
+      ["zh", "zh"],
+      ["zh-TW", "zh"],
+      ["en", "en"],
+      ["ja", "ja"],
+    ] as const) {
+      expect(changelogUrl(language, "4.0.49")).toBe(
+        `${origin}/releases/4.0.49/#release-notes-${section}`,
+      );
+    }
+    expect(changelogUrl("en")).toBe(`${origin}/releases/`);
   });
 
   it("the checker catches broken entries", () => {

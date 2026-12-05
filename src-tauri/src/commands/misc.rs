@@ -96,6 +96,11 @@ pub(crate) fn portable_mode() -> bool {
 /// 获取应用启动阶段的初始化错误（若有）。
 /// 用于前端在早期主动拉取，避免事件订阅竞态导致的提示缺失。
 #[tauri::command]
+pub async fn get_db_recovery_notice() -> Result<Vec<String>, String> {
+    Ok(crate::init_status::take_deferred_routes())
+}
+
+#[tauri::command]
 pub async fn get_init_error() -> Result<Option<InitErrorPayload>, String> {
     Ok(crate::init_status::get_init_error())
 }

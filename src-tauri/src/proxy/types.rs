@@ -109,7 +109,7 @@ pub struct LiveBackup {
 }
 
 /// 全局代理配置（统一字段，三行镜像）
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalProxyConfig {
     /// 代理总开关

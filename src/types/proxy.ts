@@ -48,6 +48,7 @@ export type AppMode = "direct" | "route" | "stack";
 /** 应用页模式行用的状态（后端 `get_app_mode`）。 */
 export interface AppModeView {
   mode: AppMode;
+  takeoverDeferred: boolean;
   /** 客户端文件指着代理（CC Switch 运行时为真） */
   attached: boolean;
   /** 路由目标；直连模式下是上次路由的那家 */

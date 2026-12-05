@@ -205,7 +205,7 @@ describe("WhatsNewNotice", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "whatsNew.viewFull" }));
     expect(mocks.openExternal).toHaveBeenLastCalledWith(
-      "https://github.com/CloudRelay-Code/CR-Switch/blob/main/CHANGELOG.md",
+      "https://cr-switch-download.cloudrelay.cn/releases/",
     );
     await waitFor(() => expect(title()).not.toBeInTheDocument());
     expect(mocks.save).toHaveBeenCalledWith(
