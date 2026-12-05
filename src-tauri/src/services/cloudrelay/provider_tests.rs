@@ -345,6 +345,66 @@ fn cloudrelay_codex_thinking_defaults_follow_verified_protocol() {
 }
 
 #[test]
+fn cloudrelay_codex_thinking_sync_preserves_saved_opt_out() {
+    use crate::provider::CloudRelayEditScope;
+
+    let app = AppType::Codex;
+    let base = "https://relay.example";
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "fixture", "status": "active"
+    }))
+    .unwrap();
+    let models = compatibility::parse_models(&json!({"data": [{"id": "gpt-5.4"}]}));
+    let source = project(&app, "fixture", &key, base, Protocol::Responses, &models);
+    let scope = CloudRelayEditScope::Direct;
+    let mut saved = source.clone();
+    saved.settings_config["modelCatalog"]["models"][0]["defaultReasoningLevel"] = json!("none");
+
+    let generated =
+        save::apply_projection(&app, source.clone(), &saved, scope, Some(base)).unwrap();
+    assert_eq!(
+        generated.settings_config["modelCatalog"]["models"][0]["defaultReasoningLevel"],
+        "low"
+    );
+
+    let mut config = source.settings_config["config"]
+        .as_str()
+        .unwrap()
+        .parse::<toml_edit::DocumentMut>()
+        .unwrap();
+    config["model_reasoning_effort"] = toml_edit::value("none");
+    saved.settings_config["config"] = json!(config.to_string());
+    let local = edits::diff_provider(&app, &source, &saved, scope).unwrap();
+    saved
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(local);
+
+    let effective = save::apply_projection(&app, source, &saved, scope, Some(base)).unwrap();
+    assert_eq!(
+        effective.settings_config["modelCatalog"]["models"][0]["defaultReasoningLevel"],
+        "none"
+    );
+    let config_text = effective.settings_config["config"].as_str().unwrap();
+    let catalog = crate::codex_config::plan_codex_model_catalog(
+        &effective.settings_config,
+        config_text,
+        crate::codex_config::CodexCatalogToolProfile::NativeResponses,
+    )
+    .unwrap()
+    .catalog
+    .unwrap();
+    assert_eq!(catalog["models"][0]["default_reasoning_level"], "none");
+    let config = config_text.parse::<toml_edit::DocumentMut>().unwrap();
+    assert_eq!(config["model_reasoning_effort"].as_str(), Some("none"));
+}
+
+#[test]
 fn cloudrelay_projects_protocol_and_client_specific_catalog_fields() {
     let key_for = |platform| {
         serde_json::from_value(json!({
@@ -1183,6 +1243,10 @@ async fn check_table_sync_and_reapply(
     ProviderService::switch(state, app.clone(), &id).unwrap();
     let native_path = crate::pi_config::get_pi_models_path().unwrap();
     let native_before = std::fs::read(&native_path).unwrap();
+    let codex = AppType::Codex;
+    ProviderService::switch(state, codex.clone(), &id).unwrap();
+    let codex_path = crate::codex_config::get_codex_model_catalog_path();
+    let codex_before = std::fs::read(&codex_path).unwrap();
     let placements_before = std::fs::read(placements_path()).unwrap();
     let first_key_before = state
         .db
@@ -1208,6 +1272,21 @@ async fn check_table_sync_and_reapply(
     assert_eq!(synced_models[1]["contextWindow"], 65_536);
     assert_eq!(std::fs::read(&native_path).unwrap(), native_before);
     assert_eq!(std::fs::read(placements_path()).unwrap(), placements_before);
+    let saved_codex = state.db.get_provider_by_id(&id, &codex).unwrap().unwrap();
+    let codex_model = &saved_codex.settings_config["modelCatalog"]["models"][0];
+    assert_eq!(codex_model["model"], "gpt-5.4");
+    assert_eq!(codex_model["defaultReasoningLevel"], "low");
+    assert_eq!(std::fs::read(&codex_path).unwrap(), codex_before);
+
+    ProviderService::switch(state, codex, &id).unwrap();
+    let live: Value = serde_json::from_slice(&std::fs::read(&codex_path).unwrap()).unwrap();
+    let row = live["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["slug"] == "gpt-5.4")
+        .unwrap();
+    assert_eq!(row["default_reasoning_level"], "low");
 
     ProviderService::switch(state, app.clone(), &id).unwrap();
     let native = additive_native_provider(&app, &id, &synced);
