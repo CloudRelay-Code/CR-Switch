@@ -2,6 +2,7 @@ use super::*;
 use crate::error::AppError;
 
 const RELEASE: &str = include_str!("../fixtures/upstream-4.0.46-v30.sql");
+const HISTORICAL_MIGRATIONS: &str = include_str!("../fixtures/historical-v30-migrations.sql");
 
 fn release_at_port(port: u16) -> rusqlite::Result<Connection> {
     let sql = RELEASE.replace(
@@ -32,7 +33,38 @@ fn schema_compat_accepts_release_and_crs_port_shapes() -> anyhow::Result<()> {
 }
 
 #[test]
+fn schema_compat_historical_v30_opens_offline_and_preserves_its_schema() -> anyhow::Result<()> {
+    let db = release_at_port(15721)?;
+    db.execute_batch(HISTORICAL_MIGRATIONS)?;
+    let id = schema_id(&db)?;
+    assert_eq!(
+        id,
+        "2785ed427d48a4913c1eb5d4deccdda9adaea4a4c7fd0791e6511d16c9f7feb1"
+    );
+    assert_eq!(
+        object_digest(&db, true)?,
+        "878c73c25af9a3761e8087a1fb0e68b6b16b662094dd52499766520f8048a407"
+    );
+    assert_eq!(
+        classify_snapshot(&db)?,
+        SchemaDisposition::Compatible(SchemaAdapter::AntigravityProxyV1)
+    );
+    Database::create_tables_on_conn(&db)?;
+    Database::apply_schema_migrations_on_conn(&db)?;
+    assert_eq!(schema_id(&db)?, id);
+    assert_eq!(Database::get_user_version(&db)?, 30);
+    Ok(())
+}
+
+#[test]
 fn schema_compat_rejects_unverified_shapes() -> anyhow::Result<()> {
+    for schema in ["", HISTORICAL_MIGRATIONS] {
+        check_unverified_shapes(schema)?;
+    }
+    Ok(())
+}
+
+fn check_unverified_shapes(schema: &str) -> anyhow::Result<()> {
     for change in [
         "ALTER TABLE settings ADD COLUMN surprising TEXT",
         "CREATE TABLE surprise (id INTEGER)",
@@ -44,6 +76,7 @@ fn schema_compat_rejects_unverified_shapes() -> anyhow::Result<()> {
         "PRAGMA user_version=31",
     ] {
         let db = release_at_port(15721)?;
+        db.execute_batch(schema)?;
         db.execute_batch(change)?;
         let before = (schema_id(&db)?, Database::get_user_version(&db)?);
         assert_eq!(classify_snapshot(&db)?, SchemaDisposition::Unsupported, "{change}");
@@ -59,6 +92,7 @@ fn schema_compat_rejects_unverified_shapes() -> anyhow::Result<()> {
     ] {
         let db = Connection::open_in_memory()?;
         db.execute_batch(&sql)?;
+        db.execute_batch(schema)?;
         assert_eq!(classify_snapshot(&db)?, SchemaDisposition::Unsupported);
     }
     Ok(())
@@ -81,6 +115,13 @@ fn schema_compat_keeps_native_migrations_at_29() -> Result<(), AppError> {
 
 #[test]
 fn schema_compat_signed_rules_only_allow_plain_query_indexes() -> anyhow::Result<()> {
+    for schema in ["", HISTORICAL_MIGRATIONS] {
+        check_signed_index_rules(schema)?;
+    }
+    Ok(())
+}
+
+fn check_signed_index_rules(schema: &str) -> anyhow::Result<()> {
     for (change, expected) in [
         ("", true),
         ("CREATE INDEX signed_index ON settings(value DESC)", true),
@@ -99,9 +140,11 @@ fn schema_compat_signed_rules_only_allow_plain_query_indexes() -> anyhow::Result
         ("ALTER TABLE settings ADD COLUMN signed_column TEXT", false),
     ] {
         let db = release_at_port(15721)?;
+        db.execute_batch(schema)?;
         db.execute_batch("PRAGMA user_version=31;")?;
         db.execute_batch(change)?;
         let rules = super::super::compat_catalog::for_test(31, &schema_id(&db)?);
+        assert_eq!(classify_snapshot(&db)?, SchemaDisposition::Unsupported);
         assert_eq!(
             matches!(
                 classify_snapshot_with_rules(&db, &rules)?,

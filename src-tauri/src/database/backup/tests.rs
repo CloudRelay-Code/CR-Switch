@@ -2643,11 +2643,11 @@ fn seed_v30_rows(db: &Connection) -> rusqlite::Result<()> {
 fn assert_v30_rows(db: &Connection) -> anyhow::Result<()> {
     assert_eq!(db.query_row("SELECT input_tokens,output_tokens,total_cost_usd FROM proxy_request_logs WHERE request_id='usage-sentinel'",[],|r|Ok((r.get::<_,usize>(0)?,r.get::<_,usize>(1)?,r.get::<_,String>(2)?)))?, (54,19,"2.37".to_string()));
     assert_eq!(Database::get_user_version(db)?, 30);
-    assert_eq!(
-        db.query_row("SELECT count(*) FROM proxy_config", [], |r| r
-            .get::<_, i64>(0))?,
-        5
-    );
+    let mut proxies = db.prepare("SELECT app_type FROM proxy_config ORDER BY app_type")?;
+    let apps = proxies
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    assert_eq!(apps, ["agy", "claude", "codex", "gemini", "grokbuild"]);
     assert_eq!(db.query_row("SELECT listen_port,max_retries,default_cost_multiplier,enabled,proxy_enabled FROM proxy_config WHERE app_type='agy'", [], |r| Ok((r.get::<_,u16>(0)?,r.get::<_,i32>(1)?,r.get::<_,String>(2)?,r.get::<_,bool>(3)?,r.get::<_,bool>(4)?)))?, (15888,14,"2.2".into(),true,true));
     assert_eq!(
         db.query_row("SELECT value FROM settings WHERE key='sentinel'", [], |r| r
@@ -2688,6 +2688,192 @@ fn schema_compat_roundtrips_sql_and_binary_restore() -> anyhow::Result<()> {
     db.restore_from_backup("release.db")?;
     assert_v30_rows(&db.conn.lock().unwrap())?;
     Ok(())
+}
+
+fn assert_migrated_v30_data(db: &Database, schema_id: &str) -> anyhow::Result<()> {
+    use crate::app_config::{McpApps, SkillApps};
+
+    {
+        let conn = db.conn.lock().unwrap();
+        assert_v30_rows(&conn)?;
+        assert_eq!(crate::database::compatibility::schema_id(&conn)?, schema_id);
+    }
+    let server = &db.get_all_mcp_servers()?["historic-mcp"];
+    assert_eq!(
+        server.apps,
+        McpApps {
+            grokbuild: true,
+            omp: true,
+            pi: true,
+            ..Default::default()
+        }
+    );
+    let skill = db.get_installed_skill("historic-skill")?.unwrap();
+    assert_eq!(
+        skill.apps,
+        SkillApps {
+            agy: true,
+            hermes: true,
+            ..Default::default()
+        }
+    );
+    assert_eq!((skill.installed_at, skill.updated_at), (101, 303));
+    assert_eq!(skill.content_hash.as_deref(), Some("revised-hash"));
+    assert_eq!(skill.repo_host.as_deref(), Some("skills.example.invalid"));
+
+    let repo = db
+        .get_skill_repos()?
+        .into_iter()
+        .find(|repo| repo.owner == "fixture-owner")
+        .unwrap();
+    assert_eq!(
+        (repo.host.as_str(), repo.name.as_str(), repo.branch.as_str()),
+        ("repos.example.invalid", "fixture-repo", "stable")
+    );
+    assert!(repo.enabled);
+    assert_migrated_v30_usage_and_cursors(db)
+}
+
+fn assert_migrated_v30_usage_and_cursors(db: &Database) -> anyhow::Result<()> {
+    let cursors = crate::services::session_usage::load_sync_cursors(db)?;
+    let cursor = &cursors["fixture-session"];
+    assert_eq!(
+        (
+            cursor.last_modified,
+            cursor.last_line_offset,
+            cursor.last_synced_at
+        ),
+        (41, 42, 43)
+    );
+    assert_eq!(
+        (cursor.last_byte_offset, cursor.last_tail_fingerprint),
+        (Some(44), Some(45))
+    );
+    assert_eq!(cursor.parser_state.as_deref(), Some("cursor-state"));
+    let new_cursor = &cursors["new-session"];
+    assert_eq!(
+        (new_cursor.last_modified, new_cursor.last_byte_offset),
+        (51, Some(52))
+    );
+
+    let log = db.get_request_detail("usage-sentinel")?.unwrap();
+    assert_eq!(log.input_token_semantics, 2);
+    assert_eq!(
+        (
+            log.input_tokens,
+            log.output_tokens,
+            log.cache_read_tokens,
+            log.cache_creation_tokens
+        ),
+        (54, 19, 7, 3)
+    );
+    assert_eq!(
+        (log.input_cost_usd.as_str(), log.total_cost_usd.as_str()),
+        ("1.23", "2.37")
+    );
+    assert_eq!((log.first_token_ms, log.duration_ms), (Some(12), Some(49)));
+    assert_eq!(log.data_source.as_deref(), Some("proxy"));
+    let error = db.get_request_detail("new-request")?.unwrap();
+    assert_eq!(
+        (error.model.as_str(), error.request_model.as_deref()),
+        ("served-model", Some("requested-model"))
+    );
+    assert_eq!((error.status_code, error.latency_ms), (429, 81));
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn historical_v30_open_restart_and_restore_preserve_column_meanings() -> anyhow::Result<()> {
+    use crate::app_config::AppType;
+
+    let _home = TestHomeGuard::new();
+    let dir = crate::config::get_app_config_dir();
+    let raw = Connection::open(dir.join("cc-switch.db"))?;
+    raw.execute_batch(&version_30_ddl()?)?;
+    raw.execute_batch(include_str!("../fixtures/historical-v30-migrations.sql"))?;
+    seed_v30_rows(&raw)?;
+    raw.execute_batch(
+        "INSERT INTO mcp_servers (id,name,server_config,enabled_grokbuild,enabled_omp)
+             VALUES ('historic-mcp','Fixture MCP','{}',1,1);
+         INSERT INTO skills (id,name,directory,installed_at,updated_at,content_hash,repo_host,enabled_agy,enabled_hermes)
+             VALUES ('historic-skill','Fixture skill','fixture-dir',101,202,'original-hash','skills.example.invalid',1,1);
+         INSERT INTO skill_repos (owner,name,branch,host) VALUES ('fixture-owner','fixture-repo','HEAD','repos.example.invalid');
+         INSERT INTO session_log_sync (file_path,last_modified,last_line_offset,last_synced_at,last_byte_offset,last_tail_fingerprint,parser_state)
+             VALUES ('fixture-session',41,42,43,44,45,'cursor-state');
+         UPDATE proxy_request_logs SET input_token_semantics=2, input_cost_usd='1.23', cache_read_tokens=7,
+             cache_creation_tokens=3, first_token_ms=12, duration_ms=49 WHERE request_id='usage-sentinel';"
+    )?;
+    let schema_id = crate::database::compatibility::schema_id(&raw)?;
+    drop(raw);
+
+    let db = Database::init()?;
+    assert!(!db.get_all_mcp_servers()?["historic-mcp"].apps.pi);
+    assert!(db
+        .update_mcp_server_app_enabled("historic-mcp", &AppType::Pi, true)?
+        .is_some());
+    assert!(db.update_skill_hash("historic-skill", "revised-hash", 303)?);
+    assert!(db.update_skill_repo_branch(
+        "repos.example.invalid",
+        "fixture-owner",
+        "fixture-repo",
+        "HEAD",
+        "stable"
+    )?);
+    crate::services::session_usage::update_byte_sync_state(&db, "new-session", 51, 52)?;
+    crate::proxy::usage::logger::UsageLogger::new(&db).log_error_with_context(
+        "new-request".into(),
+        "example".into(),
+        "codex".into(),
+        "served-model".into(),
+        "requested-model".into(),
+        429,
+        "fixture error".into(),
+        81,
+        true,
+        None,
+        None,
+    )?;
+    drop(db);
+
+    let db = Database::init()?;
+    assert_migrated_v30_data(&db, &schema_id)?;
+    let snapshots =
+        std::fs::read_dir(dir.join("schema-compat/snapshots"))?.collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(snapshots.len(), 1);
+    let before = Connection::open_with_flags(
+        snapshots[0].path(),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    assert_eq!(
+        before.query_row(
+            "SELECT content_hash FROM skills WHERE id='historic-skill'",
+            [],
+            |row| row.get::<_, String>(0)
+        )?,
+        "original-hash"
+    );
+
+    let sql = db.export_sql_string()?;
+    let backup = db.backup_database_file()?.unwrap();
+    db.delete_mcp_server("historic-mcp")?;
+    db.import_sql_string(&sql)?;
+    assert_migrated_v30_data(&db, &schema_id)?;
+    db.delete_skill("historic-skill")?;
+    db.restore_from_backup(backup.file_name().unwrap().to_str().unwrap())?;
+    assert_migrated_v30_data(&db, &schema_id)?;
+
+    // A sync from a newly created v30 database copies local history into a differently ordered table.
+    let fresh = Connection::open_in_memory()?;
+    fresh.execute_batch(&version_30_ddl()?)?;
+    let fresh_id = crate::database::compatibility::schema_id(&fresh)?;
+    assert_ne!(schema_id, fresh_id);
+    db.import_sql_string_for_sync(&Database::dump_sql(&fresh, super::SYNC_SKIP_TABLES)?)?;
+    assert_eq!(
+        crate::database::compatibility::schema_id(&db.conn.lock().unwrap())?,
+        fresh_id
+    );
+    assert_migrated_v30_usage_and_cursors(&db)
 }
 
 #[test]

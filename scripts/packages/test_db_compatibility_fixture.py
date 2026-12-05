@@ -30,6 +30,9 @@ def seed(path: Path, case: str = "seed") -> None:
             return
         fixture = FIXTURE.with_name("cr-r1-v29.sql") if case == "seed-v29" else FIXTURE
         db.executescript(fixture.read_text(encoding="utf-8"))
+        if case == "seed-historical":
+            migrations = FIXTURE.with_name("historical-v30-migrations.sql")
+            db.executescript(migrations.read_text(encoding="utf-8"))
         if case == "seed-v29":
             with db:
                 db.execute("INSERT INTO settings(key,value) VALUES('gui-synthetic-marker','v29-stable')")
@@ -95,7 +98,7 @@ def hold_exclusive_lock(path: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("seed", "seed-coexist", "seed-claimed-route", "seed-v29", "seed-unknown", "verify", "verify-v29", "hold-exclusive"))
+    parser.add_argument("action", choices=("seed", "seed-historical", "seed-coexist", "seed-claimed-route", "seed-v29", "seed-unknown", "verify", "verify-v29", "hold-exclusive"))
     parser.add_argument("database", type=Path)
     args = parser.parse_args()
     if args.action == "hold-exclusive":

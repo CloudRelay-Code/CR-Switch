@@ -433,17 +433,27 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn schema_admission_import_keeps_committed_wal_and_original_proxy_rows() -> anyhow::Result<()> {
+        assert_v30_profile_import("")
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn historical_v30_profile_import_keeps_source_and_committed_wal() -> anyhow::Result<()> {
+        assert_v30_profile_import(include_str!(
+            "database/fixtures/historical-v30-migrations.sql"
+        ))
+    }
+
+    fn assert_v30_profile_import(migrations: &str) -> anyhow::Result<()> {
         let home = tempfile::tempdir()?;
         let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
         let source = home.path().join(".cc-switch");
         let dest = home.path().join(".cr-switch");
         fs::create_dir(&source)?;
         let old = Connection::open(source.join(DB))?;
-        let ddl = fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("src/database/fixtures/upstream-4.0.46-v30.sql"),
-        )?;
-        old.execute_batch(&ddl)?;
+        old.execute_batch(include_str!("database/fixtures/upstream-4.0.46-v30.sql"))?;
+        old.execute_batch(migrations)?;
+        let schema_id = crate::database::compatibility::schema_id(&old)?;
         old.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
               INSERT INTO proxy_config(app_type,enabled,listen_port) VALUES ('agy',1,15722);
@@ -459,6 +469,7 @@ mod tests {
         for path in [source.join(DB), dest.join(DB), saved[0].path()] {
             let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
             assert_eq!(Database::get_user_version(&db)?, 30);
+            assert_eq!(crate::database::compatibility::schema_id(&db)?, schema_id);
             assert_eq!(
                 db.query_row("SELECT value FROM settings WHERE key='fixture'", [], |r| {
                     r.get::<_, String>(0)

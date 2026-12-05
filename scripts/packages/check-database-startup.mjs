@@ -293,14 +293,20 @@ async function checkKnown(evaluate) {
 }
 
 try {
-  for (const kind of ["first-import", "existing"]) {
+  for (const [kind, ccSeed, crSeed] of [
+    ["first-import", "seed", null],
+    ["existing", "seed-coexist", "seed"],
+    ["historical-first-import", "seed-historical", null],
+    ["historical-existing", "seed-coexist", "seed-historical"],
+  ]) {
     const home = join(root, kind);
     const cc = join(home, ".cc-switch", "cc-switch.db");
     const cr = join(home, ".cr-switch", "cc-switch.db");
-    runFixture(kind === "existing" ? "seed-coexist" : "seed", cc);
-    if (kind === "existing") runFixture("seed", cr);
+    runFixture(ccSeed, cc);
+    if (crSeed) runFixture(crSeed, cr);
     const before = hash(cc);
     const verifyClients = sharedClientFiles(home);
+    let firstSnapshot;
     for (let launch = 1; launch <= 2; launch++) {
       await withDesktop(home, exe, checkKnown);
       verifyClients();
@@ -308,7 +314,24 @@ try {
       const dir = join(dirname(cr), "schema-compat", "snapshots");
       const snapshots = readdirSync(dir).filter((v) => v.endsWith(".db"));
       assert.equal(snapshots.length, 1);
-      runFixture("verify", join(dir, snapshots[0]));
+      const snapshot = join(dir, snapshots[0]);
+      runFixture("verify", snapshot);
+      assert.equal(snapshots[0], `${hash(snapshot)}.db`);
+      firstSnapshot ??= snapshots[0];
+      assert.equal(snapshots[0], firstSnapshot);
+      if ((crSeed ?? ccSeed) === "seed-historical") {
+        const receipts = join(dirname(dir), "receipts");
+        const files = readdirSync(receipts).filter((v) => v.endsWith(".json"));
+        assert.equal(files.length, 1);
+        const receipt = JSON.parse(
+          readFileSync(join(receipts, files[0]), "utf8"),
+        );
+        assert.equal(
+          receipt.schema_id,
+          "2785ed427d48a4913c1eb5d4deccdda9adaea4a4c7fd0791e6511d16c9f7feb1",
+        );
+        assert.equal(`${receipt.snapshot_sha256}.db`, firstSnapshot);
+      }
       assert.equal(hash(cc), before);
       console.log(
         kind +

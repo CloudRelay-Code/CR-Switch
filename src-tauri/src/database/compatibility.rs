@@ -17,15 +17,18 @@ pub(crate) enum SchemaDisposition {
     Unsupported,
 }
 
-const V30_IDS: [&str; 2] = [
+// Fresh upstream and CRS databases, followed by the verified upstream upgrade path.
+const V30_IDS: [&str; 3] = [
     "9d579b6a11ae8e57c887ca5e21aa93da80963ca81f5b534e5c880b9a52411f49",
     "8a6f6412317e41de0ce7c698bdf936e53b3551fa4af63419c066f1862a38a06e",
+    "2785ed427d48a4913c1eb5d4deccdda9adaea4a4c7fd0791e6511d16c9f7feb1",
 ];
 
-// Same two release schemas after removing only ordinary non-unique query indexes.
-const ADAPTER_LAYOUT_IDS: [&str; 2] = [
+// The same schemas after removing only ordinary non-unique query indexes.
+const ADAPTER_LAYOUT_IDS: [&str; 3] = [
     "288752287c4d3738deb690791e6904511666fa1ae1d324056ad4efee93dee5e2",
     "6c286f4b7e076c8065973eceb53483de269fb5ba4a6deba34ece014397b2fe96",
+    "878c73c25af9a3761e8087a1fb0e68b6b16b662094dd52499766520f8048a407",
 ];
 
 fn object_digest(conn: &Connection, omit_plain_indexes: bool) -> rusqlite::Result<String> {
