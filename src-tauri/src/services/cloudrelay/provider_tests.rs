@@ -238,6 +238,10 @@ fn cloudrelay_projects_model_parameters_without_replacing_site_ids() {
             .is_none()
     );
 
+    let unknown_dsh = dsh["models"]["gpt-5.4-2026-03-05"].as_object().unwrap();
+    assert!(!unknown_dsh.contains_key("reasoning"));
+    assert!(!unknown_dsh.contains_key("reasoningEfforts"));
+
     let zcode = projected(AppType::ZCode, Protocol::Responses);
     assert_eq!(
         zcode["models"]["gpt-5.4-mini"]["limit"],
@@ -276,7 +280,60 @@ fn cloudrelay_projects_model_parameters_without_replacing_site_ids() {
         json!(["low", "high", "max"])
     );
     assert_eq!(kimi_chat_row["default_effort"], "max");
+    assert!(kimi_chat_row["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("always_thinking")));
+    assert!(kimi_chat_row.get("off_effort").is_none());
     assert!(kimi_chat_row.get("max_output_size").is_none());
+}
+
+#[test]
+fn cloudrelay_kimi_thinking_uses_native_defaults_and_keeps_user_preference() {
+    let models = compatibility::parse_models(&json!({"data": [
+        {"id": "gpt-5.4-mini", "output_modalities": ["text"]},
+        {"id": "cloudrelay-unlisted-model", "output_modalities": ["text"]},
+        {"id": "only-media", "output_modalities": ["image"]}
+    ]}));
+    assert_eq!(models.len(), 2);
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "fixture", "status": "active"
+    }))
+    .unwrap();
+    let app = AppType::Kimi;
+    let projected = project(
+        &app,
+        "fixture",
+        &key,
+        "https://relay.example",
+        Protocol::Responses,
+        &models,
+    );
+    let provider = hydrate(&app, &projected, OPENAI).unwrap();
+    let native = crate::kimi_config::cloudrelay_edit_content(
+        "[thinking]\nenabled = false\neffort = 'medium'\n",
+        &provider,
+        &provider,
+    )
+    .unwrap();
+    let config: Value = toml::from_str(&native).unwrap();
+    assert_eq!(
+        config["thinking"],
+        json!({"enabled": false, "effort": "medium"})
+    );
+    let alias = |id: &str| format!("fixture-{}", &digest(id.as_bytes())[..12]);
+    let row = &config["models"][alias("gpt-5.4-mini").as_str()];
+    let capabilities = row["capabilities"].as_array().unwrap();
+    assert!(capabilities.contains(&json!("thinking")));
+    assert!(!capabilities.contains(&json!("always_thinking")));
+    assert_eq!(row["off_effort"], "none");
+    let unknown = &config["models"][alias("cloudrelay-unlisted-model").as_str()];
+    assert_eq!(unknown["model"], "cloudrelay-unlisted-model");
+    assert!(unknown.get("capabilities").is_none());
+    assert!(unknown.get("support_efforts").is_none());
+    assert!(unknown.get("default_effort").is_none());
+    assert!(unknown.get("off_effort").is_none());
 }
 
 #[test]
