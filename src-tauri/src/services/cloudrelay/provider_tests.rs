@@ -539,7 +539,100 @@ fn cloudrelay_table_defaults_follow_edited_transport_and_keep_user_limits() {
     let model = &effective.settings_config["models"]["gpt-5.4"];
     assert_eq!(model["limit"], json!({"context":200_000, "output":128_000}));
     assert!(model.get("reasoning_options").is_none());
+    assert!(model.get("variants").is_none());
     assert_eq!(model["tool_call"], true);
+}
+
+#[test]
+fn cloudrelay_opencode_thinking_variants_follow_verified_levels_and_local_edits() {
+    use crate::provider::CloudRelayEditScope;
+
+    let app = AppType::OpenCode;
+    let base = "https://relay.example";
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id": "1", "name": "Fixture", "platform": "openai",
+        "maskedKey": "fixture", "status": "active"
+    }))
+    .unwrap();
+    let models = compatibility::parse_models(&json!({"data": [
+        {"id": "gpt-5.4-mini"}, {"id": "gpt-5.4"}, {"id": "cloudrelay-unlisted-model"}
+    ]}));
+    let source = project(&app, "fixture", &key, base, Protocol::Responses, &models);
+    let row = &source.settings_config["models"]["gpt-5.4-mini"];
+    assert_eq!(
+        row["variants"],
+        json!({
+            "none": {"reasoningEffort": "none"},
+            "low": {"reasoningEffort": "low"},
+            "medium": {"reasoningEffort": "medium"},
+            "high": {"reasoningEffort": "high"},
+            "xhigh": {"reasoningEffort": "xhigh"}
+        })
+    );
+    assert!(row.get("options").is_none());
+    assert!(
+        source.settings_config["models"]["cloudrelay-unlisted-model"]
+            .get("variants")
+            .is_none()
+    );
+
+    let scope = CloudRelayEditScope::Direct;
+    let mut previous = source.clone();
+    for model in previous.settings_config["models"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        model.as_object_mut().unwrap().remove("variants");
+    }
+    let custom_variants = json!({"local": {"reasoningEffort": "medium"}});
+    let narrowed_levels = json!([{"type": "effort", "values": ["low", "high"]}]);
+    for (field, value, variants) in [
+        ("reasoning", None, Some(&custom_variants)),
+        ("reasoning_options", Some(&narrowed_levels), None),
+    ] {
+        let mut edited = previous.clone();
+        let edited_row = edited.settings_config["models"]["gpt-5.4-mini"]
+            .as_object_mut()
+            .unwrap();
+        if let Some(value) = value {
+            edited_row.insert(field.into(), value.clone());
+        } else {
+            edited_row.remove(field);
+        }
+        if let Some(variants) = variants {
+            edited_row.insert("variants".into(), variants.clone());
+        }
+        let local = edits::diff_provider(&app, &previous, &edited, scope).unwrap();
+        edited
+            .meta
+            .as_mut()
+            .unwrap()
+            .cloudrelay
+            .as_mut()
+            .unwrap()
+            .local_edits = Some(local);
+
+        let effective =
+            save::apply_projection(&app, source.clone(), &edited, scope, Some(base)).unwrap();
+        let models = &effective.settings_config["models"];
+        assert_eq!(models["gpt-5.4-mini"].get(field), value);
+        assert_eq!(models["gpt-5.4-mini"].get("variants"), variants);
+        assert_eq!(models["gpt-5.4"]["variants"], row["variants"]);
+
+        if field == "reasoning_options" {
+            // Without fresh discovery, the source can already contain native variants.
+            let mut fallback = source.clone();
+            fallback.settings_config["models"]["gpt-5.4-mini"]["variants"] =
+                custom_variants.clone();
+            let effective =
+                save::apply_projection(&app, fallback, &edited, scope, Some(base)).unwrap();
+            assert_eq!(
+                effective.settings_config["models"]["gpt-5.4-mini"]["variants"],
+                custom_variants
+            );
+        }
+    }
 }
 
 #[test]
@@ -1331,8 +1424,41 @@ async fn check_table_sync_and_reapply(
 
     save_additive_edit(state, &app, &after_edit, synced, None);
     ProviderService::remove_from_live_config(state, app, &id).unwrap();
+    check_opencode_saved_variant_after_narrowing_reasoning_options(state, &id);
     check_copilot_saved_output_survives_window_reset(state, &id);
     check_codebuddy_saved_limit_survives_site_default_change(state, &id, alternate_models).await;
+}
+
+fn check_opencode_saved_variant_after_narrowing_reasoning_options(state: &AppState, id: &str) {
+    let app = AppType::OpenCode;
+    let load = || state.db.get_provider_by_id(id, &app).unwrap().unwrap();
+    ProviderService::switch(state, app.clone(), id).unwrap();
+    let imported = load();
+    assert_eq!(
+        imported.settings_config["models"]["gpt-5.4"]["variants"]["none"]["reasoningEffort"],
+        "none"
+    );
+    let mut draft = imported.clone();
+    draft.settings_config["models"]["gpt-5.4"]["reasoning_options"] =
+        json!([{"type":"effort", "values":["low", "high"]}]);
+    save_additive_edit(state, &app, &imported, draft, None);
+
+    let customized = load();
+    assert!(customized.settings_config["models"]["gpt-5.4"]
+        .get("variants")
+        .is_none());
+    let mut draft = customized.clone();
+    let explicit = json!({"none":{"reasoningEffort":"none"}});
+    draft.settings_config["models"]["gpt-5.4"]["variants"] = explicit.clone();
+    save_additive_edit(state, &app, &customized, draft, None);
+
+    let saved = load();
+    let native = additive_native_provider(&app, id, &saved);
+    assert_eq!(
+        saved.settings_config["models"]["gpt-5.4"]["variants"],
+        explicit
+    );
+    assert_eq!(native["models"]["gpt-5.4"]["variants"], explicit);
 }
 
 fn check_copilot_saved_output_survives_window_reset(state: &AppState, id: &str) {

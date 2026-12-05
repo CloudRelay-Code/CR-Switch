@@ -130,6 +130,19 @@ pub(super) fn keyed_model(app: &AppType, protocol: Protocol, id: &str, label: &s
             if !levels.is_empty() {
                 row["reasoning_options"] = json!([{"type": "effort", "values": levels}]);
             }
+            // OpenCode V2 reads explicit variants from legacy provider declarations.
+            if matches!(protocol, Protocol::Responses | Protocol::Chat)
+                && p.reasoning == Some(true)
+                && p.can_disable_thinking == Some(true)
+                && levels.iter().any(|level| level == "none")
+                && levels.iter().any(|level| level != "none")
+            {
+                let variants = levels
+                    .iter()
+                    .map(|level| (level.clone(), json!({"reasoningEffort": level})))
+                    .collect::<Map<_, _>>();
+                row["variants"] = Value::Object(variants);
+            }
         }
         AppType::ZCode => {
             if let Some(enabled) = p.reasoning {

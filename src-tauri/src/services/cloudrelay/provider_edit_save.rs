@@ -694,7 +694,11 @@ pub(crate) fn save_from_editor(
     if *app != AppType::Copilot {
         rebase_model_defaults(app, &mut merge_source, &accepted);
     }
-    let merged = edits::merge_edit_delta(app, &merge_source, &current_edits, &delta, scope)?;
+    let mut merged = edits::merge_edit_delta(app, &merge_source, &current_edits, &delta, scope)?;
+    if omit_generated_opencode_variants(app, &mut merge_source, &accepted, &merged) {
+        // A saved variant matching a suppressed default is still an explicit edit.
+        merged = edits::merge_edit_delta(app, &merge_source, &current_edits, &delta, scope)?;
+    }
     let mut holder = existing.clone();
     holder
         .meta
@@ -823,6 +827,53 @@ fn rebase_model_defaults(app: &AppType, source: &mut Provider, effective: &Provi
     )
 }
 
+fn omit_generated_opencode_variants(
+    app: &AppType,
+    source: &mut Provider,
+    effective: &Provider,
+    local: &CloudRelayLocalEdits,
+) -> bool {
+    use CloudRelayEditSegment::Key;
+
+    if *app != AppType::OpenCode {
+        return false;
+    }
+    let Some(protocol) = managed_meta(effective).and_then(|meta| meta.protocol) else {
+        return false;
+    };
+    let Some(models) = source
+        .settings_config
+        .get_mut("models")
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    let mut changed = false;
+    for edit in &local.fields {
+        let [Key { key: config }, Key { key: collection }, Key { key: id }, Key { key: field }] =
+            edits::field_path(edit)
+        else {
+            continue;
+        };
+        if config != "settingsConfig"
+            || collection != "models"
+            || !matches!(field.as_str(), "reasoning" | "reasoning_options")
+        {
+            continue;
+        }
+        let Some(row) = models.get_mut(id).and_then(Value::as_object_mut) else {
+            continue;
+        };
+        if row.get("variants").is_some_and(|variants| {
+            model_projection::keyed_model(app, protocol, id, "").get("variants") == Some(variants)
+        }) {
+            row.remove("variants");
+            changed = true;
+        }
+    }
+    changed
+}
+
 pub(super) fn apply_projection(
     app: &AppType,
     mut source: Provider,
@@ -836,7 +887,11 @@ pub(super) fn apply_projection(
     }
     let mut provider = edits::apply_provider(app, source.clone(), saved, scope)?;
     derive_model(app, &mut provider)?;
-    if rebase_model_defaults(app, &mut source, &provider) {
+    let rebased = rebase_model_defaults(app, &mut source, &provider);
+    let omitted = managed_meta(saved)
+        .and_then(|meta| meta.local_edits.as_ref())
+        .is_some_and(|edits| omit_generated_opencode_variants(app, &mut source, &provider, edits));
+    if rebased || omitted {
         provider = edits::apply_provider(app, source, saved, scope)?;
         derive_model(app, &mut provider)?;
     }
