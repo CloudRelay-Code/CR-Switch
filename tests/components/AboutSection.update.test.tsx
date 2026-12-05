@@ -41,9 +41,13 @@ describe("CR-Switch about page", () => {
 
   it("shows the installed version and offers a download for the portable edition", async () => {
     update.check.mockResolvedValue({ version: "4.0.48", canInstall: false });
-    renderWithQueryClient(<AboutSection isPortable />);
+    const { container } = renderWithQueryClient(<AboutSection isPortable />);
     expect(await screen.findByText(/v4\.0\.45/)).toBeVisible();
     expect(screen.getByText("CR-Switch")).toBeVisible();
+    const logo = container.querySelector(
+      'img[src$="/assets/icons/cloudrelay-logo.png"]',
+    );
+    expect(logo).toHaveAttribute("alt", "");
     expect(api.openExternal).not.toHaveBeenCalled();
     await userEvent.click(
       screen.getByRole("button", { name: "appUpdate.check" }),
