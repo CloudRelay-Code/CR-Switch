@@ -2,6 +2,10 @@
 
 CR-Switch releases are listed first. The entries below record the upstream CC-Switch project history.
 
+## CR-Switch 4.0.50
+
+- Open and back up the verified v30 database layout created by successive upgrades of older CC Switch installations. CR-Switch 4.0.49 could stop at the database recovery screen for this layout.
+
 ## CR-Switch 4.0.49
 
 - Back up and open verified v30 databases offline, including committed WAL data. Existing and new v29 databases keep their original format.

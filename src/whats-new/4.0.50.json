@@ -1,0 +1,12 @@
+{
+  "version": "4.0.50",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复旧版逐次升级到 v30 的一种数据库无法打开的问题。",
+      "zh-TW": "修正舊版逐次升級至 v30 的一種資料庫無法開啟的問題。",
+      "en": "Open the v30 database layout created by successive upgrades of older CC Switch installations.",
+      "ja": "旧版から段階的に更新した一部の v30 データベースを開けるようにしました。"
+    }
+  ]
+}
