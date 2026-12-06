@@ -395,3 +395,72 @@ pub(super) fn install(
 #[cfg(test)]
 #[path = "linux/tests.rs"]
 mod tests;
+
+pub(crate) fn codex_installation(
+    installation_id: &str,
+) -> Result<super::CodexInstallation, String> {
+    let product = DesktopAppId::ChatgptDesktop;
+    let installed = detect(product)?
+        .into_iter()
+        .find(|item| item.id == installation_id)
+        .ok_or("The selected Codex desktop package is no longer installed")?;
+    let mut executables: Vec<_> = app_executables(product, Some(&installed))?
+        .iter()
+        .map(fs::canonicalize)
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    executables.sort();
+    executables.dedup();
+    let [executable] = executables.as_slice() else {
+        return Err(
+            "Cannot identify a unique main executable in the selected Codex package".into(),
+        );
+    };
+    Ok(super::CodexInstallation {
+        executable: executable.clone(),
+        app_dir: executable
+            .parent()
+            .ok_or("Codex executable has no package directory")?
+            .into(),
+    })
+}
+
+pub(crate) fn codex_is_running(installed: &super::CodexInstallation) -> Result<bool, String> {
+    use std::os::unix::fs::MetadataExt;
+
+    // Electron's normal launchers may set argv[0] to a package-owned symlink.
+    let executable = &installed.executable;
+    let mut names = vec![executable.to_string_lossy().into_owned()];
+    for alias in ["/usr/bin/chatgpt", "/usr/bin/codex"] {
+        if fs::canonicalize(alias).ok().as_ref() == Some(executable) {
+            names.push(alias.into());
+        }
+    }
+    let pattern = format!(
+        "^({})([[:space:]]|$)",
+        names
+            .iter()
+            .map(|n| regex::escape(n))
+            .collect::<Vec<_>>()
+            .join("|")
+    );
+    let uid = unsafe { libc::geteuid() };
+    // Ask procps only for this user's exact installed executable or its registered launcher.
+    let output =
+        run(Command::new("/usr/bin/pgrep").args(["-u", &uid.to_string(), "-f", &pattern]))?;
+    if output.status.code() == Some(1) {
+        return Ok(false);
+    }
+    for pid in success("pgrep", output)?
+        .lines()
+        .filter_map(|line| line.parse::<u32>().ok())
+    {
+        let root = PathBuf::from(format!("/proc/{pid}"));
+        if fs::metadata(&root).is_ok_and(|meta| meta.uid() == uid)
+            && fs::read_link(root.join("exe")).ok().as_ref() == Some(executable)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}

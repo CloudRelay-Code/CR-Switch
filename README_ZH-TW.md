@@ -29,6 +29,7 @@ Claude Code、Codex、Gemini CLI 等 AI 程式開發工具各有自己的設定�
 - **集中管理 MCP、Skills 與提示詞** — MCP 伺服器和 Skills 只需新增一次，再選擇要同步到哪些工具；提示詞則依各工具分別維護
 - **看得懂的工作階段** — 把各工具的工作階段日誌整理成閱讀檢視：每一輪做了什麼、改了哪些檔案、哪一步失敗，一目了然
 - **用量與額度一目了然** — 即使沒有啟用本地路由也能追蹤 Token 用量與花費；訂閱剩餘額度與帳戶餘額直接顯示在供應商卡片與系統匣上
+- **從 Codex 側欄管理 CRS。** 在 CRS 的「應用程式」頁選取已安裝的 Codex 桌面版，使用 CR-Switch 開啟。在 Codex 的「外掛程式」下點選「CR-Switch」，即可管理供應商、調整增強設定、登入微信或配對遠端裝置。綠點表示已連上本機 CRS 後端。從舊版行動閘道升級後，請使用新 QR 碼重新配對手機。
 - **跨平台** — 以 Tauri 2 打造的原生桌面應用程式，支援 Windows、macOS 與 Linux
 
 ## 螢幕截圖
@@ -347,4 +348,4 @@ CC_SWITCH_GDK_BACKEND=wayland ./CR-Switch-*.AppImage
 
 ## 授權條款
 
-[MIT](LICENSE) © Jason Young
+[AGPL-3.0-only](LICENSE) · [CC Switch (MIT) © Jason Young](THIRD_PARTY_NOTICES.md#cc-switch)

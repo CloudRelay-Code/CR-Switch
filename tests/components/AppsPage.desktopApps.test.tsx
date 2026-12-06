@@ -51,6 +51,8 @@ const mocks = vi.hoisted(() => ({
   getStatus: vi.fn(),
   start: vi.fn(),
   continueAction: vi.fn(),
+  startCodex: vi.fn(),
+  codexConnection: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ settingsApi: mocks }));
 vi.mock("@/lib/api/providers", () => ({
@@ -62,6 +64,12 @@ vi.mock("@/lib/api/desktopApps", async (importOriginal) => ({
     getStatus: mocks.getStatus,
     start: mocks.start,
     continueAction: mocks.continueAction,
+  },
+}));
+vi.mock("@/lib/api/codexDesktop", () => ({
+  codexDesktopApi: {
+    start: mocks.startCodex,
+    getConnection: mocks.codexConnection,
   },
 }));
 vi.mock("@/hooks/useSettings", () => ({
@@ -91,6 +99,22 @@ function desktopRow(id: DesktopAppId) {
 
 beforeEach(() => {
   resetAppsPageMocks(mocks, state);
+  mocks.codexConnection
+    .mockReset()
+    .mockImplementation(async (installationId: string) => ({
+      installationId,
+      phase: "idle",
+      message: null,
+      revision: 0,
+    }));
+  mocks.startCodex
+    .mockReset()
+    .mockImplementation(async (installationId: string) => ({
+      installationId,
+      phase: "starting",
+      message: null,
+      revision: 1,
+    }));
   mocks.linux = false;
   statuses = {
     [claude]: desktopStatus(claude),
@@ -118,6 +142,88 @@ beforeEach(() => {
 });
 
 describe("Apps desktop clients", () => {
+  it("starts only the explicitly selected Codex desktop and follows its verified connection", async () => {
+    statuses[chatgpt] = desktopStatus(chatgpt, {
+      installations: [
+        desktopInstallation("first"),
+        desktopInstallation("second"),
+      ],
+      userManaged: ["first", "second"],
+    });
+    await renderApps();
+    const row = desktopRow(chatgpt);
+    const label = "appsPage.desktop.openWithCrs";
+    expect(row.queryByRole("button", { name: label })).toBeNull();
+    fireEvent.change(row.getByRole("combobox"), {
+      target: { value: "second" },
+    });
+    expect(mocks.startCodex).not.toHaveBeenCalled();
+    fireEvent.click(await row.findByRole("button", { name: label }));
+    expect(mocks.startCodex).toHaveBeenCalledWith("second");
+    expect(
+      await row.findByText("appsPage.desktop.connection.starting"),
+    ).toBeInTheDocument();
+    act(() =>
+      emitTauriEvent("codex-desktop-connection", {
+        installationId: "first",
+        phase: "connected",
+        message: null,
+        revision: 4,
+      }),
+    );
+    expect(row.queryByText("appsPage.desktop.connection.connected")).toBeNull();
+    act(() =>
+      emitTauriEvent("codex-desktop-connection", {
+        installationId: "second",
+        phase: "needsRestart",
+        message: "Finish active work, then quit Codex.",
+        revision: 3,
+      }),
+    );
+    expect(
+      await row.findByText("Finish active work, then quit Codex."),
+    ).toBeInTheDocument();
+    expect(
+      desktopRow(claude).queryByRole("button", { name: label }),
+    ).toBeNull();
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  it("ignores a late startup result when the verified window already disconnected", async () => {
+    const result = deferred<{
+      installationId: string;
+      phase: string;
+      revision: number;
+      message: null;
+    }>();
+    mocks.startCodex.mockReturnValue(result.promise);
+    await renderApps();
+    const row = desktopRow(chatgpt);
+    fireEvent.click(
+      await row.findByRole("button", { name: "appsPage.desktop.openWithCrs" }),
+    );
+    act(() =>
+      emitTauriEvent("codex-desktop-connection", {
+        installationId: "native",
+        phase: "disconnected",
+        message: null,
+        revision: 5,
+      }),
+    );
+    await act(async () => {
+      result.resolve({
+        installationId: "native",
+        phase: "starting",
+        message: null,
+        revision: 4,
+      });
+    });
+    expect(
+      row.getByText("appsPage.desktop.connection.disconnected"),
+    ).toBeInTheDocument();
+    expect(row.queryByText("appsPage.desktop.connection.starting")).toBeNull();
+  });
+
   it("uses real installations for grouping and keeps provider state, CLI actions and sidebar switches independent", async () => {
     state.missing.add("codex");
     await renderApps();

@@ -49,6 +49,7 @@ jobs:
           filters: |
             frontend:
               - "src/**"
+              - "src-tauri/src/codex_desktop/renderer/**"
               - "tests/**"
               - "package.json"
               - "pnpm-lock.yaml"
@@ -90,6 +91,9 @@ jobs:
             # 未命中时，普通 PR 在 macOS 上仅跑 cargo check --all-targets 守住编译，main/定时/手动或打 full-ci/test:macos 标签时跑全量。
             macos_full:
               - "src-tauri/src/agy_config.rs"
+              - "src-tauri/src/codex_desktop/**"
+              - "src-tauri/crates/crs-codex-connect/**"
+              - "src-tauri/build/**"
               - "src-tauri/src/auto_launch.rs"
               - "src-tauri/src/claude_desktop_config.rs"
               - "src-tauri/src/commands/agy_account.rs"
@@ -224,6 +228,7 @@ jobs:
             "knip"
             "build:renderer"
             "node unit tests"
+            "Codex renderer behaviors"
           )
           cmds=(
             "pnpm typecheck"
@@ -231,6 +236,7 @@ jobs:
             "pnpm knip"
             "pnpm build:renderer"
             "pnpm test:unit --project=node-unisolated --project=node-isolated"
+            "node --test tests/codex-desktop/*.test.cjs src-tauri/src/codex_desktop/renderer/enhancements/tests/*.test.cjs src-tauri/src/codex_desktop/renderer/enhancements/tests/*.test.mjs"
           )
           pids=()
 
@@ -479,6 +485,10 @@ jobs:
       - name: Run tests
         if: steps.scope.outputs.run_tests == 'true'
         run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci
+
+      - name: Run Codex connection and device authorization tests
+        if: steps.scope.outputs.run_tests == 'true'
+        run: cargo test --locked --manifest-path src-tauri/crates/crs-codex-connect/Cargo.toml
 
       # WSL2 契约测试并入 Windows backend，直接复用 nextest 刚编好的 cc_switch_lib 测试二进制，
       # PR 命中 wsl 路径或 full-ci/test:windows 标签时触发，push/定时/手动必跑。

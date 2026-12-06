@@ -38,6 +38,12 @@ verify_desktop() {
     done
     test "$(cat "$capture")" = "$test_uri"
 }
+verify_resources() {
+    local resources=$1
+    cmp LICENSE "$resources/LICENSE"
+    cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
+    test ! -e "$resources/gateway"
+}
 python3 scripts/packages/verify.py seed
 test "$(dpkg-deb -f "$prefix.deb" Package)" = cr-switch
 test "$(rpm -qp --qf '%{NAME}' "$prefix.rpm")" = cr-switch
@@ -53,7 +59,7 @@ for baseline in 4.0.45 r1; do
     sudo apt-get install -y "$PWD/$prefix.deb"
     test "$(dpkg-query -W -f='${Version}' cr-switch)" = "$version"
     test -x /usr/bin/cr-switch
-    /usr/lib/cr-switch/gateway/cr-code --version
+    verify_resources /usr/lib/cr-switch
     verify_desktop "$desktop"
     gio mime x-scheme-handler/crswitch | grep -F 'cr-switch.desktop'
     python3 scripts/packages/verify.py verify
@@ -76,7 +82,7 @@ for baseline in 4.0.45 r1; do
     test "$(sudo rpm --root "$rpm_root" -q --qf '%{VERSION}' cr-switch)" = "$version"
     test -x "$rpm_root/usr/bin/cc-switch"
     verify_desktop "$rpm_root$desktop"
-    "$rpm_root/usr/lib/cr-switch/gateway/cr-code" --version
+    verify_resources "$rpm_root/usr/lib/cr-switch"
 
     old_image=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.AppImage" "$baseline")
     appimage_dir=$(mktemp -d)
@@ -88,7 +94,7 @@ for baseline in 4.0.45 r1; do
     (cd "$appimage_dir" && "$portable" --appimage-extract > /dev/null)
     app_root="$appimage_dir/squashfs-root"
     test -x "$app_root/usr/bin/cr-switch"
-    "$app_root/usr/lib/cr-switch/gateway/cr-code" --version
+    verify_resources "$app_root/usr/lib/cr-switch"
     verify_desktop "$app_root/cr-switch.desktop"
     python3 scripts/packages/verify.py verify
 done

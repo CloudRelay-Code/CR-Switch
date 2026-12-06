@@ -80,9 +80,15 @@ $zip = "$prefix-Portable.zip"
 Copy-Item $msiFiles[0].FullName $msi
 $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'portable-stage')
 Copy-Item $exe $stage.FullName
-$gateway = Join-Path $target 'gateway'
-Copy-Item -LiteralPath $gateway -Destination $stage.FullName -Recurse
-$gatewayHash = (Get-FileHash -LiteralPath "$gateway/cr-code.exe").Hash
+Copy-Item LICENSE,THIRD_PARTY_NOTICES.md -Destination $stage.FullName
+$noticeHash = (Get-FileHash -LiteralPath THIRD_PARTY_NOTICES.md).Hash
+$licenseHash = (Get-FileHash -LiteralPath LICENSE).Hash
+function Test-CrsResources([string]$path, [switch]$Fresh) {
+    if ((Get-FileHash "$path/LICENSE").Hash -ne $licenseHash) { throw 'Installed license mismatch' }
+    if ((Get-FileHash "$path/THIRD_PARTY_NOTICES.md").Hash -ne $noticeHash) { throw 'Installed third-party notices mismatch' }
+    if ($Fresh -and (Test-Path "$path/gateway")) { throw 'Obsolete gateway shipped in a CR-Switch package' }
+}
+Test-CrsResources $stage.FullName -Fresh
 $marker = @('portable=true')
 if ($suffix) { $marker += 'arch=arm64' }
 $marker | Set-Content "$stage/portable.ini" -Encoding utf8
@@ -104,6 +110,7 @@ $imageDir = Join-Path $env:RUNNER_TEMP 'msi-reference'
 Invoke-Msi 'extract-msi' '/a' $msi ('TARGETDIR="{0}"' -f $imageDir)
 $payloads = @(Get-ChildItem -Path $imageDir -Recurse -File -Filter 'cr-switch.exe')
 if ($payloads.Count -ne 1) { throw "Unexpected MSI executable count: $($payloads.Count)" }
+Test-CrsResources $payloads[0].DirectoryName -Fresh
 $msiExeHash = (Get-FileHash $payloads[0].FullName).Hash
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $programs = [Environment]::GetFolderPath('Programs')
@@ -115,7 +122,7 @@ $defaultDir = Join-Path $env:LOCALAPPDATA 'Programs\CR-Switch'
 if (Test-Path -LiteralPath $defaultDir) { throw "Existing files at $defaultDir" }
 
 Invoke-Msi 'fresh-install' '/i' $msi
-if ((Get-FileHash "$defaultDir/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Installed gateway mismatch' }
+Test-CrsResources $defaultDir -Fresh
 Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
 node scripts/packages/check-database-startup.mjs "$defaultDir/cr-switch.exe"
 Invoke-Msi 'remove-fresh' '/x' $msi
@@ -131,9 +138,15 @@ foreach ($baseline in @(
     $portable = Join-Path $env:RUNNER_TEMP "portable-install-$ref"
     Expand-Archive $oldZip -DestinationPath $portable
     if (-not (Test-Path "$portable/cc-switch.exe")) { throw 'Missing previous portable executable' }
+    # A portable upgrade may be unpacked over an existing gateway directory.
+    $legacyDir = New-Item -ItemType Directory -Path "$portable/gateway" -Force
+    $legacyFile = Join-Path $legacyDir.FullName 'qa-existing-data'
+    Set-Content -LiteralPath $legacyFile -Value 'Retained gateway data'
+    $legacyHash = (Get-FileHash -LiteralPath $legacyFile).Hash
     Expand-Archive $zip -DestinationPath $portable -Force
     if ((Get-FileHash "$portable/cr-switch.exe").Hash -ne $exeHash) { throw 'Portable executable mismatch' }
-    if ((Get-FileHash "$portable/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Portable gateway mismatch' }
+    Test-CrsResources $portable
+    if ((Get-FileHash -LiteralPath $legacyFile).Hash -ne $legacyHash) { throw 'Portable upgrade changed existing gateway data' }
     if (Compare-Object $marker @(Get-Content "$portable/portable.ini")) { throw 'Invalid portable marker' }
     if ($ref -eq 'r1') {
         node scripts/packages/check-database-startup.mjs "$portable/cr-switch.exe" "$portable/cc-switch.exe"
@@ -177,7 +190,7 @@ foreach ($baseline in @(
         $oldProtocol = 'HKCU:\Software\Classes\ccswitch\shell\open\command'
         $oldHandler = (Get-Item $oldProtocol).GetValue('')
         Invoke-Msi "$ref-$scenario-parallel" '/i' $msi
-        if ((Get-FileHash "$defaultDir/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Installed gateway mismatch' }
+        Test-CrsResources $defaultDir -Fresh
         if (@(Get-InstalledEntries).Count -ne 2) { throw 'Expected both installations' }
         if ((Get-ItemPropertyValue $installKey 'InstallDir').TrimEnd('\') -ne $defaultDir -or
             (Get-FileHash "$defaultDir/cr-switch.exe").Hash -ne $msiExeHash) { throw 'Unexpected CR-Switch installation' }

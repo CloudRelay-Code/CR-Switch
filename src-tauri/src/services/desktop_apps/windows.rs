@@ -450,3 +450,106 @@ pub(super) fn install(
 #[cfg(test)]
 #[path = "windows/tests.rs"]
 mod tests;
+
+pub(crate) fn codex_installation(
+    installation_id: &str,
+) -> Result<super::CodexInstallation, String> {
+    if installation_id != CODEX {
+        return Err("The selected Codex package family is not registered for this user".into());
+    }
+    let script = r#"
+$p = @(Get-AppxPackage -Name ($r.family.Split('_')[0]) -PackageTypeFilter Main | Where-Object { $_.PackageFamilyName -ceq $r.family })
+if ($p.Count -ne 1 -or $p[0].Status -ne 'Ok') { throw 'Cannot verify current-user Codex package registration' }
+$package = $p[0]
+# Sideloaded vendor releases and enterprise deployments have their own signature kinds.
+# Loose development registrations can identify an unpackaged directory with the same family.
+if ($package.IsDevelopmentMode -ne $false -or [string]$package.SignatureKind -notin @('Store','System','Enterprise','Developer') -or
+    !(Test-Path -LiteralPath (Join-Path $package.InstallLocation 'AppxSignature.p7x') -PathType Leaf)) {
+    throw 'The selected Codex registration must be a signed, installed MSIX package'
+}
+$manifest = Get-AppxPackageManifest -Package $package.PackageFullName
+$apps = @($manifest.Package.Applications.Application | Where-Object { [IO.Path]::GetFileName([string]$_.Executable) -cin @('ChatGPT.exe', 'Codex.exe') })
+if ($apps.Count -ne 1) { throw 'Cannot identify a unique registered Codex desktop application' }
+ConvertTo-Json -Compress @{root=[string]$p[0].InstallLocation; relative=[string]$apps[0].Executable; appId=[string]$apps[0].Id}
+"#;
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Entry {
+        root: String,
+        relative: String,
+        app_id: String,
+    }
+    let record: Entry = serde_json::from_str(&invoke(script, &json!({"family": CODEX}))?)
+        .map_err(|error| error.to_string())?;
+    let parts: Vec<_> = record.relative.split(['/', '\\']).collect();
+    if !Path::new(&record.root).is_absolute()
+        || record.app_id.is_empty()
+        || !record
+            .app_id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_'))
+        || parts.iter().any(|part| {
+            part.is_empty()
+                || *part == "."
+                || *part == ".."
+                || part.contains(':')
+                || part.ends_with([' ', '.'])
+                || part.chars().any(char::is_control)
+                || part.eq_ignore_ascii_case("resources")
+        })
+        || !matches!(parts.last(), Some(&"ChatGPT.exe" | &"Codex.exe"))
+    {
+        return Err("Invalid application identity in the registered Codex package manifest".into());
+    }
+    let executable = parts
+        .iter()
+        .fold(std::path::PathBuf::from(&record.root), |path, p| {
+            path.join(p)
+        });
+    if !executable.is_file() {
+        return Err("The registered Codex desktop executable is missing".into());
+    }
+    Ok(super::CodexInstallation {
+        app_dir: executable
+            .parent()
+            .ok_or("Invalid Codex application directory")?
+            .into(),
+        executable,
+        app_user_model_id: format!("{CODEX}!{}", record.app_id),
+    })
+}
+
+pub(crate) fn codex_is_running(installed: &super::CodexInstallation) -> Result<bool, String> {
+    let script = r#"
+$path = $r.path.Replace('\', '\\').Replace("'", "\'")
+$session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$mine = @(Get-CimInstance Win32_Process -Filter "SessionId=$session AND ExecutablePath='$path'" | Where-Object {
+    (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -ceq $sid
+})
+if ($mine.Count) { 'yes' } else { 'no' }
+"#;
+    Ok(invoke(script, &json!({"path": installed.executable}))? == "yes")
+}
+
+pub(crate) fn codex_socket_owner(
+    installed: &super::CodexInstallation,
+    pid: u32,
+    port: u16,
+    peer: Option<u16>,
+) -> Result<bool, String> {
+    // The PID comes from current-user AppX activation or our private activation record.
+    // The socket query is keyed by PID, exact loopback address, and the launched port.
+    let script = r#"
+$proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($r.processId)"
+if (!$proc -or $proc.ExecutablePath -ine $r.path -or $proc.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) { 'no'; return }
+if ((Invoke-CimMethod -InputObject $proc -MethodName GetOwnerSid).Sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { 'no'; return }
+$filter = @{LocalAddress='127.0.0.1'; LocalPort=$r.port; OwningProcess=$r.processId; ErrorAction='SilentlyContinue'}
+if ($r.peer) { $filter.State='Established'; $filter.RemoteAddress='127.0.0.1'; $filter.RemotePort=$r.peer } else { $filter.State='Listen' }
+if (Get-NetTCPConnection @filter) { 'yes' } else { 'no' }
+"#;
+    Ok(invoke(
+        script,
+        &json!({"path": installed.executable, "processId": pid, "port": port, "peer": peer}),
+    )? == "yes")
+}

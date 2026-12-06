@@ -1059,6 +1059,27 @@ function App() {
     setCurrentView(settingsReturnViewRef.current);
   };
 
+  useTauriEvent("crs-open-weixin-advanced", () => {
+    sessionStorage.setItem("crs-weixin-advanced", "1");
+    openSettings("mobileControl");
+    window.dispatchEvent(new Event("crs-open-weixin-form"));
+  });
+  useTauriEvent<string>("codex-desktop-enhancements-changed", (key) => {
+    if (
+      [
+        "providerSyncEnabled",
+        "preserveCodexOfficialAuthOnSwitch",
+        "codexProxyWithoutOfficialLogin",
+        "codexQuotaProtection",
+      ].includes(key)
+    ) {
+      void queryClient.invalidateQueries({ queryKey: ["settings"] });
+    }
+  });
+  useTauriEvent("codex-desktop-providers-changed", () => {
+    void queryClient.invalidateQueries({ queryKey: ["providers"] });
+  });
+
   const selectApp = (app: AppId) => {
     if (managementBusyRef.current) return;
     if (confirmLeave(() => selectApp(app))) return;

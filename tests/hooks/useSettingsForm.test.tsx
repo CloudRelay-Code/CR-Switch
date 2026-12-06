@@ -29,6 +29,26 @@ afterEach(() => {
 });
 
 describe("useSettingsForm Hook", () => {
+  it("preserves an unsaved directory when the Codex window changes a shared setting", () => {
+    const data = {
+      language: "en",
+      codexConfigDir: "/saved",
+      preserveCodexOfficialAuthOnSwitch: false,
+    };
+    useSettingsQueryMock.mockReturnValue({ data, isLoading: false });
+    const { result, rerender } = renderHook(() => useSettingsForm());
+    act(() => result.current.updateSettings({ codexConfigDir: "/draft" }));
+    useSettingsQueryMock.mockReturnValue({
+      data: { ...data, preserveCodexOfficialAuthOnSwitch: true },
+      isLoading: false,
+    });
+    rerender();
+    expect(result.current.settings?.codexConfigDir).toBe("/draft");
+    expect(result.current.settings?.preserveCodexOfficialAuthOnSwitch).toBe(
+      true,
+    );
+  });
+
   it("ignores an unsupported cached language sharing the Chinese prefix", () => {
     useSettingsQueryMock.mockReturnValue({ data: null, isLoading: false });
     window.localStorage.setItem("language", "zha");

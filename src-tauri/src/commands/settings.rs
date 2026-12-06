@@ -58,6 +58,66 @@ fn merge_settings_for_save(
     incoming
 }
 
+/// Fields the manager and the embedded Codex page both edit. A manager save
+/// carries the values it originally read so untouched fields keep their newest
+/// device values, including separate changes to the two quota thresholds.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CodexSettingsBaseline {
+    preserve_codex_official_auth_on_switch: bool,
+    codex_proxy_without_official_login: bool,
+    unify_codex_session_history: bool,
+    unify_codex_migrate_existing: Option<bool>,
+    codex_quota_protection: crate::settings::CodexQuotaProtection,
+}
+
+impl CodexSettingsBaseline {
+    fn merge_unedited(
+        &self,
+        draft: &mut crate::settings::AppSettings,
+        latest: &crate::settings::AppSettings,
+    ) {
+        fn keep_latest<T: Copy + Eq>(draft: &mut T, base: T, latest: T) {
+            if *draft == base {
+                *draft = latest;
+            }
+        }
+        keep_latest(
+            &mut draft.preserve_codex_official_auth_on_switch,
+            self.preserve_codex_official_auth_on_switch,
+            latest.preserve_codex_official_auth_on_switch,
+        );
+        keep_latest(
+            &mut draft.codex_proxy_without_official_login,
+            self.codex_proxy_without_official_login,
+            latest.codex_proxy_without_official_login,
+        );
+        // The history switch and its migration confirmation represent one edit.
+        if draft.unify_codex_session_history == self.unify_codex_session_history {
+            draft.unify_codex_session_history = latest.unify_codex_session_history;
+            keep_latest(
+                &mut draft.unify_codex_migrate_existing,
+                self.unify_codex_migrate_existing,
+                latest.unify_codex_migrate_existing,
+            );
+        }
+        let base = &self.codex_quota_protection;
+        let current = &latest.codex_quota_protection;
+        let quota = &mut draft.codex_quota_protection;
+        keep_latest(&mut quota.enabled, base.enabled, current.enabled);
+        keep_latest(
+            &mut quota.five_hour_threshold,
+            base.five_hour_threshold,
+            current.five_hour_threshold,
+        );
+        keep_latest(
+            &mut quota.weekly_threshold,
+            base.weekly_threshold,
+            current.weekly_threshold,
+        );
+    }
+}
+
 #[tauri::command]
 pub async fn get_settings() -> Result<crate::settings::AppSettings, String> {
     Ok(crate::settings::get_settings_for_frontend())
@@ -67,10 +127,30 @@ pub async fn get_settings() -> Result<crate::settings::AppSettings, String> {
 pub async fn save_settings(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::store::AppState>,
-    settings: crate::settings::AppSettings,
+    mut settings: crate::settings::AppSettings,
+    codex_baseline: Option<CodexSettingsBaseline>,
 ) -> Result<bool, String> {
+    save_settings_from(app, state, |existing| {
+        if let Some(baseline) = codex_baseline {
+            baseline.merge_unedited(&mut settings, existing);
+        }
+        Ok(settings)
+    })
+    .await
+}
+
+/// Serialize the settings commit together with its live-config apply or rollback.
+/// Both local windows must derive their edit from the same committed generation.
+pub(crate) async fn save_settings_from(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::store::AppState>,
+    edit: impl FnOnce(&crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String>
+        + Send,
+) -> Result<bool, String> {
+    static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _saving = SAVING.lock().await;
     let existing = crate::settings::get_settings();
-    let merged = merge_settings_for_save(settings, &existing);
+    let merged = merge_settings_for_save(edit(&existing)?, &existing);
     let codex_dir_changed = merged.codex_config_dir != existing.codex_config_dir;
     let unify_codex_changed =
         merged.unify_codex_session_history != existing.unify_codex_session_history;
@@ -381,9 +461,65 @@ mod tests {
     use super::merge_settings_for_save;
     use crate::settings::{
         AppSettings, CodexOfficialHistoryUnifyMigration, CodexProviderTemplateMigration,
-        CodexThirdPartyHistoryProviderBucketMigration, LocalMigrations, S3SyncSettings,
-        WebDavSyncSettings,
+        CodexQuotaProtection, CodexThirdPartyHistoryProviderBucketMigration, LocalMigrations,
+        S3SyncSettings, WebDavSyncSettings,
     };
+
+    #[test]
+    fn shared_codex_fields_merge_the_manager_draft_with_a_later_desktop_save() {
+        let baseline = super::CodexSettingsBaseline::default();
+        let mut manager = AppSettings {
+            show_in_tray: false,
+            preserve_codex_official_auth_on_switch: true,
+            codex_quota_protection: CodexQuotaProtection {
+                weekly_threshold: 84,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let desktop = AppSettings {
+            codex_proxy_without_official_login: true,
+            unify_codex_session_history: true,
+            unify_codex_migrate_existing: Some(true),
+            codex_quota_protection: CodexQuotaProtection {
+                enabled: false,
+                five_hour_threshold: 78,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        baseline.merge_unedited(&mut manager, &desktop);
+        assert!(!manager.show_in_tray);
+        assert!(manager.preserve_codex_official_auth_on_switch);
+        assert!(manager.codex_proxy_without_official_login);
+        assert!(manager.unify_codex_session_history);
+        assert_eq!(manager.unify_codex_migrate_existing, Some(true));
+        assert!(!manager.codex_quota_protection.enabled);
+        assert_eq!(manager.codex_quota_protection.five_hour_threshold, 78);
+        assert_eq!(manager.codex_quota_protection.weekly_threshold, 84);
+    }
+
+    #[test]
+    fn enabling_shared_history_keeps_the_selected_migration_choice() {
+        let baseline = super::CodexSettingsBaseline {
+            unify_codex_migrate_existing: Some(false),
+            ..Default::default()
+        };
+        let mut manager = AppSettings {
+            unify_codex_session_history: true,
+            unify_codex_migrate_existing: Some(false),
+            ..Default::default()
+        };
+        let desktop = AppSettings {
+            unify_codex_session_history: true,
+            unify_codex_migrate_existing: Some(true),
+            ..Default::default()
+        };
+        baseline.merge_unedited(&mut manager, &desktop);
+        assert!(manager.unify_codex_session_history);
+        assert_eq!(manager.unify_codex_migrate_existing, Some(false));
+    }
 
     #[test]
     fn save_settings_preserves_backend_owned_fields_and_omitted_sync_configs() {
