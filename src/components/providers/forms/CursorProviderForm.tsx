@@ -7,13 +7,18 @@ import { fieldClass } from "@/components/ui/input";
 import {
   cursorConnectionMode,
   cursorNativeEndpoints,
+  cursorUpstreamProtocol,
   type CursorConnectionMode,
 } from "@/lib/api/cursor";
 import type { ProviderFormData } from "@/lib/schemas/provider";
 import { cn } from "@/lib/utils";
+import type { FetchedModel } from "@/lib/api/model-fetch";
 import { BasicFormFields, REQUIRED_LABEL } from "./BasicFormFields";
 import type { ProviderFormProps } from "./ProviderForm";
-import { useCloudRelayEditor } from "./hooks/useCloudRelayEditor";
+import {
+  useCloudRelayEditor,
+  useProviderModelFetch,
+} from "./hooks/useCloudRelayEditor";
 import { ApiKeySection, EndpointField, ModelInputWithFetch } from "./shared";
 
 function isBaseUrl(value: string) {
@@ -41,7 +46,14 @@ export function CursorProviderForm({
 }: ProviderFormProps) {
   const { t } = useTranslation();
   const cloudRelay = useCloudRelayEditor();
+  const fetchProviderModels = useProviderModelFetch();
   const initialConfig = initialData?.settingsConfig;
+  const [protocol, setProtocol] = useState(
+    cursorUpstreamProtocol(initialConfig?.upstreamProtocol),
+  );
+  const [catalog, setCatalog] = useState<FetchedModel[]>([]);
+  const [fetching, setFetching] = useState(false);
+  const [catalogMessage, setCatalogMessage] = useState("");
   const [mode, setMode] = useState<CursorConnectionMode>(
     cursorConnectionMode(initialConfig?.connectionMode),
   );
@@ -71,6 +83,26 @@ export function CursorProviderForm({
       ? customBaseUrl.trim()
       : cursorNativeEndpoints[mode];
 
+  const fetchManagedCatalog = async () => {
+    if (!cloudRelay || fetching) return;
+    setFetching(true);
+    setCatalogMessage("");
+    try {
+      const models = await fetchProviderModels(baseUrl, "");
+      setCatalog(models);
+      setCatalogMessage(
+        models.length
+          ? t("providerForm.fetchModelsSuccess", { count: models.length })
+          : t("providerForm.fetchModelsEmpty"),
+      );
+    } catch (failure) {
+      if (!(failure instanceof DOMException && failure.name === "AbortError"))
+        setCatalogMessage(t("providerForm.fetchModelsFailed"));
+    } finally {
+      setFetching(false);
+    }
+  };
+
   const submit = form.handleSubmit(async (fields) => {
     if (saving.current) return;
     if (!fields.name.trim() || !model.trim()) {
@@ -93,6 +125,9 @@ export function CursorProviderForm({
         meta: initialData?.meta,
         settingsConfig: JSON.stringify({
           connectionMode: mode,
+          ...(mode === "openai-compatible"
+            ? { upstreamProtocol: protocol }
+            : {}),
           baseUrl,
           model: model.trim(),
           ...(initialConfig?.credentialRef
@@ -141,17 +176,47 @@ export function CursorProviderForm({
           </select>
         </div>
         {mode === "openai-compatible" && (
-          <EndpointField
-            id="cursor-endpoint"
-            label={t("cursor.baseUrl")}
-            value={customBaseUrl}
-            onChange={setCustomBaseUrl}
-            placeholder="https://api.example.com/v1"
-            showManageButton={false}
-          />
+          <>
+            <div className="space-y-2">
+              <label
+                htmlFor="cursor-protocol"
+                className="block text-caption font-medium text-fg-1"
+              >
+                {t("cursor.upstreamProtocol")}
+              </label>
+              <select
+                id="cursor-protocol"
+                className={cn(fieldClass, "h-control")}
+                value={protocol}
+                disabled={Boolean(cloudRelay)}
+                onChange={(event) =>
+                  setProtocol(cursorUpstreamProtocol(event.target.value))
+                }
+              >
+                <option value="chat_completions">
+                  OpenAI Chat Completions
+                </option>
+                <option value="responses">OpenAI Responses</option>
+              </select>
+              {protocol === "responses" && (
+                <p className="text-caption text-fg-2">
+                  {t("cursor.setup.responsesGateway")}
+                </p>
+              )}
+            </div>
+            <EndpointField
+              id="cursor-endpoint"
+              label={t("cursor.baseUrl")}
+              value={customBaseUrl}
+              onChange={setCustomBaseUrl}
+              placeholder="https://api.example.com/v1"
+              showManageButton={false}
+            />
+          </>
         )}
         <ApiKeySection
           id="cursor-api-key"
+          allowCopy={false}
           value={apiKey}
           onChange={setApiKey}
           shouldShowLink={false}
@@ -179,9 +244,15 @@ export function CursorProviderForm({
             id="cursor-model"
             value={model}
             onChange={setModel}
-            fetchedModels={[]}
-            isLoading={false}
+            fetchedModels={catalog}
+            isLoading={fetching}
+            onFetch={cloudRelay ? fetchManagedCatalog : undefined}
           />
+          {catalogMessage && (
+            <p role="status" className="text-caption text-fg-2">
+              {catalogMessage}
+            </p>
+          )}
           <p className="text-caption text-fg-2">
             {t("cursor.unverifiedModel")}
           </p>

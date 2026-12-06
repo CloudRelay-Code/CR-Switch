@@ -1352,7 +1352,7 @@
       "description": "新增自備供應商或同步 CloudRelay Key，接著從卡片開啟設定指引。"
     },
     "connectionMode": "連線方式",
-    "customChat": "自訂 OpenAI 相容 Chat 位址",
+    "customChat": "自訂 OpenAI 相容位址",
     "baseUrl": "Base URL",
     "model": "模型 ID",
     "fieldsRequired": "請填寫供應商名稱和模型 ID。",
@@ -1363,9 +1363,30 @@
     "saveFailed": "儲存卡片失敗，請檢查欄位和系統憑證儲存區。",
     "setup": {
       "title": "在 Cursor 中設定",
-      "openModels": "從 Cursor 選單開啟 Cursor Settings，選取 Models，展開 API Keys。",
-      "selectModel": "在 Cursor 的新聊天中選取 {{model}} 並傳送一則訊息。"
-    }
+      "openModels": "開啟 Cursor Settings（齒輪圖示），選取 Models，找到相應供應商的 API Key 欄位。",
+      "selectModel": "如果目前版本提供模型開關或新增模型入口，啟用或填入精確模型 ID {{model}}。在新聊天選擇該模型並傳送訊息，再按模型和時間核對可見回覆與供應商的請求記錄。",
+      "copyUrl": "複製 Base URL",
+      "copyModel": "複製模型 ID",
+      "copyKey": "複製 API Key",
+      "copied": "已複製",
+      "copyFailed": "無法寫入剪貼簿，請再試一次。",
+      "managedKeyUnavailable": "此卡片的 CloudRelay Key 目前無法使用，請檢查帳戶、Key 狀態和模型相容性。",
+      "storedKey": "已儲存在系統憑證儲存區",
+      "keyMissing": "尚未綁定 Key。編輯卡片即可新增。",
+      "responsesGateway": "此上游使用 OpenAI Responses。請將卡片發佈到個人閘道，由閘道將 Cursor Chat 請求轉換為 Responses。",
+      "gatewayFields": "在 Cursor 的 OpenAI 設定填入個人閘道的公開 HTTPS Base URL 和聊天權杖。如果有 Use API Key 開關，請開啟。",
+      "overrideUrl": "先在 OpenAI 設定啟用 Base URL override 並貼上此位址，再填寫 Key。Cursor 後端必須能連上該位址。",
+      "nativeField": "請使用 {{provider}} 對應的 API Key 欄位。",
+      "resetOverride": "輸入官方 OpenAI Key 前，請關閉先前設定的 OpenAI Base URL override。",
+      "saveKey": "貼上 Key，依目前版本提示儲存。如果頁面有 Use API Key 和 Verify，請啟用並驗證。",
+      "reachability": "此指引尚未測試供應商的可達性。",
+      "gatewayObservation": "透過個人閘道聊天後，可在該閘道的請求記錄中核對。",
+      "sources": "版本與文件依據",
+      "evidence": "Cursor 3.20 發布說明記載各供應商的 Key 欄位和 OpenAI Base URL override。現行 BYOK 文件適用於聊天模型，請依安裝版本提供的欄位操作。文件核對日期為 {{date}}。",
+      "releaseNotes": "Cursor 發布說明",
+      "byokDocs": "BYOK 文件"
+    },
+    "upstreamProtocol": "供應商上游協定"
   },
   "apps": {
     "cursor": "Cursor",
