@@ -66,6 +66,7 @@
 | [2.4-sort-duplicate.md](./2-providers/2.4-sort-duplicate.md) | 拖拽排序、复制供应商、删除 |
 | [2.5-usage-query.md](./2-providers/2.5-usage-query.md) | 用量查询、剩余额度、多套餐显示 |
 | [2.6-claude-desktop.md](./2-providers/2.6-claude-desktop.md) | Claude Desktop 第三方供应商、直连与模型映射 |
+| [2.7-cursor.md](./2-providers/2.7-cursor.md) | Cursor 模型、Key、个人网关与请求诊断 |
 
 ### 3. 扩展功能
 

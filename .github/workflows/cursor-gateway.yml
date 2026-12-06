@@ -1,0 +1,36 @@
+name: Cursor personal gateway
+on:
+  pull_request:
+    paths: ['gateway/cursor/**', 'deploy/cursor-gateway/**', 'THIRD_PARTY_NOTICES.md', 'scripts/packages/prepare_cursor_byok.py', '.github/workflows/cursor-gateway.yml']
+  push:
+    paths: ['gateway/cursor/**', 'deploy/cursor-gateway/**', 'THIRD_PARTY_NOTICES.md', 'scripts/packages/prepare_cursor_byok.py', '.github/workflows/cursor-gateway.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.11"
+          cache-dependency-path: gateway/cursor/go.sum
+      - name: Test, vet and build gateway
+        working-directory: gateway/cursor
+        run: |
+          go test -race ./...
+          go vet ./...
+          go build -mod=readonly -o "$RUNNER_TEMP/crs-cursor" ./cmd/crs-cursor
+      - name: Verify staged desktop helper and offline profile parsing
+        run: |
+          python3 scripts/packages/prepare_cursor_byok.py --target x86_64-unknown-linux-gnu
+          python3 scripts/packages/prepare_cursor_byok.py --target x86_64-unknown-linux-gnu --verify
+          python3 scripts/packages/prepare_cursor_byok.py --check-installed src-tauri/target/cursor-byok
+      - name: Exercise the HTTPS deployment
+        env:
+          CRS_GATEWAY_DOMAIN: localhost
+        run: |
+          docker compose -f deploy/cursor-gateway/compose.yaml config --quiet
+          python3 gateway/cursor/tests/compose_https_smoke.py

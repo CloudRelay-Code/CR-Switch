@@ -7,9 +7,9 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000",
-    "beforeDevCommand": "pnpm run dev:renderer",
-    "beforeBuildCommand": "python3 scripts/packages/prepare_gateway.py && pnpm run build:renderer",
-    "beforeBundleCommand": "python3 scripts/packages/prepare_gateway.py --verify"
+    "beforeDevCommand": "python3 scripts/packages/prepare_cursor_byok.py && pnpm run dev:renderer",
+    "beforeBuildCommand": "python3 scripts/packages/prepare_gateway.py && python3 scripts/packages/prepare_cursor_byok.py && pnpm run build:renderer",
+    "beforeBundleCommand": "python3 scripts/packages/prepare_gateway.py --verify && python3 scripts/packages/prepare_cursor_byok.py --verify"
   },
   "app": {
     "macOSPrivateApi": true,
@@ -39,7 +39,10 @@
   },
   "bundle": {
     "active": true,
-    "resources": { "target/cr-code-bundle/": "gateway/" },
+    "resources": {
+      "target/cr-code-bundle/": "gateway/",
+      "target/cursor-byok/": "cursor-byok/"
+    },
     "targets": "all",
     "createUpdaterArtifacts": false,
     "icon": [

@@ -66,6 +66,7 @@
 | [2.4-sort-duplicate.md](./2-providers/2.4-sort-duplicate.md) | ドラッグで並べ替え、プロバイダーの複製、削除 |
 | [2.5-usage-query.md](./2-providers/2.5-usage-query.md) | 使用量クエリ、残額表示、複数プラン表示 |
 | [2.6-claude-desktop.md](./2-providers/2.6-claude-desktop.md) | Claude Desktop サードパーティプロバイダー、直結モード、モデルマッピング |
+| [2.7-cursor.md](./2-providers/2.7-cursor.md) | Cursor のモデル、Key、個人用ゲートウェイ、リクエスト診断 |
 
 ### 3. 拡張機能
 

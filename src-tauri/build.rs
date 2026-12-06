@@ -8,19 +8,35 @@ fn main() {
     // The package hook populates this private resource directory before tauri build.
     std::fs::create_dir_all("target/cr-code-bundle").expect("create gateway resource directory");
     println!("cargo:rerun-if-changed=target/cr-code-bundle");
+    std::fs::create_dir_all("target/cursor-byok").expect("create Cursor helper resource directory");
+    println!("cargo:rerun-if-changed=target/cursor-byok");
     // WiX and NSIS install these resources explicitly for per-user installs. Keep
     // the same layout beside the raw executable for local and portable builds.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        let staged = std::path::Path::new("target/cr-code-bundle");
-        if staged.join("cr-code.exe").is_file() {
+        for (source, destination, names) in [
+            (
+                "target/cr-code-bundle",
+                "gateway",
+                &["cr-code.exe", "LICENSE", "NOTICE.md", "source.json"][..],
+            ),
+            (
+                "target/cursor-byok",
+                "cursor-byok",
+                &["crs-cursor.exe", "THIRD_PARTY_NOTICES.md", "build.json"][..],
+            ),
+        ] {
+            let staged = std::path::Path::new(source);
+            if !staged.join(names[0]).is_file() {
+                continue;
+            }
             let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
             let gateway = out
                 .ancestors()
                 .nth(3)
                 .expect("Cargo profile directory")
-                .join("gateway");
+                .join(destination);
             std::fs::create_dir_all(&gateway).expect("create gateway directory by executable");
-            for name in ["cr-code.exe", "LICENSE", "NOTICE.md", "source.json"] {
+            for name in names {
                 std::fs::copy(staged.join(name), gateway.join(name))
                     .expect("copy gateway resource");
             }

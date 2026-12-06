@@ -1,0 +1,28 @@
+services:
+  gateway:
+    image: crs-cursor-gateway:local
+    build:
+      context: ../..
+      dockerfile: gateway/cursor/Dockerfile
+    command: ["serve", "--data-dir", "/data", "--listen", "0.0.0.0:8080"]
+    volumes:
+      - gateway-data:/data
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      - gateway
+    environment:
+      CRS_GATEWAY_DOMAIN: ${CRS_GATEWAY_DOMAIN:?Set CRS_GATEWAY_DOMAIN to your gateway hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+volumes:
+  gateway-data:
+  caddy-data:
+  caddy-config:
