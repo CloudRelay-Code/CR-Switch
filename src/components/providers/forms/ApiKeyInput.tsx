@@ -13,6 +13,7 @@ interface ApiKeyInputProps {
   onChange: (value: string) => void;
   placeholder?: string;
   disabled?: boolean;
+  allowCopy?: boolean;
   required?: boolean;
   label?: string;
   id?: string;
@@ -27,6 +28,7 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
   onChange,
   placeholder,
   disabled = false,
+  allowCopy = true,
   required = false,
   label = "API Key",
   id = "apiKey",
@@ -64,7 +66,7 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
         </label>
         {/* 复制在前、获取链接在后：Key 为空时复制按钮消失，链接不跳位 */}
         <div className="flex items-center gap-3">
-          {!isDisabled && trimmedValue && (
+          {allowCopy && !isDisabled && trimmedValue && (
             <button
               type="button"
               onClick={handleCopy}

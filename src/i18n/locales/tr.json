@@ -1352,7 +1352,7 @@
       "description": "Bir sağlayıcı ekleyin veya CloudRelay anahtarını eşitleyin. Ardından karttan kurulum kılavuzunu açın."
     },
     "connectionMode": "Bağlantı türü",
-    "customChat": "Özel OpenAI uyumlu Chat uç noktası",
+    "customChat": "Özel OpenAI uyumlu uç nokta",
     "baseUrl": "Temel URL",
     "model": "Model kimliği",
     "fieldsRequired": "Sağlayıcı adını ve model kimliğini girin.",
@@ -1363,9 +1363,30 @@
     "saveFailed": "Kart kaydedilemedi. Alanları ve sistem kimlik bilgisi deposunu kontrol edin.",
     "setup": {
       "title": "Cursor'da yapılandır",
-      "openModels": "Cursor menüsünden Cursor Settings'i açın, Models'i seçip API Keys'i genişletin.",
-      "selectModel": "Yeni bir Cursor sohbetinde {{model}} modelini seçip bir ileti gönderin."
-    }
+      "openModels": "Dişli simgesinden Cursor Settings'i açın, Models'i seçin ve sağlayıcının API Key alanını bulun.",
+      "selectModel": "Sürümünüz izin veriyorsa {{model}} kimliğini aynen ekleyin veya etkinleştirin. Yeni bir sohbette modeli seçip ileti gönderin. Görünen yanıtı aynı model ve zamandaki sağlayıcı isteğiyle karşılaştırın.",
+      "copyUrl": "Temel URL'yi kopyala",
+      "copyModel": "Model kimliğini kopyala",
+      "copyKey": "API anahtarını kopyala",
+      "copied": "Kopyalandı",
+      "copyFailed": "Panoya kopyalanamadı. Yeniden deneyin.",
+      "managedKeyUnavailable": "Bu kartın CloudRelay anahtarı kullanılamıyor. Hesabı, anahtar durumunu ve model uyumluluğunu kontrol edin.",
+      "storedKey": "Sistem kimlik bilgisi deposunda kayıtlı",
+      "keyMissing": "Anahtar bağlı değil. Kartı düzenleyip bir anahtar ekleyin.",
+      "responsesGateway": "Bu sağlayıcı OpenAI Responses kullanıyor. Kartı Cursor Chat isteklerini Responses'a dönüştüren kişisel bir ağ geçidinde yayımlayın.",
+      "gatewayFields": "Cursor'un OpenAI ayarlarına ağ geçidinin herkese açık HTTPS temel URL'sini ve sohbet belirtecini girin. Görünüyorsa Use API Key'i etkinleştirin.",
+      "overrideUrl": "OpenAI bölümünde Base URL override ayarını açıp anahtardan önce bu adresi yapıştırın. Adrese Cursor sunucularından erişilebilmelidir.",
+      "nativeField": "{{provider}} için ayrılmış API Key alanını kullanın.",
+      "resetOverride": "Resmî OpenAI anahtarını girmeden önce eski OpenAI Base URL override ayarını kapatın.",
+      "saveKey": "Anahtarı yapıştırın ve sürümünüzün gösterdiği şekilde kaydedin. Varsa Use API Key'i açın ve Verify ile doğrulayın.",
+      "reachability": "Bu kılavuz sağlayıcıya erişimi sınamadı.",
+      "gatewayObservation": "Ağ geçidi üzerinden sohbetten sonra istek geçmişini kontrol edin.",
+      "sources": "Sürüm ve belgeler",
+      "evidence": "Cursor 3.20 sürüm notları sağlayıcı anahtarlarını ve OpenAI Base URL override ayarını açıklar. Güncel BYOK kılavuzu sohbet modellerini kapsar. Alanları yüklü sürümünüzle karşılaştırın. Belgelerin kontrol tarihi {{date}}.",
+      "releaseNotes": "Cursor sürüm notları",
+      "byokDocs": "BYOK belgeleri"
+    },
+    "upstreamProtocol": "Üst sağlayıcı protokolü"
   },
   "apps": {
     "cursor": "Cursor",

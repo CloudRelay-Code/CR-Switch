@@ -94,6 +94,7 @@ describe("Cursor provider editing through the standard dialogs", () => {
     fireEvent.change(screen.getByLabelText("API Key"), {
       target: { value: "fixture-private-key" },
     });
+    expect(screen.queryByRole("button", { name: "common.copy" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "common.add" }));
     await waitFor(() => expect(closed).toHaveBeenCalledWith(false));
     expect(saved).toHaveBeenCalledWith({
@@ -102,6 +103,7 @@ describe("Cursor provider editing through the standard dialogs", () => {
         name: "Example Chat",
         settingsConfig: {
           connectionMode: "openai-compatible",
+          upstreamProtocol: "chat_completions",
           baseUrl: "https://relay.example/v1",
           model: "text-model",
         },
@@ -113,6 +115,37 @@ describe("Cursor provider editing through the standard dialogs", () => {
     );
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
     expect(live).not.toHaveBeenCalled();
+  });
+
+  it("saves a custom Responses upstream with its model for gateway conversion", async () => {
+    const { saved } = mountEditor();
+    fireEvent.change(await screen.findByLabelText("provider.name"), {
+      target: { value: "Responses" },
+    });
+    fireEvent.change(screen.getByLabelText("cursor.upstreamProtocol"), {
+      target: { value: "responses" },
+    });
+    fireEvent.change(screen.getByLabelText("cursor.baseUrl"), {
+      target: { value: "https://responses.example/v1" },
+    });
+    fireEvent.change(screen.getByLabelText("cursor.model"), {
+      target: { value: "responses-model" },
+    });
+    expect(screen.getByText("cursor.setup.responsesGateway")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "common.add" }));
+    await waitFor(() =>
+      expect(saved).toHaveBeenCalledWith({
+        provider: expect.objectContaining({
+          settingsConfig: {
+            connectionMode: "openai-compatible",
+            upstreamProtocol: "responses",
+            baseUrl: "https://responses.example/v1",
+            model: "responses-model",
+          },
+        }),
+        apiKey: null,
+      }),
+    );
   });
 
   it("preserves the card key on native model edits and never reads or writes live settings", async () => {

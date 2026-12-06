@@ -1352,7 +1352,7 @@
       "description": "プロバイダーの追加または CloudRelay キーの同期後に、カードから設定ガイドを開いてください。"
     },
     "connectionMode": "接続方式",
-    "customChat": "カスタム OpenAI 互換 Chat エンドポイント",
+    "customChat": "カスタム OpenAI 互換エンドポイント",
     "baseUrl": "Base URL",
     "model": "モデル ID",
     "fieldsRequired": "プロバイダー名とモデル ID を入力してください。",
@@ -1363,9 +1363,30 @@
     "saveFailed": "カードを保存できませんでした。入力内容とシステムの資格情報ストアを確認してください。",
     "setup": {
       "title": "Cursor で設定",
-      "openModels": "Cursor メニューから Cursor Settings を開き、Models を選択して API Keys を展開します。",
-      "selectModel": "Cursor の新しいチャットで {{model}} を選び、メッセージを送信してください。"
-    }
+      "openModels": "歯車アイコンから Cursor Settings を開き、Models でプロバイダーの API Key 欄を探します。",
+      "selectModel": "対応している場合は正確なモデル ID {{model}} を追加または有効にします。新しいチャットでそのモデルを選択して送信し、表示された返答をモデルと時刻が一致するプロバイダーのリクエストで確認します。",
+      "copyUrl": "Base URL をコピー",
+      "copyModel": "モデル ID をコピー",
+      "copyKey": "API キーをコピー",
+      "copied": "コピーしました",
+      "copyFailed": "クリップボードにコピーできませんでした。もう一度試してください。",
+      "managedKeyUnavailable": "このカードの CloudRelay キーを使用できません。アカウント、キーの状態、モデルの互換性を確認してください。",
+      "storedKey": "システムの資格情報ストアに保存済み",
+      "keyMissing": "キーは未登録です。カードを編集して登録できます。",
+      "responsesGateway": "このプロバイダーは OpenAI Responses を使用します。Cursor Chat を Responses に変換する個人用ゲートウェイにカードを公開してください。",
+      "gatewayFields": "Cursor の OpenAI 設定にはゲートウェイの公開 HTTPS Base URL とチャットトークンを入力します。Use API Key が表示されたら有効にしてください。",
+      "overrideUrl": "OpenAI の Base URL override を有効にし、キーを入力する前にこの URL を貼り付けます。Cursor のバックエンドから接続できる URL が必要です。",
+      "nativeField": "{{provider}} の API Key 欄を使用します。",
+      "resetOverride": "OpenAI の公式キーを入力する前に、以前の OpenAI Base URL override を無効にしてください。",
+      "saveKey": "キーを貼り付けて、使用中のバージョンの案内に従い保存します。Use API Key と Verify が表示される場合は有効化と検証を行います。",
+      "reachability": "このガイドではプロバイダーへの接続をテストしていません。",
+      "gatewayObservation": "ゲートウェイ経由のチャット後に、そのリクエスト履歴を確認してください。",
+      "sources": "バージョンとドキュメント",
+      "evidence": "Cursor 3.20 のリリースノートにはプロバイダー別のキーと OpenAI Base URL override が記載されています。現在の BYOK ガイドはチャットモデルを対象としています。使用中のバージョンの項目を確認してください。確認日 {{date}}。",
+      "releaseNotes": "Cursor リリースノート",
+      "byokDocs": "BYOK ドキュメント"
+    },
+    "upstreamProtocol": "上流プロトコル"
   },
   "apps": {
     "cursor": "Cursor",

@@ -52,6 +52,12 @@ const openCodeImportedModel = {
   reasoning_options: [{ type: "effort", values: ["none", "low", "high"] }],
 };
 const fixtures: Partial<Record<AppId, Record<string, unknown>>> = {
+  cursor: {
+    connectionMode: "openai-compatible",
+    upstreamProtocol: "chat_completions",
+    baseUrl: endpoint,
+    model: model.id,
+  },
   claude: { env: { ANTHROPIC_BASE_URL: endpoint, ANTHROPIC_MODEL: model.id } },
   codex: {
     auth: {},
@@ -193,6 +199,10 @@ describe("CloudRelay provider forms", () => {
       expect(
         screen.getByText("cloudrelay.managedConnection"),
       ).toBeInTheDocument();
+      if (app === "cursor") {
+        expect(screen.getByLabelText("cursor.connectionMode")).toBeDisabled();
+        expect(screen.getByLabelText("cursor.upstreamProtocol")).toBeDisabled();
+      }
       await waitFor(() => expect(client.isFetching()).toBe(0));
       for (const keyInput of screen.queryAllByPlaceholderText(
         "cloudrelay.managedKeyPlaceholder",
