@@ -183,14 +183,14 @@ export function CursorGatewayEditor({
       );
       if (generation.current === current) {
         setNotice(text.published + " " + result.revision);
-        setReload((n) => n + 1);
       }
+      setReload((n) => n + 1);
     } catch (e) {
       if (generation.current === current) setError(gatewayProblem(e, text));
     } finally {
       pending.current = false;
+      setPublishing(false);
       if (generation.current === current) {
-        setPublishing(false);
         setPlan(undefined);
       }
     }

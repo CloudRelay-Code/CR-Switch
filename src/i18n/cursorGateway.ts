@@ -600,6 +600,8 @@ export function gatewayProblem(
     case "cursorGatewayRevisionConflict":
     case "cursorGatewayModelUnavailable":
     case "cursorProfileBindingStale":
+    case "cursorProfileBindingMissing":
+    case "cursorProfileSelectionMismatch":
     case "cursorProfileBindingChanged":
     case "cursorGatewayDraftChanged":
       return text.retrySelection;
@@ -611,7 +613,7 @@ export function gatewayProblem(
     case "cursorSlotMissing":
     case "cursorUntrustedCard":
     case "cursorInvalidSlot":
-    case "cursorDuplicateKey":
+    case "cursorDuplicateCredential":
       return text.badCredential;
     default:
       return text.failed;

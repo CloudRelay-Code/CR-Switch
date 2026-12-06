@@ -450,6 +450,29 @@ describe("CursorGatewayPanel", () => {
     expect(api.removeBackup).toHaveBeenCalledWith("p", "backup");
     expect(api.publish).not.toHaveBeenCalled();
   });
+  it("unlocks the new editor after an in-flight publication outlives its card data", async () => {
+    const delayed = deferred<{ revision: number }>();
+    api.publish.mockReturnValueOnce(delayed.promise);
+    const view = mount();
+    await selectBackup();
+    preview();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Publish to this gateway" }),
+    );
+    view.rerender(
+      <CursorGatewayPanel
+        providers={{ p: { ...card, name: "Updated card" } }}
+      />,
+    );
+    await screen.findByRole("checkbox", { name: "Updated card / alpha" });
+    await act(async () => delayed.done({ revision: 5 }));
+    expect(
+      screen.getByRole("checkbox", { name: "Updated card / alpha" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Publish to this gateway" }),
+    ).toBeNull();
+  });
   it("invalidates approval when the binding or model availability changes elsewhere", async () => {
     const view = mount();
     await selectBackup();
