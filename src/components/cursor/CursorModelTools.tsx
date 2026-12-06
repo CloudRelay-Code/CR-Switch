@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cursorToolsText } from "@/i18n/cursorTools";
 import {
-  cursorToolsApi as api,
+  cursorToolsApi,
   type CursorToolModel,
   type CursorToolsState,
 } from "@/lib/api/cursorTools";
@@ -170,7 +170,7 @@ function ProviderModels({
     let live = true;
     const serial = ++generation.current;
     setBusy("load");
-    api
+    cursorToolsApi
       .state(providerId)
       .then((value) => {
         if (live && serial === generation.current) setView(value);
@@ -185,7 +185,7 @@ function ProviderModels({
       live = false;
       ++generation.current;
       if (active.current)
-        void api.cancel(providerId, active.current).catch(() => {});
+        void cursorToolsApi.cancel(providerId, active.current).catch(() => {});
       active.current = null;
     };
   }, [providerId]);
@@ -195,7 +195,7 @@ function ProviderModels({
     const batch = active.current;
     active.current = null;
     setTesting(new Set());
-    if (batch) return api.cancel(providerId, batch);
+    if (batch) return cursorToolsApi.cancel(providerId, batch);
     return Promise.resolve();
   };
 
@@ -241,12 +241,12 @@ function ProviderModels({
       (version) => {
         const batch = crypto.randomUUID();
         active.current = batch;
-        return api.probe(providerId, version, batch, ids);
+        return cursorToolsApi.probe(providerId, version, batch, ids);
       },
       ids,
     );
   const save = async (version: string) => {
-    const response = await api.saveModel(
+    const response = await cursorToolsApi.saveModel(
       providerId,
       version,
       model.trim(),
@@ -262,7 +262,7 @@ function ProviderModels({
     setBusy("load");
     try {
       await cancel;
-      const next = await api.state(providerId);
+      const next = await cursorToolsApi.state(providerId);
       if (serial === generation.current) setView(next);
     } catch (reason) {
       if (serial === generation.current) setError(reason);
@@ -274,7 +274,7 @@ function ProviderModels({
     void action("catalog", (v) => {
       const batch = crypto.randomUUID();
       active.current = batch;
-      return api.catalog(providerId, v, true, batch);
+      return cursorToolsApi.catalog(providerId, v, true, batch);
     });
   const busyEditing = busy === "load" || busy === "edit" || busy === "catalog";
   return (
@@ -319,7 +319,7 @@ function ProviderModels({
               onChange={(e) => {
                 const enabled = e.currentTarget.checked;
                 void action("edit", () =>
-                  api.setAutoDisable(providerId, enabled),
+                  cursorToolsApi.setAutoDisable(providerId, enabled),
                 );
               }}
             />
@@ -389,7 +389,7 @@ function ProviderModels({
                             disabled={busyEditing}
                             onClick={() =>
                               void action("edit", (v) =>
-                                api.setEnabled(
+                                cursorToolsApi.setEnabled(
                                   providerId,
                                   v,
                                   m.id,
