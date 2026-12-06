@@ -13,6 +13,16 @@
           <RemoveFolder Id="RemoveCrCodeGatewayDir" On="uninstall" />
         </Component>
       </Directory>
+      <Directory Id="CrsCursorHelperDir" Name="cursor-byok">
+        <Component Id="CrsCursorHelperFiles" Guid="988B958B-A92B-4966-8A1F-818501FE5A54" Win64="yes">
+          <RegistryValue Root="HKCU" Key="Software\cloudrelay\CR-Switch" Name="CursorByokHelper"
+                         Type="integer" Value="1" KeyPath="yes" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cursor-byok\crs-cursor.exe" Checksum="yes" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cursor-byok\THIRD_PARTY_NOTICES.md" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cursor-byok\build.json" />
+          <RemoveFolder Id="RemoveCrsCursorHelperDir" On="uninstall" />
+        </Component>
+      </Directory>
     </DirectoryRef>
   </Fragment>
 </Wix>

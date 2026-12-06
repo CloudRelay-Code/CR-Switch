@@ -1,15 +1,16 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "build": {
-    "beforeBuildCommand": "python scripts/packages/prepare_gateway.py && pnpm run build:renderer",
-    "beforeBundleCommand": "python scripts/packages/prepare_gateway.py --verify"
+    "beforeDevCommand": "python scripts/packages/prepare_cursor_byok.py && pnpm run dev:renderer",
+    "beforeBuildCommand": "python scripts/packages/prepare_gateway.py && python scripts/packages/prepare_cursor_byok.py && pnpm run build:renderer",
+    "beforeBundleCommand": "python scripts/packages/prepare_gateway.py --verify && python scripts/packages/prepare_cursor_byok.py --verify"
   },
   "bundle": {
     "resources": [],
     "windows": {
       "wix": {
         "fragmentPaths": ["wix/gateway.wxs"],
-        "componentRefs": ["CrCodeGatewayFiles"]
+        "componentRefs": ["CrCodeGatewayFiles", "CrsCursorHelperFiles"]
       },
       "nsis": { "installerHooks": "wix/gateway.nsh" }
     }

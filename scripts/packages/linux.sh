@@ -54,6 +54,7 @@ for baseline in 4.0.45 r1; do
     test "$(dpkg-query -W -f='${Version}' cr-switch)" = "$version"
     test -x /usr/bin/cr-switch
     /usr/lib/cr-switch/gateway/cr-code --version
+    python3 scripts/packages/prepare_cursor_byok.py --check-installed /usr/lib/cr-switch/cursor-byok
     verify_desktop "$desktop"
     gio mime x-scheme-handler/crswitch | grep -F 'cr-switch.desktop'
     python3 scripts/packages/verify.py verify
@@ -77,6 +78,7 @@ for baseline in 4.0.45 r1; do
     test -x "$rpm_root/usr/bin/cc-switch"
     verify_desktop "$rpm_root$desktop"
     "$rpm_root/usr/lib/cr-switch/gateway/cr-code" --version
+    python3 scripts/packages/prepare_cursor_byok.py --check-installed "$rpm_root/usr/lib/cr-switch/cursor-byok"
 
     old_image=$(python3 scripts/packages/verify.py download "Linux-$PACKAGE_ARCH.AppImage" "$baseline")
     appimage_dir=$(mktemp -d)
@@ -89,6 +91,7 @@ for baseline in 4.0.45 r1; do
     app_root="$appimage_dir/squashfs-root"
     test -x "$app_root/usr/bin/cr-switch"
     "$app_root/usr/lib/cr-switch/gateway/cr-code" --version
+    python3 scripts/packages/prepare_cursor_byok.py --check-installed "$app_root/usr/lib/cr-switch/cursor-byok"
     verify_desktop "$app_root/cr-switch.desktop"
     python3 scripts/packages/verify.py verify
 done
