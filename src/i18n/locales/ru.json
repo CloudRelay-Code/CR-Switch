@@ -1341,7 +1341,34 @@
       }
     }
   },
+  "cursor": {
+    "appManagement": "Настольное приложение под управлением пользователя",
+    "savedCards": "Сохранённые провайдеры",
+    "cardSaved": "Карточка провайдера сохранена в CRS",
+    "workspace": "Провайдеры Cursor",
+    "directObservation": "Запросы прямого чата отправляет Cursor. CRS не наблюдал этот запрос.",
+    "empty": {
+      "title": "Пока нет провайдеров Cursor",
+      "description": "Добавьте провайдера или синхронизируйте ключ CloudRelay, затем откройте руководство из карточки."
+    },
+    "connectionMode": "Тип подключения",
+    "customChat": "Свой адрес Chat, совместимый с OpenAI",
+    "baseUrl": "Базовый URL",
+    "model": "ID модели",
+    "fieldsRequired": "Укажите название провайдера и ID модели.",
+    "invalidBaseUrl": "Введите корректный базовый URL HTTP или HTTPS без учётных данных, параметров запроса или фрагмента.",
+    "keepKey": "Оставьте пустым, чтобы сохранить текущий ключ",
+    "draftKey": "Необязательно. Ключ можно привязать позднее.",
+    "unverifiedModel": "Проверьте эту модель в реальном чате вашей версии Cursor.",
+    "saveFailed": "Не удалось сохранить карточку. Проверьте поля и системное хранилище учётных данных.",
+    "setup": {
+      "title": "Настроить в Cursor",
+      "openModels": "Откройте Cursor Settings в меню Cursor, выберите Models и разверните API Keys.",
+      "selectModel": "Выберите {{model}} в новом чате Cursor и отправьте сообщение."
+    }
+  },
   "apps": {
+    "cursor": "Cursor",
     "claude": "Claude",
     "claudeCode": "Claude Code",
     "claudeDesktop": "Claude Desktop",

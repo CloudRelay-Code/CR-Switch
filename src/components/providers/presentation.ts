@@ -94,6 +94,40 @@ export interface ProviderSection {
   items: { provider: Provider; presentation: CardPresentation }[];
 }
 
+export function buildCursorSections(
+  providers: Provider[],
+  t: TFunction,
+  openSetup: (providerId: string) => void,
+): ProviderSection[] {
+  return [
+    {
+      key: "saved",
+      title: t("cursor.savedCards"),
+      items: providers.map((provider) => ({
+        provider,
+        presentation: {
+          buttons: [
+            {
+              key: "setupCursor",
+              label: t("cursor.setup.title"),
+              onClick: () => openSetup(provider.id),
+            },
+          ],
+          chips: provider.settingsConfig.model
+            ? [
+                {
+                  key: "model",
+                  label: provider.settingsConfig.model,
+                  tone: "outline",
+                },
+              ]
+            : [],
+        },
+      })),
+    },
+  ];
+}
+
 /** 走路由时不能用的官方订阅（Codex 官方账号可以，靠客户端自己的登录）。 */
 export function blockedFromRouting(app: AppId, provider: Provider): boolean {
   return (

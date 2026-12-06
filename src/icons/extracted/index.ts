@@ -18,6 +18,7 @@ import _byteplus from "./byteplus.png";
 import _ccsub from "./ccsub.svg?url";
 import _claudecn from "./claudecn.png";
 import _cherryin from "./cherryin.png";
+import _cursor from "./cursor.png";
 import _code0 from "./code0.png";
 import _dmxapi from "./dmxapi.png";
 import _eflowcode from "./eflowcode.png";
@@ -223,6 +224,7 @@ export const iconUrls: Record<string, string> = {
   tuzi: _tuzi,
   unity2: _unity2,
   xycai: _xycai,
+  cursor: _cursor,
   zcode: _zcode,
   zetaapi: _zetaapi,
 };

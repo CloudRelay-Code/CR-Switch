@@ -448,6 +448,12 @@ export const iconMetadata: Record<string, IconMetadata> = {
     ],
     defaultColor: "#000000",
   },
+  cursor: {
+    name: "cursor",
+    displayName: "Cursor",
+    category: "ai-provider",
+    keywords: ["cursor", "editor", "coding"],
+  },
   zcode: {
     name: "zcode",
     displayName: "ZCode",

@@ -1341,7 +1341,34 @@
       }
     }
   },
+  "cursor": {
+    "appManagement": "由用户管理的桌面应用",
+    "savedCards": "已保存的供应商",
+    "cardSaved": "供应商卡片已保存到 CRS",
+    "workspace": "Cursor 供应商",
+    "directObservation": "直连聊天由 Cursor 发起。CRS 未观测到此请求。",
+    "empty": {
+      "title": "尚未添加 Cursor 供应商",
+      "description": "添加自带供应商或同步 CloudRelay Key，然后从卡片打开配置引导。"
+    },
+    "connectionMode": "连接方式",
+    "customChat": "自定义 OpenAI 兼容 Chat 地址",
+    "baseUrl": "Base URL",
+    "model": "模型 ID",
+    "fieldsRequired": "请填写供应商名称和模型 ID。",
+    "invalidBaseUrl": "请填写有效的 HTTP 或 HTTPS 基础地址，去掉凭据、查询参数和片段。",
+    "keepKey": "留空以保留已保存的 Key",
+    "draftKey": "可选，可先保存卡片再绑定 Key。",
+    "unverifiedModel": "此模型仍需在你使用的 Cursor 版本中通过一次真实聊天验证。",
+    "saveFailed": "未能保存卡片，请检查字段和系统凭据库。",
+    "setup": {
+      "title": "在 Cursor 中配置",
+      "openModels": "从 Cursor 菜单打开 Cursor Settings，选择 Models，展开 API Keys。",
+      "selectModel": "在 Cursor 的新聊天中选择 {{model}}，然后发送一条消息。"
+    }
+  },
   "apps": {
+    "cursor": "Cursor",
     "claude": "Claude",
     "claudeCode": "Claude Code",
     "claudeDesktop": "Claude Desktop",

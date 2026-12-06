@@ -204,6 +204,70 @@ describe("ProviderList Component", () => {
     onOpenWebsite: vi.fn(),
   };
 
+  it("opens the Cursor setup guide and edits a saved card without a current or live action", async () => {
+    const saved = createProvider({
+      id: "cursor-saved",
+      name: "My Chat provider",
+      settingsConfig: {
+        connectionMode: "openai-compatible",
+        baseUrl: "https://relay.example/v1",
+        model: "example-chat",
+      },
+      meta: { cloudrelay: { activationDisabledReason: "protocolChanged" } },
+    });
+    useDragSortMock.mockReturnValue({
+      sortedProviders: [saved],
+      sensors: [],
+      handleDragEnd: vi.fn(),
+    });
+    const onEdit = vi.fn();
+    const onSwitch = vi.fn();
+    renderWithQueryClient(
+      <ProviderList
+        {...baseProps}
+        providers={{ [saved.id]: saved }}
+        currentProviderId={saved.id}
+        appId="cursor"
+        onEdit={onEdit}
+        onSwitch={onSwitch}
+      />,
+    );
+    const props = lastProps(saved.id);
+    expect(props.isCurrent).toBe(false);
+    expect(
+      props.presentation.buttons.map((b: { key: string }) => b.key),
+    ).toEqual(["setupCursor"]);
+    expect(props.presentation.status).toBeUndefined();
+    expect(
+      props.presentation.menuItems?.some(
+        (item: { key: string }) => item.key === "reenableCloudRelay",
+      ),
+    ).toBeFalsy();
+    fireEvent.click(screen.getByTestId(`edit-${saved.id}`));
+    expect(onEdit).toHaveBeenCalledWith(saved);
+    fireEvent.click(screen.getByTestId(`setupCursor-${saved.id}`));
+    expect(
+      await screen.findByRole("dialog", { name: "cursor.setup.title" }),
+    ).toBeVisible();
+    expect(onSwitch).not.toHaveBeenCalled();
+  });
+
+  it("offers creation for an empty Cursor list without a native-config import", () => {
+    renderWithQueryClient(
+      <ProviderList
+        {...baseProps}
+        providers={{}}
+        appId="cursor"
+        onCreate={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("cursor.empty.title")).toBeVisible();
+    expect(screen.queryByText("provider.importCurrent")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "provider.addProvider" }),
+    ).toBeVisible();
+  });
+
   it.each(["credentialChanged", "protocolChanged"])(
     "offers explicit re-enable for a CloudRelay %s notice",
     (reason) => {
