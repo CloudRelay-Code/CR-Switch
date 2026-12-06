@@ -106,7 +106,9 @@ pub fn import_provider_from_deeplink(
     // Build provider configuration based on app type
     let mut provider = build_provider_from_request(&app_type, &merged_request)?;
 
-    provider.id = if matches!(app_type, AppType::Copilot) {
+    provider.id = if app_type.spec().manual_setup {
+        uuid::Uuid::new_v4().to_string()
+    } else if matches!(app_type, AppType::Copilot) {
         copilot_link_provider_id(state, &name)?
     } else if matches!(
         app_type,
@@ -149,7 +151,9 @@ pub fn import_provider_from_deeplink(
     // 写进应用的配置文件；旧链接没写时照旧写进去。切换式应用开关关闭时只存进列表：`add` 在
     // 还没有当前供应商时会让这家直接生效，所以走不写客户端配置的路径。
     let additive = app_type.spec().additive;
-    let activate = if additive {
+    let activate = if app_type.spec().manual_setup {
+        false
+    } else if additive {
         merged_request.enabled.unwrap_or(true)
     } else {
         merged_request.enabled.unwrap_or(false)
@@ -297,6 +301,7 @@ impl ApiFormat {
             (AppType::Copilot, OpenAiChat) => Some("completions"),
             (AppType::Copilot, OpenAiResponses) => Some("responses"),
             (AppType::WorkBuddy, OpenAiChat) => Some("openai-completions"),
+            (AppType::Cursor, OpenAiChat) => Some("openai-compatible"),
             // ZCode 卡片的 `kind` 是 CC Switch 自己的取值（anthropic / openai-compatible /
             // openai），写盘时再由 zcode_config 换成 ZCode 原生的 api.type。
             (AppType::ZCode, Anthropic) => Some("anthropic"),
@@ -449,6 +454,12 @@ pub(crate) fn build_provider_from_request(
         AppType::Kimi => build_kimi_settings(request, api_format)?,
         AppType::Copilot => build_copilot_settings(request, api_format)?,
         AppType::WorkBuddy => build_workbuddy_settings(request)?,
+        AppType::Cursor => json!({
+            "connectionMode": "openai-compatible",
+            "baseUrl": get_primary_endpoint(request),
+            "model": request.model,
+            "apiKey": request.api_key,
+        }),
         AppType::Codebuddy => {
             return Err(AppError::InvalidInput(
                 "Add CodeBuddy models from the CodeBuddy page".into(),
@@ -574,6 +585,9 @@ fn build_provider_meta(
     app_type: &AppType,
     request: &DeepLinkImportRequest,
 ) -> Result<Option<ProviderMeta>, AppError> {
+    if app_type.spec().manual_setup {
+        return Ok(None);
+    }
     let coding_plan_provider = link_coding_plan_provider(app_type, request);
 
     // Check if any usage script fields are provided

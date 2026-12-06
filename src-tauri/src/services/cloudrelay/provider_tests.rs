@@ -1248,6 +1248,12 @@ async fn check_cloudrelay_activation_and_edits() {
         };
         let id = card_id(&origin, "1", key_id);
         let before = files_containing(home.path(), secret);
+        if app.spec().manual_setup {
+            assert!(ProviderService::switch(&state, app.clone(), &id).is_err());
+            assert_eq!(ProviderService::current(&state, app).unwrap(), "");
+            assert_eq!(files_containing(home.path(), secret), before);
+            continue;
+        }
         if let Err(error) = ProviderService::switch(&state, app.clone(), &id) {
             failures.push(format!("{}: {error}", app.as_str()));
             continue;

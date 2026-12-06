@@ -70,7 +70,7 @@ pub(crate) fn native_protocols(app: &AppType) -> &'static [Protocol] {
         AppType::Codex | AppType::GrokBuild => &[Responses],
         AppType::Gemini => &[Gemini],
         AppType::Agy => &[Gemini, Chat],
-        AppType::WorkBuddy | AppType::Codebuddy => &[Chat],
+        AppType::WorkBuddy | AppType::Codebuddy | AppType::Cursor => &[Chat],
         AppType::Hermes | AppType::Copilot | AppType::Dsh | AppType::Mcode | AppType::ZCode => {
             &[Chat, Responses, Messages]
         }

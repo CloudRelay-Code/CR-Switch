@@ -1536,6 +1536,11 @@ fn project(
         ..Default::default()
     };
     let settings = match app {
+        AppType::Cursor => json!({
+            "connectionMode": "openai-compatible",
+            "baseUrl": versioned,
+            "model": primary.id,
+        }),
         AppType::Claude | AppType::ClaudeDesktop => {
             if app == &AppType::ClaudeDesktop {
                 let direct = protocol == Protocol::Messages;
@@ -1721,6 +1726,9 @@ pub(crate) fn hydrate(
     let mut provider = projection.clone();
     let config = &mut provider.settings_config;
     match app {
+        // The manual editor only needs the public settings. Copying a CloudRelay Key
+        // uses the account generation and Key ID at the user's request.
+        AppType::Cursor => {}
         AppType::Claude | AppType::ClaudeDesktop => {
             config["env"]["ANTHROPIC_AUTH_TOKEN"] = json!(secret)
         }

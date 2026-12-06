@@ -15,6 +15,7 @@ pub async fn get_config_status(
 ) -> Result<ConfigStatus, String> {
     match AppType::from_str(&app)? {
         AppType::Claude => Ok(config::get_claude_config_status()),
+        AppType::Cursor => Err(crate::services::provider::cursor_manual_setup_error().to_string()),
         AppType::ClaudeDesktop => {
             let status = crate::claude_desktop_config::get_status(
                 state.db.as_ref(),
@@ -190,6 +191,9 @@ fn app_config_dir(app: &str) -> Result<std::path::PathBuf, String> {
         AppType::WorkBuddy => crate::workbuddy_config::data_dir(),
         AppType::Codebuddy => crate::codebuddy_config::data_dir(),
         AppType::ZCode => crate::zcode_config::get_zcode_dir(),
+        AppType::Cursor => {
+            return Err(crate::services::provider::cursor_manual_setup_error().to_string())
+        }
     };
 
     Ok(dir)
