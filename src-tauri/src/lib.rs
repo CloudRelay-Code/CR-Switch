@@ -93,6 +93,8 @@ pub use grok_config::get_grok_config_path;
 pub use mcp::{import_from_claude, import_from_codex, sync_single_server_to_codex};
 pub use prompt::Prompt;
 pub use provider::{Provider, ProviderMeta};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use services::cursor::with_test_credentials;
 #[doc(hidden)]
 pub use services::provider::claude_direct::settle_claude_tombstones;
 pub use services::{
@@ -1587,6 +1589,30 @@ pub fn run() {
             commands::cloudrelay_sync_keys,
             commands::cloudrelay_logout,
             commands::cloudrelay_copy_key,
+            commands::cursor_save_provider,
+            commands::cursor_copy_provider_key,
+            commands::cursor_add_backup_key,
+            commands::cursor_remove_backup_key,
+            commands::cursor_preview_profile,
+            commands::cursor_save_profile_draft,
+            commands::cursor_list_profile_drafts,
+            commands::cursor_observation_export::cursor_gateway_save_export,
+            commands::cursor_gateway_list,
+            commands::cursor_gateway_connect,
+            commands::cursor_gateway_disconnect,
+            commands::cursor_gateway_copy_chat,
+            commands::cursor_gateway_metadata,
+            commands::cursor_gateway_balance,
+            commands::cursor_gateway_preview_route,
+            commands::cursor_gateway_prepare,
+            commands::cursor_gateway_publish,
+            commands::cursor_model_tools_state,
+            commands::cursor_model_catalog,
+            commands::cursor_probe_models,
+            commands::cursor_cancel_probe,
+            commands::cursor_set_model_enabled,
+            commands::cursor_set_auto_disable,
+            commands::cursor_save_model,
             commands::get_providers,
             commands::get_unreadable_providers,
             commands::get_current_provider,
@@ -2189,6 +2215,9 @@ fn initialize_common_config_snippets(state: &store::AppState) {
     // proxy-placeholder configs instead of the user's actual live settings. A client
     // still attached from an update restart (no detach on the way out) is skipped too.
     for app_type in crate::app_config::AppType::all() {
+        if app_type.spec().manual_setup {
+            continue;
+        }
         if !state
             .db
             .should_auto_extract_config_snippet(&app_type)
