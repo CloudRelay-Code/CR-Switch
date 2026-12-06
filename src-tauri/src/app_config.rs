@@ -86,7 +86,7 @@ macro_rules! app_flags {
                     AppType::WorkBuddy => Some(&mut self.workbuddy),
                     AppType::Codebuddy => Some(&mut self.codebuddy),
                     AppType::ZCode => Some(&mut self.zcode),
-                    AppType::OpenClaw | AppType::ClaudeDesktop => None,
+                    AppType::OpenClaw | AppType::ClaudeDesktop | AppType::Cursor => None,
                 }
             }
 
@@ -336,6 +336,7 @@ pub enum AppType {
     WorkBuddy,
     Codebuddy,
     ZCode,
+    Cursor,
 }
 
 /// 一个应用支持哪些功能。每个应用都在 [`AppType::spec`] 里写全每一项，新增应用时漏写
@@ -351,6 +352,8 @@ pub struct AppSpec {
     /// GitHub Copilot CLI 是混合的：自带模型卡累加式写进 `providers.json`，官方登录卡仍是
     /// 启动式（只打开终端、不写文件，启动时照旧从 settings.json 导入）。
     pub additive: bool,
+    /// Cards are saved in CRS and configured by the user in the client.
+    pub manual_setup: bool,
     /// 有完整的本地路由和故障转移（`proxy_config` 行）
     pub local_proxy: bool,
     /// 有设备级的直连 / 路由模式（`live-state.json`，`mode::controller`）。Claude Desktop 经
@@ -367,6 +370,7 @@ impl AppType {
             AppType::Claude => AppSpec {
                 id: "claude",
                 additive: false,
+                manual_setup: false,
                 local_proxy: true,
                 route_mode: true,
                 stack: true,
@@ -374,6 +378,7 @@ impl AppType {
             AppType::ClaudeDesktop => AppSpec {
                 id: "claude-desktop",
                 additive: false,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: true,
                 stack: true,
@@ -381,6 +386,7 @@ impl AppType {
             AppType::Codex => AppSpec {
                 id: "codex",
                 additive: false,
+                manual_setup: false,
                 local_proxy: true,
                 route_mode: true,
                 stack: true,
@@ -388,6 +394,7 @@ impl AppType {
             AppType::Gemini => AppSpec {
                 id: "gemini",
                 additive: false,
+                manual_setup: false,
                 local_proxy: true,
                 route_mode: true,
                 stack: false,
@@ -395,6 +402,7 @@ impl AppType {
             AppType::GrokBuild => AppSpec {
                 id: "grokbuild",
                 additive: false,
+                manual_setup: false,
                 local_proxy: true,
                 route_mode: true,
                 stack: false,
@@ -402,6 +410,7 @@ impl AppType {
             AppType::OpenCode => AppSpec {
                 id: "opencode",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -409,6 +418,7 @@ impl AppType {
             AppType::OpenClaw => AppSpec {
                 id: "openclaw",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -416,6 +426,7 @@ impl AppType {
             AppType::Hermes => AppSpec {
                 id: "hermes",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -423,6 +434,7 @@ impl AppType {
             AppType::Pi => AppSpec {
                 id: "pi",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -430,6 +442,7 @@ impl AppType {
             AppType::Mcode => AppSpec {
                 id: "mcode",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -437,6 +450,7 @@ impl AppType {
             AppType::Kimi => AppSpec {
                 id: "kimi",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -444,6 +458,7 @@ impl AppType {
             AppType::Dsh => AppSpec {
                 id: "dsh",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -451,6 +466,7 @@ impl AppType {
             AppType::Agy => AppSpec {
                 id: "agy",
                 additive: false,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -458,6 +474,7 @@ impl AppType {
             AppType::Omp => AppSpec {
                 id: "omp",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -465,6 +482,7 @@ impl AppType {
             AppType::Copilot => AppSpec {
                 id: "copilot",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -472,6 +490,7 @@ impl AppType {
             AppType::WorkBuddy => AppSpec {
                 id: "workbuddy",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -479,6 +498,7 @@ impl AppType {
             AppType::Codebuddy => AppSpec {
                 id: "codebuddy",
                 additive: true,
+                manual_setup: false,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -486,6 +506,15 @@ impl AppType {
             AppType::ZCode => AppSpec {
                 id: "zcode",
                 additive: true,
+                manual_setup: false,
+                local_proxy: false,
+                route_mode: false,
+                stack: false,
+            },
+            AppType::Cursor => AppSpec {
+                id: "cursor",
+                additive: false,
+                manual_setup: true,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -519,11 +548,12 @@ impl AppType {
             AppType::Copilot => "Copilot CLI",
             AppType::Codebuddy => "CodeBuddy",
             AppType::ZCode => "ZCode",
+            AppType::Cursor => "Cursor",
         }
     }
 
     /// 所有应用，按默认顺序
-    pub const ALL: [AppType; 18] = [
+    pub const ALL: [AppType; 19] = [
         AppType::Claude,
         AppType::ClaudeDesktop,
         AppType::Codex,
@@ -542,6 +572,7 @@ impl AppType {
         AppType::WorkBuddy,
         AppType::Codebuddy,
         AppType::ZCode,
+        AppType::Cursor,
     ];
 
     pub fn all() -> impl Iterator<Item = AppType> {
@@ -581,10 +612,11 @@ impl FromStr for AppType {
             "workbuddy" | "work-buddy" | "work_buddy" => Ok(AppType::WorkBuddy),
             "codebuddy" | "codebuddy-code" | "codebuddy_code" => Ok(AppType::Codebuddy),
             "zcode" | "z-code" | "z_code" => Ok(AppType::ZCode),
+            "cursor" => Ok(AppType::Cursor),
             other => Err(AppError::localized(
                 "unsupported_app",
-                format!("不支持的应用标识: '{other}'。可选值: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode。"),
-                format!("Unsupported app id: '{other}'. Allowed: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode."),
+                format!("不支持的应用标识: '{other}'。可选值: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode, cursor。"),
+                format!("Unsupported app id: '{other}'. Allowed: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode, cursor."),
             )),
         }
     }
@@ -940,6 +972,7 @@ impl MultiAppConfig {
             | AppType::Kimi
             | AppType::Dsh
             | AppType::ZCode
+            | AppType::Cursor
             | AppType::Agy
             | AppType::Omp
             | AppType::Copilot
@@ -993,6 +1026,7 @@ impl MultiAppConfig {
                 | AppType::Kimi
                 | AppType::Dsh
                 | AppType::ZCode
+                | AppType::Cursor
                 | AppType::Agy
                 | AppType::Omp
                 | AppType::Copilot

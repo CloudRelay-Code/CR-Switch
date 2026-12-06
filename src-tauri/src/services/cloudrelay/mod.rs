@@ -219,6 +219,20 @@ impl State {
     }
 }
 
+impl CloudRelayKey {
+    pub(crate) fn active_at(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+        self.status == "active"
+            && self.expires_at.as_deref().is_none_or(|value| {
+                chrono::DateTime::parse_from_rfc3339(value).is_ok_and(|expiry| expiry > now)
+            })
+    }
+}
+
+fn reference_version(entry: &StoredKey) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(entry.reference.as_bytes()))
+}
+
 pub struct CloudRelayService {
     api: CloudRelayApi,
     pub(crate) model_cache: providers::ModelCache,
@@ -299,6 +313,46 @@ impl CloudRelayService {
 
     pub fn catalog(&self) -> CloudRelayCatalog {
         self.state().catalog()
+    }
+
+    /// Pin Cursor draft bindings to the visible account and the locally issued key reference.
+    /// A catalog refresh reuses a reference only if the credential itself is unchanged.
+    pub(crate) fn cursor_binding_catalog(&self) -> (CloudRelayCatalog, BTreeMap<String, String>) {
+        let state = self.state();
+        let versions = state
+            .visible_snapshot()
+            .into_iter()
+            .flat_map(|snapshot| &snapshot.keys)
+            .filter(|entry| entry.metadata.active_at(chrono::Utc::now()))
+            .map(|entry| (entry.metadata.id.clone(), reference_version(entry)))
+            .collect();
+        (state.catalog(), versions)
+    }
+
+    pub(crate) fn cursor_key_binding(
+        &self,
+        provider_id: &str,
+        key_id: &str,
+    ) -> Result<(u64, String), CloudRelayError> {
+        let state = self.state();
+        let entry = self.validate_active_key(&state, state.generation, key_id)?;
+        self.validate_cursor_copy_binding(&state, entry, provider_id)?;
+        Ok((state.generation, reference_version(entry)))
+    }
+
+    fn validate_cursor_copy_binding(
+        &self,
+        state: &State,
+        entry: &StoredKey,
+        provider_id: &str,
+    ) -> Result<(), CloudRelayError> {
+        let account = state.account().ok_or(CloudRelayError::StaleSession)?;
+        if providers::card_id(self.account_origin(), &account.id, &entry.metadata.id) != provider_id
+            || !entry.metadata.active_at(chrono::Utc::now())
+        {
+            return Err(CloudRelayError::StaleSession);
+        }
+        Ok(())
     }
 
     pub(crate) fn account_origin(&self) -> &str {
@@ -436,9 +490,17 @@ impl CloudRelayService {
         })
     }
 
-    pub(crate) fn copy_key(&self, generation: u64, key_id: &str) -> Result<(), CloudRelayError> {
+    pub(crate) fn copy_key(
+        &self,
+        generation: u64,
+        key_id: &str,
+        cursor_provider_id: Option<&str>,
+    ) -> Result<(), CloudRelayError> {
         let state = self.state();
         let entry = self.validate_active_key(&state, generation, key_id)?;
+        if let Some(id) = cursor_provider_id {
+            self.validate_cursor_copy_binding(&state, entry, id)?;
+        }
         let secret = match state.memory_keys.get(&entry.reference) {
             Some(secret) => secret.clone(),
             None => self

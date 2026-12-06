@@ -95,6 +95,7 @@ fn parse_provider_deeplink(
             | "copilot"
             | "claude"
             | "claude-desktop"
+            | "cursor"
             | "codex"
             | "gemini"
             | "grokbuild"
@@ -146,7 +147,7 @@ fn parse_provider_deeplink(
     // WorkBuddy 的卡至少要一个模型才能保存，ZCode 的自定义地址没有内置模型可回落
     if matches!(
         app.as_str(),
-        "pi" | "mcode" | "kimi" | "dsh" | "omp" | "workbuddy" | "zcode"
+        "pi" | "mcode" | "kimi" | "dsh" | "omp" | "workbuddy" | "zcode" | "cursor"
     ) && model.as_deref().is_none_or(|model| model.trim().is_empty())
     {
         return Err(AppError::InvalidInput(format!(

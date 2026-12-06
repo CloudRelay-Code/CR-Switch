@@ -70,7 +70,7 @@ pub(crate) fn native_protocols(app: &AppType) -> &'static [Protocol] {
         AppType::Codex | AppType::GrokBuild => &[Responses],
         AppType::Gemini => &[Gemini],
         AppType::Agy => &[Gemini, Chat],
-        AppType::WorkBuddy | AppType::Codebuddy => &[Chat],
+        AppType::WorkBuddy | AppType::Codebuddy | AppType::Cursor => &[Chat],
         AppType::Hermes | AppType::Copilot | AppType::Dsh | AppType::Mcode | AppType::ZCode => {
             &[Chat, Responses, Messages]
         }
@@ -133,6 +133,11 @@ pub(crate) fn candidates(
             .collect()
     };
     let mut compatible = pick(native_protocols(app));
+    // Cursor sends Chat to a custom endpoint. A personal HTTPS gateway can
+    // translate that request to Responses without enabling the CRS local proxy.
+    if app == &AppType::Cursor && offered.contains(&Protocol::Responses) {
+        compatible.push(Protocol::Responses);
+    }
     let conversion = pick(routing_protocols(app));
     if routing {
         compatible.extend(conversion.iter().copied());

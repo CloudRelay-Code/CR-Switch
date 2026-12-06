@@ -807,7 +807,7 @@ impl SkillService {
             | AppType::Copilot
             | AppType::WorkBuddy
             | AppType::Codebuddy => {}
-            AppType::ZCode => {}
+            AppType::ZCode | AppType::Cursor => {}
             AppType::Pi => {
                 return Ok(crate::pi_config::get_pi_agent_dir()?.join("skills"));
             }
@@ -846,6 +846,7 @@ impl SkillService {
             AppType::Omp => crate::omp_config::get_omp_agent_dir()?.join("skills"),
             AppType::Agy => home.join(".gemini").join("config").join("skills"),
             AppType::ZCode => crate::zcode_config::get_zcode_dir().join("skills"),
+            AppType::Cursor => anyhow::bail!("Cursor Skills are managed in Cursor"),
         })
     }
 
@@ -903,7 +904,7 @@ impl SkillService {
 
     fn validate_skill_storage_destination(ssot_dir: &Path) -> Result<()> {
         for app in AppType::all() {
-            if matches!(app, AppType::ClaudeDesktop) {
+            if matches!(app, AppType::ClaudeDesktop | AppType::Cursor) {
                 continue;
             }
             let app_dir = Self::get_app_skills_dir(&app)?;
@@ -1561,6 +1562,9 @@ impl SkillService {
     /// 启用：复制到应用目录
     /// 禁用：从应用目录删除
     pub fn toggle_app(db: &Arc<Database>, id: &str, app: &AppType, enabled: bool) -> Result<()> {
+        if app.spec().manual_setup {
+            anyhow::bail!("Cursor Skills are managed in Cursor");
+        }
         let _state_guard = skill_state_write_guard();
         // 获取当前 skill
         let mut skill = db

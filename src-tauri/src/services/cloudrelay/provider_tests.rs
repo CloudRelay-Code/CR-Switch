@@ -128,6 +128,248 @@ fn cloudrelay_snapshot_ignores_provider_ids() {
 }
 
 #[test]
+#[serial]
+fn cloudrelay_cursor_projects_active_text_keys_and_identifies_gateway_only_upstreams() {
+    let _home = TestHome::new();
+    let app: AppType = "cursor".parse().expect("Cursor client");
+    let state = AppState::new(Arc::new(Database::memory().unwrap()));
+    let base = "https://relay.example";
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id":"1","name":"Fixture","maskedKey":"••••","platform":"openai","status":"active"
+    }))
+    .unwrap();
+    let catalog = CloudRelayCatalog {
+        account: Some(crate::services::cloudrelay::CloudRelayAccount {
+            id: "1".into(),
+            email: "test@example.test".into(),
+        }),
+        keys: vec![key.clone()],
+        model_base_url: Some(base.into()),
+        generation: 0,
+        persistent: true,
+    };
+    let discovered = compatibility::parse_models(&json!({"data":[
+        {"id":"responses-only", "supported_endpoint_types":["openai-responses"]},
+        {"id":"image-only", "supported_endpoint_types":["openai-chat"], "output_modalities":["image"]},
+        {"id":"chat-text", "supported_endpoint_types":["openai-chat"], "output_modalities":["text"]},
+        {"id":"site-model-pending"}
+    ]}));
+    let by_endpoint = HashMap::from([("/v1/models".to_owned(), discovered)]);
+    let (protocol, selected) =
+        compatible_models(&app, &catalog, &key, Some(&by_endpoint), false).unwrap();
+    assert_eq!(protocol, Protocol::Chat);
+    assert_eq!(
+        selected
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>(),
+        ["chat-text", "site-model-pending"]
+    );
+    assert_eq!(
+        compatible_models(&app, &catalog, &key, None, false).unwrap_err(),
+        Reason::ModelCatalogUnavailable
+    );
+    let wrong = HashMap::from([(
+        "/v1/models".to_owned(),
+        compatibility::parse_models(&json!({
+        "data":[{"id":"messages-only","supported_endpoint_types":["anthropic-messages"]}]})),
+    )]);
+    assert_eq!(
+        compatible_models(&app, &catalog, &key, Some(&wrong), true).unwrap_err(),
+        Reason::NoCompatibleModel
+    );
+    let mut disabled = key.clone();
+    disabled.status = "inactive".into();
+    assert_eq!(
+        compatible_models(&app, &catalog, &disabled, Some(&by_endpoint), false).unwrap_err(),
+        Reason::Inactive
+    );
+    let mut expired = key.clone();
+    expired.expires_at = Some("2000-01-01T00:00:00Z".into());
+    assert_eq!(
+        compatible_models(&app, &catalog, &expired, Some(&by_endpoint), false).unwrap_err(),
+        Reason::Expired
+    );
+
+    let id = card_id(state.cloudrelay.account_origin(), "1", &key.id);
+    let cached = HashMap::from([(
+        id.clone(),
+        CachedModels {
+            reference: "fixture".into(),
+            obtained: Instant::now(),
+            models: by_endpoint,
+        },
+    )]);
+    publish_catalog(&state, &catalog, &cached).unwrap();
+    let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(
+        saved.settings_config,
+        json!({"connectionMode":"openai-compatible","baseUrl":"https://relay.example/v1","model":"chat-text","upstreamProtocol":"chat_completions"})
+    );
+    assert_eq!(managed_meta(&saved).unwrap().key_id.as_deref(), Some("1"));
+    assert_eq!(ProviderService::current(&state, app.clone()).unwrap(), "");
+    assert!(state.db.get_failover_queue(&app).unwrap().is_empty());
+    assert!(saved.meta.as_ref().unwrap().live_config_managed.is_none());
+    assert!(placements()
+        .unwrap()
+        .values()
+        .all(|row| row.app_id != "cursor"));
+
+    // The personal HTTPS gateway can translate Cursor Chat to a Responses upstream.
+    // This card remains usable independently of the CRS local proxy.
+    let responses_catalog = compatibility::parse_models(&json!({"data":[
+        {"id":"responses-only", "supported_endpoint_types":["openai-responses"], "output_modalities":["text"]}
+    ]}));
+    let response_cache = HashMap::from([(
+        id.clone(),
+        CachedModels {
+            reference: "fixture".into(),
+            obtained: Instant::now(),
+            models: HashMap::from([("/v1/models".into(), responses_catalog)]),
+        },
+    )]);
+    publish_catalog(&state, &catalog, &response_cache).unwrap();
+    let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(saved.settings_config["upstreamProtocol"], "responses");
+    assert_eq!(saved.settings_config["model"], "responses-only");
+    let managed = managed_meta(&saved).unwrap();
+    assert_eq!(managed.protocol, Some(Protocol::Responses));
+    assert!(managed.activation_disabled_reason.is_none());
+    let mut listed_key = key.clone();
+    listed_key.provider_id = Some(id.clone());
+    state
+        .cloudrelay
+        .model_cache
+        .entries
+        .lock_recover()
+        .extend(response_cache.clone());
+    let clients = key_compatibility(&state, &catalog, &listed_key, [false; AppType::ALL.len()]);
+    let cursor = clients
+        .iter()
+        .find(|client| client.app_id == "cursor")
+        .unwrap();
+    assert!(cursor.compatible);
+    assert!(cursor.reason.is_none());
+    assert_eq!(ProviderService::current(&state, app.clone()).unwrap(), "");
+    assert!(!placements()
+        .unwrap()
+        .values()
+        .any(|row| row.app_id == "cursor"));
+
+    // Keep a user's model edit through a directory outage without advertising it
+    // as a fresh, compatible protocol or making it current.
+    let mut edited = saved;
+    edited.name = "Cursor custom label".into();
+    edited.settings_config["model"] = json!("custom-id");
+    ProviderService::update(&state, app.clone(), None, edited).unwrap();
+    publish_catalog(&state, &catalog, &HashMap::new()).unwrap();
+    let pending = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(pending.name, "Cursor custom label");
+    assert_eq!(pending.settings_config["model"], "custom-id");
+    assert_eq!(
+        managed_meta(&pending)
+            .unwrap()
+            .activation_disabled_reason
+            .as_deref(),
+        Some("modelCatalogUnavailable")
+    );
+    assert_eq!(
+        compatible_models_for_provider(&app, &catalog, &key, None, false, Some(&pending)).err(),
+        Some(Reason::ModelCatalogUnavailable)
+    );
+    publish_catalog(&state, &catalog, &response_cache).unwrap();
+    let restored = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(restored.name, "Cursor custom label");
+    assert_eq!(restored.settings_config["model"], "custom-id");
+    assert!(managed_meta(&restored)
+        .unwrap()
+        .activation_disabled_reason
+        .is_none());
+}
+
+#[test]
+#[serial]
+fn cloudrelay_cursor_edits_preserve_managed_connection_and_only_change_the_saved_card() {
+    let _home = TestHome::new();
+    let app: AppType = "cursor".parse().expect("Cursor client");
+    let state = AppState::new(Arc::new(Database::memory().unwrap()));
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id":"1","name":"Fixture","maskedKey":"••••","platform":"openai","status":"active"
+    }))
+    .unwrap();
+    let id = card_id(state.cloudrelay.account_origin(), "1", &key.id);
+    let initial = project(
+        &app,
+        &id,
+        &key,
+        "https://relay.example",
+        Protocol::Chat,
+        &compatibility::parse_models(&json!({"data":[{"id":"chat-text"}]})),
+    );
+    state.db.save_provider(&app, &initial).unwrap();
+    assert!(ProviderService::add_custom_endpoint(
+        &state,
+        app.clone(),
+        &id,
+        "https://other.example/v1".into()
+    )
+    .is_err());
+    assert!(
+        ProviderService::get_custom_endpoints(&state, app.clone(), &id)
+            .unwrap()
+            .is_empty()
+    );
+    for (field, change) in [
+        ("apiKey", "replacement"),
+        ("baseUrl", "https://another.example/v1"),
+        ("connectionMode", "anthropic"),
+        ("upstreamProtocol", "responses"),
+        ("credentialRef", "other-local-reference"),
+        ("credentialSlots", "another-card"),
+    ] {
+        let mut draft = initial.clone();
+        draft.settings_config[field] = json!(change);
+        assert!(
+            ProviderService::update(&state, app.clone(), None, draft).is_err(),
+            "{field}"
+        );
+        assert_eq!(
+            state
+                .db
+                .get_provider_by_id(&id, &app)
+                .unwrap()
+                .unwrap()
+                .settings_config,
+            initial.settings_config
+        );
+    }
+    let mut draft = initial.clone();
+    draft.settings_config["model"] = json!("other-chat");
+    draft
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .key_id = Some("forged-key-id".into());
+    ProviderService::update(&state, app.clone(), None, draft).unwrap();
+    let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(saved.settings_config["model"], "other-chat");
+    assert_eq!(
+        managed_meta(&saved).unwrap().native_model.as_deref(),
+        Some("other-chat")
+    );
+    assert_eq!(
+        managed_meta(&saved).unwrap().key_id,
+        managed_meta(&initial).unwrap().key_id
+    );
+    assert!(saved.settings_config.get("apiKey").is_none());
+    assert_eq!(ProviderService::current(&state, app).unwrap(), "");
+    assert!(placements().unwrap().is_empty());
+}
+
+#[test]
 fn cloudrelay_compat_model_selection_falls_back_to_chat() {
     let catalog = CloudRelayCatalog {
         account: None,
@@ -1248,6 +1490,12 @@ async fn check_cloudrelay_activation_and_edits() {
         };
         let id = card_id(&origin, "1", key_id);
         let before = files_containing(home.path(), secret);
+        if app.spec().manual_setup {
+            assert!(ProviderService::switch(&state, app.clone(), &id).is_err());
+            assert_eq!(ProviderService::current(&state, app).unwrap(), "");
+            assert_eq!(files_containing(home.path(), secret), before);
+            continue;
+        }
         if let Err(error) = ProviderService::switch(&state, app.clone(), &id) {
             failures.push(format!("{}: {error}", app.as_str()));
             continue;

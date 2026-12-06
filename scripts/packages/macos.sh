@@ -40,6 +40,14 @@ check_licenses() {
     test ! -e "$resources/gateway"
 }
 check_licenses "$app"
+cursor_dir="$app/Contents/Resources/cursor-byok"
+lipo "$cursor_dir/crs-cursor" -verify_arch x86_64 arm64
+codesign --force --sign - "$cursor_dir/crs-cursor"
+check_cursor_helper() {
+    python3 scripts/packages/prepare_cursor_byok.py --target universal-apple-darwin \
+        --check-installed "$1/Contents/Resources/cursor-byok"
+}
+check_cursor_helper "$app"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
@@ -51,6 +59,7 @@ COPYFILE_DISABLE=1 tar -czf "$prefix.app.tar.gz" -C "$(dirname "$app")" "$name"
 updater_stage=$(mktemp -d)
 tar -xzf "$prefix.app.tar.gz" -C "$updater_stage"
 codesign --verify --strict "$updater_stage/$name"
+check_cursor_helper "$updater_stage/$name"
 stage=$(mktemp -d)
 ditto "$app" "$stage/$name"
 ln -s /Applications "$stage/Applications"
@@ -83,6 +92,7 @@ verify_coexistence() {
     check_desktop_helper "$installed"
     codesign --verify --deep --strict "$installed"
     check_licenses "$installed"
+    check_cursor_helper "$installed"
     osascript -e 'tell application "System Events" to delete login item "CC Switch"'
     python3 scripts/packages/verify.py verify
     sudo rm -rf "$legacy"
@@ -117,6 +127,7 @@ cmp "$installed/Contents/MacOS/$exe" "$zip_stage/$name/Contents/MacOS/$exe"
 check_desktop_helper "$installed"
 check_desktop_helper "$zip_stage/$name"
 check_licenses "$zip_stage/$name"
+check_cursor_helper "$zip_stage/$name"
 codesign --verify --deep --strict "$installed"
 codesign --verify --deep --strict "$zip_stage/$name"
 

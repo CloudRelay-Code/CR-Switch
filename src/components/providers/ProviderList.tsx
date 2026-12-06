@@ -45,6 +45,7 @@ import {
 import { useZcodeLiveProviderIds } from "@/hooks/useZcode";
 import { useStreamCheck } from "@/hooks/useStreamCheck";
 import { ProviderCard } from "@/components/providers/ProviderCard";
+import { CursorSetupDialog } from "@/components/cursor/CursorSetupDialog";
 import { ProviderEmptyState } from "@/components/providers/ProviderEmptyState";
 import { UnreadableEntriesNotice } from "@/components/common/UnreadableEntriesNotice";
 import {
@@ -71,6 +72,7 @@ import {
 } from "@/components/providers/DshAccount";
 import {
   buildAdditiveSections,
+  buildCursorSections,
   buildSwitchSections,
   type CardPresentation,
   type ProviderSection,
@@ -192,6 +194,9 @@ export function ProviderList({
   searchSlot,
 }: ProviderListProps) {
   const { t } = useTranslation();
+  const [cursorSetupId, setCursorSetupId] = useState<string | null>(null);
+  const cursorSetupProvider =
+    appId === "cursor" && cursorSetupId ? providers[cursorSetupId] : undefined;
   const { checkProvider, isChecking } = useStreamCheck(appId);
   const { sortedProviders, sensors, handleDragEnd } = useDragSort(
     providers,
@@ -450,6 +455,9 @@ export function ProviderList({
   }, [searchKeyword, searchIndex, sortedProviders]);
 
   const sections = useMemo<ProviderSection[]>(() => {
+    if (appHas(appId, "manualSetup")) {
+      return buildCursorSections(filteredProviders, t, setCursorSetupId);
+    }
     if (switchMode) {
       // 队列按没过滤的全部供应商剔掉已不存在的 id：序号和上下移要按完整队列算，
       // 搜索只决定画哪些卡
@@ -684,6 +692,7 @@ export function ProviderList({
           appId={appId}
           onCreate={appHas(appId, "piFamily") ? undefined : onCreate}
           onImport={
+            appHas(appId, "manualSetup") ||
             appHas(appId, "piFamily") ||
             appId === "mcode" ||
             appId === "kimi" ||
@@ -701,7 +710,7 @@ export function ProviderList({
   // 「当前」只用来决定官方订阅 / OAuth 额度自动刷新：Pi 没有当前项，OMO / Hermes 各看自己的当前项；
   // Copilot CLI 没有「启用」，只有官方卡有额度，额度一律照常显示
   const isCurrentFor = (provider: Provider) => {
-    if (appHas(appId, "piFamily")) return false;
+    if (appHas(appId, "manualSetup") || appHas(appId, "piFamily")) return false;
     if (appId === "copilot") return true;
     if (provider.category === "omo") return provider.id === currentOmoId;
     if (provider.category === "omo-slim")
@@ -712,7 +721,8 @@ export function ProviderList({
 
   // onSwitch applies the provider in the active mode.
   const canReenableCloudRelay =
-    !switchMode || switchMode.view === switchMode.active;
+    !appHas(appId, "manualSetup") &&
+    (!switchMode || switchMode.view === switchMode.active);
 
   const renderCard = (provider: Provider, presentation: CardPresentation) => (
     <SortableProviderCard
@@ -754,7 +764,7 @@ export function ProviderList({
           ? undefined
           : onOpenTerminal
       }
-      onTest={handleTest}
+      onTest={appHas(appId, "manualSetup") ? undefined : handleTest}
       isTesting={isChecking(provider.id)}
     />
   );
@@ -846,6 +856,13 @@ export function ProviderList({
       {liveConfigErrorNotice}
       {unreadableNotice}
       {searchSlot && createPortal(searchField, searchSlot)}
+      {cursorSetupProvider && (
+        <CursorSetupDialog
+          key={cursorSetupProvider.id}
+          provider={cursorSetupProvider}
+          onClose={() => setCursorSetupId(null)}
+        />
+      )}
       {showListHeader && (
         <div
           className={cn(

@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronRight,
+  BookOpen,
   CircleDot,
   ListMinus,
   ListPlus,
@@ -52,6 +53,7 @@ const DOT: Record<CardTone | "muted", string> = {
 
 /** 主操作位只放图标，名字由 HoverTip 悬停即显（key 见 presentation.ts）。 */
 const BUTTON_ICON: Record<string, LucideIcon> = {
+  setupCursor: BookOpen,
   switch: Play,
   exitAndUse: Plug,
   routeHere: Route,

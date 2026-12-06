@@ -1,0 +1,10 @@
+**
+!gateway
+!gateway/cursor
+!gateway/cursor/go.mod
+!gateway/cursor/go.sum
+!gateway/cursor/cmd
+!gateway/cursor/cmd/**
+!gateway/cursor/internal
+!gateway/cursor/internal/**
+!THIRD_PARTY_NOTICES.md

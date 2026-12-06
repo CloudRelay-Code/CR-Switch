@@ -854,6 +854,7 @@ export function ProviderCard({
             onDuplicate={
               // CodeBuddy 的卡片 ID 就是 models.json 里的模型 id（发给上游的模型名），副本只能换一个
               // 不存在的 id 且编辑时改不了；官方登录卡另建即可，所以 CodeBuddy 不提供复制
+              !appHas(appId, "manualSetup") &&
               !cloudRelay &&
               onDuplicate &&
               !(appId === "kimi" && isOfficial) &&
@@ -870,6 +871,7 @@ export function ProviderCard({
             }
             isTesting={isTesting}
             onConfigureUsage={
+              appHas(appId, "manualSetup") ||
               cloudRelay ||
               (isOfficial &&
                 !supportsOfficialSubscription &&

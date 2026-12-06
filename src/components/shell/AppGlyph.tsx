@@ -23,6 +23,7 @@ export const APP_DISPLAY_NAME: Record<AppId, string> = {
   workbuddy: "WorkBuddy",
   codebuddy: "CodeBuddy",
   zcode: "ZCode",
+  cursor: "Cursor",
 };
 
 const APP_ICON_NAME: Record<AppId, string> = {
@@ -44,6 +45,7 @@ const APP_ICON_NAME: Record<AppId, string> = {
   workbuddy: "workbuddy",
   codebuddy: "codebuddy",
   zcode: "zcode",
+  cursor: "cursor",
 };
 
 export type AppGlyphBadge = "terminal" | "desktop";

@@ -34,11 +34,14 @@ interface EditProviderDialogProps {
   open: boolean;
   provider: Provider | null;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (payload: {
-    provider: Provider;
-    originalId?: string;
-    editorSave?: ProviderEditorSave;
-  }) => Promise<void> | void;
+  onSubmit: (
+    payload: {
+      provider: Provider;
+      originalId?: string;
+      editorSave?: ProviderEditorSave;
+    },
+    cursorApiKey?: string | null,
+  ) => Promise<void> | void;
   appId: AppId;
   isProxyTakeover?: boolean; // 代理接管模式下不读取 live（避免显示被接管后的代理配置）
   /** 正在编辑的是当前生效的那家（切换式应用）：页头下提示保存后立即生效 */
@@ -112,7 +115,8 @@ export function EditProviderDialog({
   const isCloudRelay = Boolean(openedProvider?.meta?.cloudrelay);
   const needsEditorView =
     appHas(appId, "editorView") || (isCloudRelay && appHas(appId, "routeMode"));
-  const skipNativeRead = isCloudRelay || isProxyTakeover;
+  const skipNativeRead =
+    isCloudRelay || isProxyTakeover || appHas(appId, "manualSetup");
   // The host stays mounted between edits. A pending save from a closed form
   // must neither disable the next editor nor clear its own pending submission.
   const [formSubmittingState, setFormSubmittingState] = useState({
@@ -287,7 +291,7 @@ export function EditProviderDialog({
   ]);
 
   const handleSubmit = useCallback(
-    async (values: ProviderFormValues) => {
+    async (values: ProviderFormValues, cursorApiKey?: string | null) => {
       if (!formProvider) return;
 
       // 注意：values.settingsConfig 已经是最终的配置字符串
@@ -332,6 +336,14 @@ export function EditProviderDialog({
         // 保留或更新 meta 字段
         ...(meta ? { meta } : {}),
       };
+      if (appHas(appId, "manualSetup") && !formProvider.meta?.cloudrelay) {
+        await onSubmit(
+          { provider: updatedProvider, originalId: formProvider.id },
+          cursorApiKey ?? null,
+        );
+        if (currentFormSessionToken.current === formSessionToken) closeDialog();
+        return;
+      }
 
       const submit = async (onConflict: EditorConflictPolicy) => {
         await onSubmit({

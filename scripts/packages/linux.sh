@@ -43,6 +43,7 @@ verify_resources() {
     cmp LICENSE "$resources/LICENSE"
     cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
     test ! -e "$resources/gateway"
+    python3 scripts/packages/prepare_cursor_byok.py --check-installed "$resources/cursor-byok"
 }
 python3 scripts/packages/verify.py seed
 test "$(dpkg-deb -f "$prefix.deb" Package)" = cr-switch

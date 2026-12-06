@@ -105,25 +105,25 @@ type Row =
   | { kind: "tool"; tool: ToolName }
   | { kind: "desktop" }
   | { kind: "workbuddy" }
-  | { kind: "zcode" };
+  | { kind: "zcode" }
+  | { kind: "cursor" };
 
 const ROW_BY_APP = Object.fromEntries([
   ["claude-desktop", { kind: "desktop" }],
   ["workbuddy", { kind: "workbuddy" }],
   ["zcode", { kind: "zcode" }],
+  ["cursor", { kind: "cursor" }],
   ...TOOL_NAMES.map((tool) => [TOOL_APP_IDS[tool], { kind: "tool", tool }]),
 ]) as Record<AppId, Row>;
 
 type RowSection = { key: string; title: string; rows: Row[] };
 
 const rowKey = (row: Row): AppId =>
-  row.kind === "desktop"
-    ? "claude-desktop"
-    : row.kind === "workbuddy"
-      ? "workbuddy"
-      : row.kind === "zcode"
-        ? "zcode"
-        : TOOL_APP_IDS[row.tool];
+  row.kind === "tool"
+    ? TOOL_APP_IDS[row.tool]
+    : row.kind === "desktop"
+      ? "claude-desktop"
+      : row.kind;
 
 // 只上下拖，且停在本组的列表框里：列表框裁掉超出的部分，拖出去整行会看不见
 const verticalDragModifiers: Modifier[] = [
@@ -210,6 +210,7 @@ export function AppsPage() {
     if (row.kind === "workbuddy") {
       return isWorkbuddyStatusPending ? null : Boolean(workbuddyStatus?.exists);
     }
+    if (row.kind === "cursor") return "unknown";
     if (row.kind === "zcode") {
       return isZcodeStatusPending ? null : Boolean(zcodeStatus?.exists);
     }
@@ -449,7 +450,19 @@ export function AppsPage() {
   );
 
   const renderRow = (row: Row) =>
-    row.kind === "zcode" ? (
+    row.kind === "cursor" ? (
+      <AppRow
+        key="cursor"
+        app="cursor"
+        name={<span className="truncate">{APP_DISPLAY_NAME.cursor}</span>}
+        version={
+          <span className="text-caption text-fg-2">
+            {t("cursor.appManagement")}
+          </span>
+        }
+        visibility={visibilitySwitch("cursor")}
+      />
+    ) : row.kind === "zcode" ? (
       <AppRow
         key="zcode"
         app="zcode"

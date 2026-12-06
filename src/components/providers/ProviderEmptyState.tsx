@@ -25,6 +25,7 @@ export function ProviderEmptyState({
   // live 节点里），没有可导入的内容，列表也不提供导入按钮，因此不能沿用
   // "请点击导入当前配置"的通用文案。
   const emptyCopyNs =
+    appHas(appId, "manualSetup") ||
     appId === "pi" ||
     appId === "mcode" ||
     appId === "dsh" ||

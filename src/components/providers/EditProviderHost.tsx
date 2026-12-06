@@ -20,11 +20,14 @@ const EditProviderDialog = lazy(() =>
 interface EditProviderHostProps {
   store: EditProviderStore;
   appId: AppId;
-  onSubmit: (payload: {
-    provider: Provider;
-    originalId?: string;
-    editorSave?: ProviderEditorSave;
-  }) => Promise<void> | void;
+  onSubmit: (
+    payload: {
+      provider: Provider;
+      originalId?: string;
+      editorSave?: ProviderEditorSave;
+    },
+    cursorApiKey?: string | null,
+  ) => Promise<void> | void;
   isProxyTakeover: boolean;
   currentProviderId: string;
 }
