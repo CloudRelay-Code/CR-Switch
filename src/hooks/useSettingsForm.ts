@@ -9,7 +9,10 @@ import {
   type Language,
 } from "@/i18n/languages";
 import type { Settings } from "@/types";
-import { sanitizeDirectoryFields } from "@/config/directoryApps";
+import {
+  DIRECTORY_APPS,
+  sanitizeDirectoryFields,
+} from "@/config/directoryApps";
 
 export type SettingsFormState = Omit<Settings, "language"> & {
   language: Language;
@@ -86,6 +89,7 @@ export function useSettingsForm(): UseSettingsFormResult {
     [data, readPersistedLanguage],
   );
   const [settingsState, setSettingsState] = useState(savedSettings);
+  const previousSavedSettings = useRef(savedSettings);
   const initialLanguageRef = useRef(
     savedSettings?.language ?? DEFAULT_LANGUAGE,
   );
@@ -103,7 +107,23 @@ export function useSettingsForm(): UseSettingsFormResult {
   // 后续查询返回新设置时同步表单。
   useEffect(() => {
     if (!savedSettings) return;
-    setSettingsState(savedSettings);
+    const previous = previousSavedSettings.current;
+    previousSavedSettings.current = savedSettings;
+    setSettingsState((draft) => {
+      if (!draft || !previous) return savedSettings;
+      // Directory inputs are saved explicitly. A settings update from the
+      // embedded window must not replace a directory that is still being typed.
+      const next = { ...savedSettings };
+      for (const { field } of DIRECTORY_APPS) {
+        if (
+          draft[field] !== previous[field] &&
+          savedSettings[field] === previous[field]
+        ) {
+          next[field] = draft[field];
+        }
+      }
+      return next;
+    });
     initialLanguageRef.current = savedSettings.language;
     syncLanguage(savedSettings.language);
   }, [savedSettings, syncLanguage]);

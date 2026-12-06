@@ -2,6 +2,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new(
+            crs_codex_connect::remote_control::jiajia::MCP_FLAG,
+        ))
+    {
+        if crs_codex_connect::remote_control::jiajia::mcp::serve().is_err() {
+            eprintln!("CRS 微信助手连接已关闭。");
+            std::process::exit(1);
+        }
+        return;
+    }
     // 在 Linux 上设置 WebKit 环境变量以解决 DMA-BUF 渲染问题
     // 某些 Linux 系统（如 Debian 13.2、Nvidia GPU）上 WebKitGTK 的 DMA-BUF 渲染器可能导致白屏/黑屏
     // 参考: https://github.com/tauri-apps/tauri/issues/9394

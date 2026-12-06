@@ -39,13 +39,44 @@ export interface AgyDesktopStatus {
   dataDirExists: boolean;
 }
 
+type CodexSettingsBaseline = Pick<
+  Settings,
+  | "preserveCodexOfficialAuthOnSwitch"
+  | "codexProxyWithoutOfficialLogin"
+  | "unifyCodexSessionHistory"
+  | "unifyCodexMigrateExisting"
+  | "codexQuotaProtection"
+>;
+type SettingsSnapshot = Settings & {
+  codexSettingsBaseline?: CodexSettingsBaseline;
+};
+
 export const settingsApi = {
-  async get(): Promise<Settings> {
-    return await invoke("get_settings");
+  async get(): Promise<SettingsSnapshot> {
+    const settings = await invoke<Settings>("get_settings");
+    return {
+      ...settings,
+      codexSettingsBaseline: {
+        preserveCodexOfficialAuthOnSwitch:
+          settings.preserveCodexOfficialAuthOnSwitch,
+        codexProxyWithoutOfficialLogin: settings.codexProxyWithoutOfficialLogin,
+        unifyCodexSessionHistory: settings.unifyCodexSessionHistory,
+        unifyCodexMigrateExisting: settings.unifyCodexMigrateExisting,
+        codexQuotaProtection: settings.codexQuotaProtection && {
+          ...settings.codexQuotaProtection,
+        },
+      },
+    };
   },
 
-  async save(settings: Settings): Promise<boolean> {
-    return await invoke("save_settings", { settings });
+  async save({
+    codexSettingsBaseline,
+    ...settings
+  }: SettingsSnapshot): Promise<boolean> {
+    return await invoke("save_settings", {
+      settings,
+      codexBaseline: codexSettingsBaseline,
+    });
   },
 
   /** 是否存在统一 Codex 会话历史的迁移备份（关闭弹窗据此显示"恢复备份"勾选） */

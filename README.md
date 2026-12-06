@@ -31,6 +31,7 @@ AI coding tools like Claude Code, Codex, and Gemini CLI each have their own conf
 - **Centralized MCP, Skills & Prompts** — Add MCP servers and Skills once, then choose which tools to sync them to; prompts are maintained separately for each tool
 - **Sessions You Can Read** — Turns each tool's session logs into a reading view: what each turn did, which files changed, and which step failed, all at a glance
 - **Usage & Quotas at a Glance** — Track token usage and spending even without local routing; remaining subscription quota and account balances show right on provider cards and in the tray
+- **Manage Codex from its sidebar.** In CRS, open **Apps**, select the installed Codex desktop app, and choose **Open with CR-Switch**. Select **CR-Switch** under **Plugins** to edit providers and enhancements, sign in to WeChat, or pair a remote device. A green dot means the local CRS backend is connected. After upgrading from the old mobile gateway, scan a new code to pair your phone.
 - **Cross-Platform** — Native desktop app for Windows, macOS, and Linux, built with Tauri 2
 
 ## Screenshots
@@ -352,4 +353,4 @@ For development setup, pre-submit checks, and architecture notes, see [CONTRIBUT
 
 ## License
 
-[MIT](LICENSE) © Jason Young
+[AGPL-3.0-only](LICENSE) · [CC Switch (MIT) © Jason Young](THIRD_PARTY_NOTICES.md#cc-switch)

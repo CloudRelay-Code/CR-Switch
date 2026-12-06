@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
   ArrowUpCircle,
   Download,
   Loader2,
+  Play,
   RefreshCw,
   Undo2,
 } from "lucide-react";
@@ -28,6 +30,10 @@ import type {
   DesktopInstallation,
   DesktopOperation,
 } from "@/lib/api/desktopApps";
+import {
+  codexDesktopApi,
+  type CodexDesktopConnection,
+} from "@/lib/api/codexDesktop";
 import { AppRow } from "./AppRow";
 import { isDesktopActionActive, type useDesktopApps } from "./useDesktopApps";
 
@@ -190,6 +196,103 @@ function DesktopConfirmation({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CodexDesktopLaunch({
+  installationId,
+  disabled,
+}: {
+  installationId: string;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const [connection, setConnection] = useState<CodexDesktopConnection | null>(
+    null,
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const accept = useCallback(
+    (next: CodexDesktopConnection) => {
+      if (next?.installationId !== installationId) return;
+      setConnection((previous) =>
+        !previous || next.revision >= previous.revision ? next : previous,
+      );
+    },
+    [installationId],
+  );
+
+  useEffect(() => {
+    let live = true;
+    const subscription = listen<CodexDesktopConnection>(
+      "codex-desktop-connection",
+      ({ payload }) => {
+        if (live) accept(payload);
+      },
+    );
+    void subscription
+      .then(() => codexDesktopApi.getConnection(installationId))
+      .then(
+        (status) => {
+          if (live) accept(status);
+        },
+        () => {},
+      );
+    return () => {
+      live = false;
+      void subscription.then(
+        (unlisten) => unlisten(),
+        () => {},
+      );
+    };
+  }, [accept, installationId]);
+
+  const start = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      accept(await codexDesktopApi.start(installationId));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  const connecting = submitting || connection?.phase === "starting";
+  return (
+    <div className="grid justify-items-end gap-1">
+      <Button
+        variant="neutral"
+        size="compact"
+        disabled={disabled || connecting}
+        aria-busy={connecting}
+        onClick={() => void start()}
+      >
+        {connecting ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <Play className="h-3.5 w-3.5" />
+        )}
+        {t("appsPage.desktop.openWithCrs")}
+      </Button>
+      {connection && connection.phase !== "idle" && (
+        <div
+          role="status"
+          className="max-w-72 text-right text-caption text-fg-2"
+        >
+          {t(`appsPage.desktop.connection.${connection.phase}`)}
+          {connection.message && <div>{connection.message}</div>}
+        </div>
+      )}
+      {error && (
+        <div
+          role="alert"
+          className="max-w-72 text-right text-caption text-fg-2"
+        >
+          {error}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -444,7 +547,22 @@ export function DesktopAppRow({
             {availability && <div>{availability}</div>}
           </div>
         }
-        action={button}
+        action={
+          id === "chatgpt-desktop" && installation ? (
+            <div className="flex flex-wrap items-start justify-end gap-2">
+              <CodexDesktopLaunch
+                key={installation.id}
+                installationId={installation.id}
+                disabled={Boolean(
+                  localError || active || state.submitting || recoveryPending,
+                )}
+              />
+              {button}
+            </div>
+          ) : (
+            button
+          )
+        }
         footer={
           (showPicker || errors.length > 0 || showOperation) && (
             <div className="space-y-2">

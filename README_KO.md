@@ -31,6 +31,7 @@ Claude Code, Codex, Gemini CLI 같은 AI 코딩 도구는 저마다 설정 형�
 - **MCP, Skills, 프롬프트 중앙 관리** — MCP 서버와 Skills를 한 번만 추가하고 어떤 도구에 동기화할지 선택하세요. 프롬프트는 도구별로 따로 관리됩니다
 - **읽기 쉬운 세션** — 각 도구의 세션 로그를 읽기 뷰로 바꿔 줍니다. 각 턴이 무엇을 했고, 어떤 파일이 바뀌었으며, 어느 단계가 실패했는지 한눈에 볼 수 있습니다
 - **사용량과 할당량을 한눈에** — 로컬 라우팅 없이도 토큰 사용량과 지출을 추적합니다. 남은 구독 할당량과 계정 잔액은 공급자 카드와 트레이에 바로 표시됩니다
+- **Codex 사이드바에서 CRS 관리.** CRS 앱 목록에서 설치된 Codex 데스크톱을 CR-Switch로 엽니다. 플러그인 아래의 **CR-Switch**에서 공급자와 향상된 기능을 관리하고 WeChat에 로그인하거나 원격 기기를 페어링할 수 있습니다. 녹색 점은 로컬 CRS 서비스에 연결되었다는 표시입니다. 이전 모바일 게이트웨이에서 업그레이드했다면 새 QR 코드로 휴대폰을 다시 페어링하세요.
 - **크로스 플랫폼** — Tauri 2로 만든 Windows, macOS, Linux용 네이티브 데스크톱 앱
 
 ## 스크린샷
@@ -349,4 +350,4 @@ CC_SWITCH_GDK_BACKEND=wayland ./CR-Switch-*.AppImage
 
 ## 라이선스
 
-[MIT](LICENSE) © Jason Young
+[AGPL-3.0-only](LICENSE) · [CC Switch (MIT) © Jason Young](THIRD_PARTY_NOTICES.md#cc-switch)

@@ -710,3 +710,33 @@ pub(super) fn install(
 #[cfg(test)]
 #[path = "macos/tests.rs"]
 mod tests;
+
+pub(crate) fn codex_installation(installation_id: &str) -> Result<super::CodexInstallation> {
+    let product = product(DesktopAppId::ChatgptDesktop);
+    let path = Path::new(installation_id);
+    if !roots()
+        .iter()
+        .any(|root| Some(root.as_path()) == path.parent())
+        || !product
+            .names
+            .iter()
+            .any(|name| Some(std::ffi::OsStr::new(name)) == path.file_name())
+    {
+        return Err("The selected Codex bundle is no longer installed".into());
+    }
+    let info = bundle(path)?;
+    check_signature(product, path, &info)?;
+    Ok(super::CodexInstallation {
+        executable: info.executable.canonicalize().map_err(err)?,
+        app_dir: path.to_path_buf(),
+    })
+}
+
+pub(crate) fn codex_is_running(installed: &super::CodexInstallation) -> Result<bool> {
+    let bundle_path = installed
+        .executable
+        .ancestors()
+        .nth(3)
+        .ok_or("Invalid Codex bundle path")?;
+    running_at(product(DesktopAppId::ChatgptDesktop), Some(bundle_path))
+}

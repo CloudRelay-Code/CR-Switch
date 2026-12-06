@@ -144,25 +144,17 @@ describe("SettingsPage integration", () => {
     expect(await screen.findByRole("switch", switchName)).not.toBeChecked();
   });
 
-  it("opens the mobile control section and reads the local gateway status", async () => {
-    server.use(
-      http.post("http://tauri.local/mobile_control_status", () =>
-        HttpResponse.json({ running: false }),
-      ),
-    );
+  it("opens the mobile control section with its packaged connection pages", async () => {
     renderDialog({ section: "mobileControl" });
     expect(
       await screen.findByText("settings.sections.mobileControl"),
     ).toBeVisible();
     expect(
-      await screen.findByText("settings.mobileControl.stopped"),
+      screen.getByTitle("settings.mobileControl.panelTitle"),
     ).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "settings.mobileControl.start" }),
+      screen.getByRole("button", { name: "settings.mobileControl.advanced" }),
     ).toBeEnabled();
-    expect(
-      screen.getByRole("button", { name: "settings.mobileControl.pair" }),
-    ).toBeDisabled();
   });
 
   it("loads default settings from MSW", async () => {

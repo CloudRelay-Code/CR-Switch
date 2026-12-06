@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@/lib/toast";
+import { useTauriEvent } from "@/hooks/useTauriEvent";
 import type { SettingsFormState } from "@/hooks/useSettings";
 import { SettingsSwitchRow } from "@/components/settings/SettingsLayout";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { settingsApi } from "@/lib/api";
 import { formatBytes } from "@/components/settings/BackupStorageSection";
+import { CodexDesktopEnhancements } from "./CodexDesktopEnhancements";
 import { CodexQuotaProtectionSettings } from "./CodexQuotaProtectionSettings";
 
 interface CodexAuthSettingsProps {
@@ -35,6 +37,12 @@ export function CodexAuthSettings({
     useState(false);
   const [sessionsBytes, setSessionsBytes] = useState<number | null>(null);
 
+  const [compressionRevision, setCompressionRevision] = useState(0);
+  useTauriEvent<string>("codex-desktop-enhancements-changed", (key) => {
+    if (key === "codexSessionCompression")
+      setCompressionRevision((revision) => revision + 1);
+  });
+
   // 后端按已保存的目录读写 config.toml，同页保存新目录后要跟着重读
   useEffect(() => {
     let cancelled = false;
@@ -55,7 +63,7 @@ export function CodexAuthSettings({
     return () => {
       cancelled = true;
     };
-  }, [codexConfigDir]);
+  }, [codexConfigDir, compressionRevision]);
 
   const handleSessionCompressionChange = async (checked: boolean) => {
     setSessionCompressionSaving(true);
@@ -186,6 +194,7 @@ export function CodexAuthSettings({
         onCheckedChange={(value) => void handleSessionCompressionChange(value)}
       />
 
+      <CodexDesktopEnhancements />
       <ConfirmDialog
         isOpen={showEnableConfirm}
         title={t("confirm.unifyCodexHistory.title")}

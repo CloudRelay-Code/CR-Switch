@@ -31,6 +31,7 @@ Claude Code, Codex ve Gemini CLI gibi yapay zeka kodlama araçlarının her biri
 - **Merkezi MCP, Skills ve İstemler** — MCP sunucularını ve Skills'i bir kez ekleyin, ardından hangi araçlarla eşitleneceğini seçin; istemler her araç için ayrı ayrı tutulur
 - **Okunabilir Oturumlar** — Her aracın oturum günlüklerini bir okuma görünümüne dönüştürür: her turun ne yaptığı, hangi dosyaların değiştiği ve hangi adımın başarısız olduğu tek bakışta görünür
 - **Kullanım ve Kotalar Bir Bakışta** — Yerel yönlendirme olmadan bile token kullanımını ve harcamayı izleyin; kalan abonelik kotası ve hesap bakiyeleri doğrudan sağlayıcı kartlarında ve tepsi menüsünde görünür
+- **Codex kenar çubuğundan CRS yönetimi.** CRS uygulamalar sayfasından yüklü Codex masaüstü uygulamasını CR-Switch ile açın. **Eklentiler** altındaki **CR-Switch** öğesinden sağlayıcıları ve geliştirmeleri düzenleyebilir, WeChat oturumu açabilir veya uzaktan kontrol için cihaz eşleyebilirsiniz. Yeşil nokta yerel CRS hizmetine bağlantıyı gösterir. Eski mobil ağ geçidinden yükselttiyseniz telefonunuzu yeni QR koduyla yeniden eşleyin.
 - **Çapraz Platform** — Tauri 2 ile geliştirilmiş, Windows, macOS ve Linux için yerel masaüstü uygulaması
 
 ## Ekran Görüntüleri
@@ -349,4 +350,4 @@ Geliştirme ortamı, göndermeden önceki denetimler ve mimari notlar için [CON
 
 ## Lisans
 
-[MIT](LICENSE) © Jason Young
+[AGPL-3.0-only](LICENSE) · [CC Switch (MIT) © Jason Young](THIRD_PARTY_NOTICES.md#cc-switch)

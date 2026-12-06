@@ -31,6 +31,7 @@ Claude Code, Codex, Gemini CLI und andere KI-Programmierwerkzeuge haben jeweils 
 - **MCP, Skills & Prompts zentral verwalten** — MCP und Skills einmal hinzufügen und pro Werkzeug per Häkchen synchronisieren; Prompts werden je Werkzeug separat gepflegt
 - **Sessions, die man lesen kann** — Die Sitzungsprotokolle der Werkzeuge werden zu einer Leseansicht aufbereitet: Was in jeder Runde passiert ist, welche Dateien geändert wurden und welcher Schritt fehlgeschlagen ist, sehen Sie auf einen Blick
 - **Nutzung und Kontingente auf einen Blick** — Token-Verbrauch und Kosten werden auch ohne lokales Routing erfasst; das verbleibende Abo-Kontingent und das Kontoguthaben erscheinen direkt auf den Anbieterkarten und im System-Tray
+- **CRS in der Codex-Seitenleiste.** Öffnen Sie die installierte Codex-Desktop-App über die App-Seite von CRS. Wählen Sie unter **Plugins** den Eintrag **CR-Switch**, um Anbieter und Erweiterungen zu verwalten, WeChat zu verbinden oder ein Gerät für die Fernsteuerung zu koppeln. Ein grüner Punkt zeigt die Verbindung zum lokalen CRS-Dienst an. Koppeln Sie Ihr Telefon nach einem Upgrade vom bisherigen Gateway mit einem neuen QR-Code.
 - **Plattformübergreifend** — Native Desktop-App für Windows, macOS und Linux, gebaut mit Tauri 2
 
 ## Screenshots
@@ -349,4 +350,4 @@ Entwicklungsumgebung, Prüfungen vor dem Einreichen und Architekturbeschreibung 
 
 ## Lizenz
 
-[MIT](LICENSE) © Jason Young
+[AGPL-3.0-only](LICENSE) · [CC Switch (MIT) © Jason Young](THIRD_PARTY_NOTICES.md#cc-switch)

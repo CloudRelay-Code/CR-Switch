@@ -18,9 +18,22 @@ pub enum ProviderKind {
 }
 
 impl ProviderKind {
+    /// Stored provider type and authentication binding identifier.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::GitHubCopilot => "github_copilot",
+            Self::CodexOAuth => "codex_oauth",
+            Self::XaiOAuth => "xai_oauth",
+        }
+    }
+
     /// The kind written in `meta.providerType`, with no URL fallback.
     pub fn declared(provider: &Provider) -> Option<Self> {
-        match provider.meta.as_ref()?.provider_type.as_deref()? {
+        Self::from_key(provider.meta.as_ref()?.provider_type.as_deref()?)
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
             "github_copilot" => Some(Self::GitHubCopilot),
             "codex_oauth" => Some(Self::CodexOAuth),
             "xai_oauth" => Some(Self::XaiOAuth),

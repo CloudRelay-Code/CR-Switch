@@ -1262,34 +1262,17 @@
       "about": "Hakkında"
     },
     "mobileControl": {
-      "gateway": "CR-Code ağ geçidi",
-      "gatewayStatus": "Ağ geçidi durumu",
-      "starting": "Başlatılıyor…",
-      "stopping": "Durduruluyor…",
-      "pairing": "Eşleştiriliyor…",
-      "checking": "Kontrol ediliyor…",
-      "running": "Çalışıyor",
-      "stopped": "Durduruldu",
-      "statusFailed": "Durum okunamadı",
-      "start": "Ağ geçidini başlat",
-      "stop": "Ağ geçidini durdur",
-      "startFailed": "Ağ geçidi başlatılamadı. Tekrar deneyin.",
-      "stopFailed": "Ağ geçidi durdurulamadı. Tekrar deneyin.",
-      "phonePairing": "Telefon eşleştirme",
-      "startFirst": "Telefonunuzu eşleştirmek için ağ geçidini başlatın.",
-      "scanHint": "Telefonunuzda CR-Code’u açıp QR kodunu tarayın veya eşleştirme anahtarını yapıştırın.",
-      "pair": "Eşleştir",
-      "regenerate": "Yeniden oluştur",
-      "pairFailed": "Eşleştirme anahtarı oluşturulamadı. Tekrar deneyin.",
-      "expired": "Eşleştirme bilgilerinin süresi doldu. Yeni bilgiler oluşturun.",
-      "qrAlt": "CR-Code eşleştirme QR kodu",
-      "qrFailed": "QR kodu gösterilemedi. Eşleştirme anahtarını kopyalayın.",
-      "shortCode": "8 haneli eşleştirme kodu",
-      "token": "Eşleştirme anahtarı",
-      "copy": "Anahtarı kopyala",
-      "copied": "Kopyalandı",
-      "copyFailed": "Anahtar kopyalanamadı. Seçip elle kopyalayın.",
-      "expires": "Eşleştirme bilgileri {{time}} tarihine kadar geçerli"
+      "panelTitle": "Weixin bağlantısı ve uzaktan denetim",
+      "advanced": "Gelişmiş Weixin ayarları",
+      "account": "Weixin hesap kimliği",
+      "baseUrl": "iLink hizmet adresi",
+      "routeTag": "Rota etiketi",
+      "cli": "Codex CLI yolu",
+      "token": "Weixin giriş bilgisi",
+      "save": "Kaydet",
+      "retry": "Yeniden dene",
+      "loadFailed": "Weixin ayarları yüklenemedi.",
+      "saveFailed": "Weixin ayarları kaydedilemedi."
     },
     "appConfig": {
       "configDir": "Yapılandırma dizini"
@@ -4484,6 +4467,13 @@
       "copilot": "npm ile kurulur"
     },
     "desktop": {
+      "openWithCrs": "CR-Switch ile aç",
+      "connection": {
+        "starting": "Bağlanıyor…",
+        "connected": "CR-Switch bağlantısı kuruldu",
+        "needsRestart": "Görevinizi tamamlayıp Codex uygulamasından çıkın ve CR-Switch ile açın.",
+        "disconnected": "Bağlantı kesildi"
+      },
       "sectionUnknown": "Yükleme durumu bilinmiyor · {{count}}",
       "build": "Derleme {{build}}",
       "versionUnknown": "Yüklü · Sürüm bilinmiyor",
