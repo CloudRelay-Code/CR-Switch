@@ -38,6 +38,7 @@ import type { UniversalProviderPreset } from "@/config/universalProviderPresets"
 import type { AuthCenterTarget } from "@/lib/api";
 import type { AppMode } from "@/types/proxy";
 import { appHas } from "@/config/appSpecs";
+import { generateUUID } from "@/utils/uuid";
 
 interface AddProviderDialogProps {
   open: boolean;
@@ -51,6 +52,7 @@ interface AddProviderDialogProps {
       ensureGrokBuildOfficialSeed?: boolean;
       editorSave?: ProviderEditorSave;
     },
+    cursorApiKey?: string | null,
   ) => Promise<void> | void;
   /** 从供应商页哪一格打开的，见 ProviderForm 的同名参数 */
   modeView?: AppMode;
@@ -66,6 +68,7 @@ export function AddProviderDialog({
   const { t } = useTranslation();
   // OpenCode and OpenClaw don't support universal providers
   const showUniversalTab =
+    !appHas(appId, "manualSetup") &&
     appId !== "opencode" &&
     appId !== "openclaw" &&
     appId !== "hermes" &&
@@ -82,6 +85,11 @@ export function AddProviderDialog({
     appId !== "claude-desktop";
   // 两步：先选预设，再填写（每次打开都从第 1 步开始）
   const [step, setStep] = useState<"pick" | "form">("pick");
+  // Retrying an interrupted save from this form targets the same card.
+  const cursorCardId = useMemo(
+    () => (appId === "cursor" && open ? generateUUID() : undefined),
+    [appId, open],
+  );
   const [pickerHost, setPickerHost] = useState<HTMLDivElement | null>(null);
   const [manageUniversalOpen, setManageUniversalOpen] = useState(false);
   useEffect(() => {
@@ -176,12 +184,12 @@ export function AddProviderDialog({
       return;
     }
     // 第 2 步的返回回到选预设
-    if (step === "form") {
+    if (step === "form" && !appHas(appId, "manualSetup")) {
       setStep("pick");
       return;
     }
     closeDialog();
-  }, [authSettingsTarget, closeDialog, step]);
+  }, [appId, authSettingsTarget, closeDialog, step]);
   const formReadyToken = useMemo(
     () => Symbol("provider-form-ready"),
     [appId, open],
@@ -256,7 +264,7 @@ export function AddProviderDialog({
   }, []);
 
   const handleSubmit = useCallback(
-    async (values: ProviderFormValues) => {
+    async (values: ProviderFormValues, cursorApiKey?: string | null) => {
       const parsedConfig = JSON.parse(values.settingsConfig) as Record<
         string,
         unknown
@@ -278,6 +286,14 @@ export function AddProviderDialog({
         ...(values.presetCategory ? { category: values.presetCategory } : {}),
         ...(values.meta ? { meta: values.meta } : {}),
       };
+      if (cursorCardId) {
+        await onSubmit(
+          { ...providerData, providerKey: cursorCardId },
+          cursorApiKey ?? null,
+        );
+        if (currentFormReadyToken.current === formReadyToken) closeDialog();
+        return;
+      }
       if (appId === "claude-desktop" && values.presetId) {
         const presetIndex = parseInt(
           values.presetId.replace("claude-desktop-", ""),
@@ -468,6 +484,8 @@ export function AddProviderDialog({
       appId,
       onSubmit,
       closeDialog,
+      cursorCardId,
+      formReadyToken,
       claudeLiveBase,
       projectsDraft,
       draftEditorBase,
@@ -554,7 +572,7 @@ export function AddProviderDialog({
           : APP_DISPLAY_NAME[appId]
       }
       backLabel={
-        step === "form"
+        step === "form" && !appHas(appId, "manualSetup")
           ? t("providerPreset.backToPick")
           : t("provider.backToList")
       }

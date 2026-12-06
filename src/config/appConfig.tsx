@@ -186,6 +186,12 @@ export const APP_ICON_MAP: Record<AppId, AppConfig> = {
     badgeClass:
       "bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 border-0 gap-1.5",
   },
+  cursor: {
+    label: "Cursor",
+    icon: <ProviderIcon icon="cursor" name="Cursor" size={14} />,
+    activeClass: "bg-fg-1/10 ring-1 ring-fg-1/20 hover:bg-fg-1/15 text-fg-1",
+    badgeClass: "bg-fg-1/10 text-fg-1 hover:bg-fg-1/15 border-0 gap-1.5",
+  },
   zcode: {
     label: "ZCode",
     icon: <ProviderIcon icon="zcode" name="ZCode" size={14} />,

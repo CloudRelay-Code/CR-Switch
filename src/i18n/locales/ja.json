@@ -1341,7 +1341,34 @@
       }
     }
   },
+  "cursor": {
+    "appManagement": "ユーザー管理のデスクトップアプリ",
+    "savedCards": "保存したプロバイダー",
+    "cardSaved": "プロバイダーカードを CRS に保存しました",
+    "workspace": "Cursor プロバイダー",
+    "directObservation": "直接接続のチャットは Cursor が送信します。CRS はこのリクエストを観測していません。",
+    "empty": {
+      "title": "Cursor プロバイダーはまだありません",
+      "description": "プロバイダーの追加または CloudRelay キーの同期後に、カードから設定ガイドを開いてください。"
+    },
+    "connectionMode": "接続方式",
+    "customChat": "カスタム OpenAI 互換 Chat エンドポイント",
+    "baseUrl": "Base URL",
+    "model": "モデル ID",
+    "fieldsRequired": "プロバイダー名とモデル ID を入力してください。",
+    "invalidBaseUrl": "認証情報、クエリ、フラグメントを含まない有効な HTTP または HTTPS のベース URL を入力してください。",
+    "keepKey": "空欄のままにすると保存済みキーを保持します",
+    "draftKey": "任意。キーは後から登録できます。",
+    "unverifiedModel": "このモデルは、お使いの Cursor バージョンで実際にチャットして確認してください。",
+    "saveFailed": "カードを保存できませんでした。入力内容とシステムの資格情報ストアを確認してください。",
+    "setup": {
+      "title": "Cursor で設定",
+      "openModels": "Cursor メニューから Cursor Settings を開き、Models を選択して API Keys を展開します。",
+      "selectModel": "Cursor の新しいチャットで {{model}} を選び、メッセージを送信してください。"
+    }
+  },
   "apps": {
+    "cursor": "Cursor",
     "claude": "Claude",
     "claudeCode": "Claude Code",
     "claudeDesktop": "Claude Desktop",

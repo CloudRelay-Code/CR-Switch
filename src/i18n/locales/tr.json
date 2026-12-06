@@ -1341,7 +1341,34 @@
       }
     }
   },
+  "cursor": {
+    "appManagement": "Kullanıcının yönettiği masaüstü uygulaması",
+    "savedCards": "Kaydedilen sağlayıcılar",
+    "cardSaved": "Sağlayıcı kartı CRS'ye kaydedildi",
+    "workspace": "Cursor sağlayıcıları",
+    "directObservation": "Doğrudan sohbet isteklerini Cursor gönderir. CRS bu isteği gözlemlemedi.",
+    "empty": {
+      "title": "Henüz Cursor sağlayıcısı yok",
+      "description": "Bir sağlayıcı ekleyin veya CloudRelay anahtarını eşitleyin. Ardından karttan kurulum kılavuzunu açın."
+    },
+    "connectionMode": "Bağlantı türü",
+    "customChat": "Özel OpenAI uyumlu Chat uç noktası",
+    "baseUrl": "Temel URL",
+    "model": "Model kimliği",
+    "fieldsRequired": "Sağlayıcı adını ve model kimliğini girin.",
+    "invalidBaseUrl": "Kimlik bilgisi, sorgu veya parça içermeyen geçerli bir HTTP ya da HTTPS temel URL'si girin.",
+    "keepKey": "Kayıtlı anahtarı korumak için boş bırakın",
+    "draftKey": "İsteğe bağlı. Bir anahtarı daha sonra bağlayabilirsiniz.",
+    "unverifiedModel": "Bu modeli kullandığınız Cursor sürümünde gerçek bir sohbetle sınayın.",
+    "saveFailed": "Kart kaydedilemedi. Alanları ve sistem kimlik bilgisi deposunu kontrol edin.",
+    "setup": {
+      "title": "Cursor'da yapılandır",
+      "openModels": "Cursor menüsünden Cursor Settings'i açın, Models'i seçip API Keys'i genişletin.",
+      "selectModel": "Yeni bir Cursor sohbetinde {{model}} modelini seçip bir ileti gönderin."
+    }
+  },
   "apps": {
+    "cursor": "Cursor",
     "claude": "Claude",
     "claudeCode": "Claude Code",
     "claudeDesktop": "Claude Desktop",

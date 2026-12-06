@@ -9,6 +9,20 @@ describe("APP_SPECS matches the backend AppType::spec", () => {
     expect(APP_IDS).toEqual(backendSpecs.map((spec) => spec.id));
   });
 
+  it("registers Cursor for manual setup with no native-file or proxy capabilities", () => {
+    expect(APP_IDS).toContain("cursor");
+    expect(APP_SPECS.cursor).toMatchObject({
+      manualSetup: true,
+      additive: false,
+      localProxy: false,
+      routeMode: false,
+      stack: false,
+      skills: false,
+      mcp: false,
+      prompts: false,
+    });
+  });
+
   it.each(backendSpecs)("declares the same capabilities for $id", (spec) => {
     const caps = APP_SPECS[spec.id as keyof typeof APP_SPECS];
     expect({
@@ -17,6 +31,7 @@ describe("APP_SPECS matches the backend AppType::spec", () => {
       localProxy: caps.localProxy,
       routeMode: caps.routeMode,
       stack: caps.stack,
+      manualSetup: caps.manualSetup,
     }).toEqual(spec);
   });
 });

@@ -40,6 +40,8 @@ export interface SkillApps {
   workbuddy?: boolean;
   codebuddy?: boolean;
   zcode?: boolean;
+  /** Cursor's manual provider setup has no skill installation target. */
+  cursor?: never;
 }
 
 /** 设置了访问令牌的主机（读私有仓库用，令牌本身不经前端读回） */

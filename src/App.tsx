@@ -101,6 +101,7 @@ import { WindowControls } from "@/components/shell/WindowControls";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
+import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
 import { CloudRelayLoginDialog } from "@/components/cloudrelay/CloudRelayLoginDialog";
 import {
   hasOpencodeDefinition,
@@ -980,7 +981,8 @@ function App() {
           activeApp === "agy" ||
           activeApp === "copilot" ||
           activeApp === "workbuddy" ||
-          activeApp === "codebuddy"
+          activeApp === "codebuddy" ||
+          appHas(activeApp, "manualSetup")
         )
           return;
         const conflicts = await checkEnvConflicts(activeApp);
@@ -1187,16 +1189,19 @@ function App() {
     }
   };
 
-  const handleEditProvider = async ({
-    provider,
-    originalId,
-    editorSave,
-  }: {
-    provider: Provider;
-    originalId?: string;
-    editorSave?: ProviderEditorSave;
-  }) => {
-    await updateProvider(provider, originalId, editorSave);
+  const handleEditProvider = async (
+    {
+      provider,
+      originalId,
+      editorSave,
+    }: {
+      provider: Provider;
+      originalId?: string;
+      editorSave?: ProviderEditorSave;
+    },
+    cursorApiKey?: string | null,
+  ) => {
+    await updateProvider(provider, originalId, editorSave, cursorApiKey);
     if (provider.meta?.cloudrelay && !provider.meta.cloudrelay.detached) {
       void refreshCloudRelayStatus().catch(() => undefined);
     }
@@ -1273,7 +1278,7 @@ function App() {
     // CodeBuddy's provider key is the model id sent upstream and is locked in
     // the editor, so a "-copy" key would be an unusable model. Cards hide the
     // action; this guards any other caller.
-    if (activeApp === "codebuddy") return;
+    if (activeApp === "codebuddy" || appHas(activeApp, "manualSetup")) return;
     if (
       activeApp === "opencode" &&
       provider.category !== "omo" &&
@@ -1551,9 +1556,11 @@ function App() {
         </DropdownMenuTrigger>
       </HoverTip>
       <DropdownMenuContent align="end" className="min-w-[180px]">
-        <DropdownMenuItem onSelect={() => openPage("sessions")}>
-          {t("appPage.viewSessions")}
-        </DropdownMenuItem>
+        {!appHas(activeApp, "manualSetup") && (
+          <DropdownMenuItem onSelect={() => openPage("sessions")}>
+            {t("appPage.viewSessions")}
+          </DropdownMenuItem>
+        )}
         {activeUsageApp && (
           <DropdownMenuItem
             onSelect={() => {
@@ -1564,11 +1571,19 @@ function App() {
             {t("appPage.viewUsage")}
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onSelect={() => openSettings("appConfig", activeApp)}>
-          {t("appPage.configDirectory")}
-        </DropdownMenuItem>
+        {!appHas(activeApp, "manualSetup") && (
+          <DropdownMenuItem
+            onSelect={() => openSettings("appConfig", activeApp)}
+          >
+            {t("appPage.configDirectory")}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => openPage("apps")}>
-          {t("appPage.installAndUpgrade")}
+          {t(
+            appHas(activeApp, "manualSetup")
+              ? "nav.apps"
+              : "appPage.installAndUpgrade",
+          )}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -1618,6 +1633,7 @@ function App() {
             activeApp !== "dsh" &&
             activeApp !== "kimi" &&
             activeApp !== "workbuddy" &&
+            !appHas(activeApp, "manualSetup") &&
             (settingsData?.showProfileSwitcher ?? false) && (
               <ProfileSwitcher activeApp={activeApp} />
             )}
@@ -1773,7 +1789,9 @@ function App() {
         className="min-h-0 flex-1 overflow-y-auto scroll-stable overflow-x-hidden px-6 pb-12 pt-4"
       >
         <div className="space-y-4">
+          {activeApp === "cursor" && <CursorWorkspace providers={providers} />}
           <ProviderList
+            key={activeApp}
             {...listCallbacks}
             providers={providers}
             currentProviderId={currentProviderId}

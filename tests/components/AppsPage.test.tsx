@@ -233,12 +233,13 @@ describe("AppsPage layout, grouping and diagnostics", () => {
       "hermes",
       "codex",
     ]);
+    expect(rowApps("appsPage.desktop.sectionUnknown")).toEqual(["cursor"]);
     // 只有已安装的能拖
     expect(
       within(
         screen.getByRole("region", { name: "appsPage.sectionInstalled" }),
       ).getAllByRole("button", { name: "appsPage.dragHandle" }),
-    ).toHaveLength(APP_IDS.length - 2);
+    ).toHaveLength(APP_IDS.length - 3);
     expect(
       within(
         screen.getByRole("region", { name: "appsPage.sectionNotInstalled" }),
@@ -303,7 +304,7 @@ describe("AppsPage layout, grouping and diagnostics", () => {
     const codebuddy = names.findIndex((name) => name.includes("CodeBuddy"));
     expect(names[codebuddy - 1]).toContain("WorkBuddy");
     expect(names[codebuddy + 1]).toContain("ZCode");
-    expect(codebuddy + 1).toBe(names.length - 1);
+    expect(names[codebuddy + 2]).toContain("Cursor");
     expect(card("CodeBuddy").getByText("1.0.0")).toBeInTheDocument();
 
     fireEvent.click(updateButton("CodeBuddy"));
@@ -596,6 +597,19 @@ describe("AppsPage layout, grouping and diagnostics", () => {
 });
 
 describe("AppsPage visibility column", () => {
+  it("shows the self-managed Cursor desktop row and saves its sidebar visibility", async () => {
+    vi.resetModules();
+    await renderApps();
+    const row = card("Cursor");
+    expect(row.getByText("cursor.appManagement")).toBeVisible();
+    const toggle = row.getByRole("switch");
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(mocks.autoSaveSettings).toHaveBeenCalledWith({
+      visibleApps: expect.objectContaining({ cursor: false }),
+    });
+    expect(mocks.getConfigStatus).not.toHaveBeenCalledWith("cursor");
+  });
   it("renders the sidebar visibility switches small with the action color", async () => {
     vi.resetModules();
     await renderApps();
@@ -656,25 +670,7 @@ describe("AppsPage visibility column", () => {
     mocks.updateSettings.mockReset();
     mocks.settings = {
       visibleApps: Object.fromEntries(
-        [
-          "claude",
-          "claude-desktop",
-          "codex",
-          "gemini",
-          "grokbuild",
-          "opencode",
-          "openclaw",
-          "hermes",
-          "pi",
-          "mcode",
-          "kimi",
-          "dsh",
-          "agy",
-          "omp",
-          "copilot",
-          "workbuddy",
-          "zcode",
-        ].map((app) => [app, false]),
+        APP_IDS.filter((app) => app !== "codebuddy").map((app) => [app, false]),
       ),
     };
     try {

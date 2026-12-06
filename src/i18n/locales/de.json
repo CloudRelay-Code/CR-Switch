@@ -1341,7 +1341,34 @@
       }
     }
   },
+  "cursor": {
+    "appManagement": "Selbst verwaltete Desktop-App",
+    "savedCards": "Gespeicherte Anbieter",
+    "cardSaved": "Anbieterkarte in CRS gespeichert",
+    "workspace": "Cursor-Anbieter",
+    "directObservation": "Cursor sendet direkte Chatanfragen. CRS hat diese Anfrage nicht beobachtet.",
+    "empty": {
+      "title": "Noch keine Cursor-Anbieter",
+      "description": "Füge einen Anbieter hinzu oder synchronisiere einen CloudRelay-Schlüssel. Öffne danach die Einrichtung über die Karte."
+    },
+    "connectionMode": "Verbindungstyp",
+    "customChat": "Eigener OpenAI-kompatibler Chat-Endpunkt",
+    "baseUrl": "Basis-URL",
+    "model": "Modell-ID",
+    "fieldsRequired": "Gib einen Anbieternamen und eine Modell-ID ein.",
+    "invalidBaseUrl": "Gib eine gültige HTTP- oder HTTPS-Basis-URL ohne Zugangsdaten, Abfrage oder Fragment ein.",
+    "keepKey": "Leer lassen, um den gespeicherten Schlüssel zu behalten",
+    "draftKey": "Optional. Ein Schlüssel lässt sich später hinterlegen.",
+    "unverifiedModel": "Teste dieses Modell in einem Chat in deiner Cursor-Version.",
+    "saveFailed": "Die Karte konnte nicht gespeichert werden. Prüfe die Felder und den Anmeldedatenspeicher des Systems.",
+    "setup": {
+      "title": "In Cursor einrichten",
+      "openModels": "Öffne Cursor Settings im Cursor-Menü, wähle Models und klappe API Keys auf.",
+      "selectModel": "Wähle {{model}} in einem neuen Cursor-Chat und sende eine Nachricht."
+    }
+  },
   "apps": {
+    "cursor": "Cursor",
     "claude": "Claude",
     "claudeCode": "Claude Code",
     "claudeDesktop": "Claude Desktop",

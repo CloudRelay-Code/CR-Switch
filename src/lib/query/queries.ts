@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { appHas } from "@/config/appSpecs";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { providersApi } from "@/lib/api/providers";
 import { usageApi } from "@/lib/api/usage";
@@ -60,7 +61,8 @@ export const providersQueryOptions = (appId: AppId) => ({
     }
 
     try {
-      currentProviderId = await providersApi.getCurrent(appId);
+      if (!appHas(appId, "manualSetup"))
+        currentProviderId = await providersApi.getCurrent(appId);
     } catch (error) {
       console.error("获取当前供应商失败:", error);
     }
