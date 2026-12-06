@@ -17,6 +17,187 @@ fn settings_path(home: &Path) -> PathBuf {
     home.join(".cr-switch").join("settings.json")
 }
 
+// Snapshot the files owned by Cursor, including newly created siblings.
+fn cursor_files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                files.push((
+                    path.strip_prefix(root).unwrap().to_owned(),
+                    std::fs::read(&path).unwrap(),
+                ));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn cursor_manual_first_and_second_editor_cards_remain_drafts() {
+    let _guard = test_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    reset_test_fs();
+    let app: AppType = "cursor".parse().expect("Cursor client");
+    let state = cc_switch_lib::AppState::new(std::sync::Arc::new(
+        cc_switch_lib::Database::memory().unwrap(),
+    ));
+    for id in ["first", "second"] {
+        let card = Provider::with_id(
+            id.into(),
+            id.into(),
+            json!({
+                "connectionMode":"openai-compatible", "baseUrl":"https://relay.example/v1", "model":"draft"
+            }),
+            None,
+        );
+        ProviderService::add_from_editor(&state, app.clone(), card, true, None).unwrap();
+        let mut edit = state.db.get_provider_by_id(id, &app).unwrap().unwrap();
+        edit.settings_config["model"] = json!("chosen");
+        ProviderService::update_from_editor(&state, app.clone(), None, edit, None).unwrap();
+        assert_eq!(
+            ProviderService::list(&state, app.clone()).unwrap()[id].settings_config["model"],
+            "chosen"
+        );
+        assert!(state.db.get_current_provider(&app).unwrap().is_none());
+        assert_eq!(ProviderService::current(&state, app.clone()).unwrap(), "");
+    }
+    assert!(state.db.get_failover_queue(&app).unwrap().is_empty());
+    ProviderService::delete(&state, app.clone(), "first").unwrap();
+    assert_eq!(ProviderService::list(&state, app).unwrap().len(), 1);
+}
+
+#[cfg(feature = "test-hooks")]
+#[test]
+fn cursor_manual_save_edit_and_deeplinks_in_both_orders_only_save_cards() {
+    let _guard = test_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    reset_test_fs();
+    let app: AppType = "cursor".parse().expect("Cursor client");
+    let root = ensure_test_home().join(".config/Cursor");
+    std::fs::create_dir_all(root.join("User")).unwrap();
+    std::fs::write(root.join("User/settings.json"), br#"{"fixture":true}"#).unwrap();
+    let before = cursor_files(&root);
+
+    cc_switch_lib::with_test_credentials(|| {
+        for first_enabled in [false, true] {
+            let state = cc_switch_lib::AppState::new(std::sync::Arc::new(
+                cc_switch_lib::Database::memory().unwrap(),
+            ));
+            for (index, enabled) in [first_enabled, !first_enabled].into_iter().enumerate() {
+                let url = format!(
+                    "ccswitch://v1/import?resource=provider&app=cursor&name=Cursor{index}&endpoint=https%3A%2F%2Frelay.example%2Fv1&apiKey=public-cursor-fixture&model=fixture-chat&enabled={enabled}"
+                );
+                let request = cc_switch_lib::parse_deeplink_url(&url).unwrap();
+                let id = cc_switch_lib::import_provider_from_deeplink(&state, request).unwrap();
+                let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+                assert_eq!(saved.settings_config["model"], "fixture-chat");
+                assert!(!saved
+                    .settings_config
+                    .to_string()
+                    .contains("public-cursor-fixture"));
+                assert!(!saved.in_failover_queue);
+                assert!(saved
+                    .meta
+                    .as_ref()
+                    .and_then(|meta| meta.live_config_managed)
+                    .is_none());
+            }
+            let card = Provider::with_id(
+                "custom".into(),
+                "Manual".into(),
+                json!({"connectionMode":"openai-compatible", "baseUrl":"https://relay.example/v1", "apiKey":"public-cursor-fixture", "model":"first"}),
+                None,
+            );
+            assert!(
+                ProviderService::add_from_editor(&state, app.clone(), card, true, None).unwrap()
+            );
+            let mut edit = ProviderService::list(&state, app.clone()).unwrap()["custom"].clone();
+            edit.settings_config["model"] = json!("second");
+            assert!(
+                ProviderService::update_from_editor(&state, app.clone(), None, edit, None).unwrap()
+            );
+            assert_eq!(state.db.get_all_providers(&app).unwrap().len(), 3);
+            assert!(!state
+                .db
+                .export_sql_string()
+                .unwrap()
+                .contains("public-cursor-fixture"));
+            assert!(!state
+                .db
+                .export_sql_string_for_sync()
+                .unwrap()
+                .contains("public-cursor-fixture"));
+            assert_eq!(
+                ProviderService::list(&state, app.clone()).unwrap()["custom"].settings_config
+                    ["model"],
+                "second"
+            );
+            assert_eq!(ProviderService::current(&state, app.clone()).unwrap(), "");
+            assert!(state.db.get_current_provider(&app).unwrap().is_none());
+            assert!(state.db.get_failover_queue(&app).unwrap().is_empty());
+            assert_eq!(cursor_files(&root), before);
+        }
+    });
+}
+
+#[test]
+fn cursor_manual_restart_restore_and_activation_leave_native_settings_untouched() {
+    let _guard = test_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    reset_test_fs();
+    let state = cc_switch_lib::AppState::new(std::sync::Arc::new(
+        cc_switch_lib::Database::memory().unwrap(),
+    ));
+    let app: AppType = "cursor".parse().expect("Cursor client");
+    let root = ensure_test_home().join(".config/Cursor");
+    std::fs::create_dir_all(root.join("User")).unwrap();
+    std::fs::write(root.join("User/settings.json"), b"existing user settings").unwrap();
+    let before = cursor_files(&root);
+    let card = Provider::with_id(
+        "restored".into(),
+        "Backup".into(),
+        json!({"connectionMode":"openai-compatible","baseUrl":"https://relay.example/v1","model":"old"}),
+        None,
+    );
+    state.db.save_provider(&app, &card).unwrap();
+    state.db.set_current_provider(&app, &card.id).unwrap();
+    let sql = state.db.export_sql_string().unwrap();
+    let restored_db = std::sync::Arc::new(cc_switch_lib::Database::memory().unwrap());
+    restored_db.import_sql_string(&sql).unwrap();
+    let state = cc_switch_lib::AppState::new(restored_db.clone());
+    assert!(state
+        .db
+        .get_provider_by_id(&card.id, &app)
+        .unwrap()
+        .is_some());
+    assert!(!ProviderService::should_import_default_config_on_startup(&state, &app).unwrap());
+    assert!(!import_default_config_test_hook(&state, app.clone()).unwrap());
+    ProviderService::sync_current_to_live(&state).unwrap();
+    drop(state);
+    let state = cc_switch_lib::AppState::new(restored_db);
+    ProviderService::sync_current_provider_for_app(&state, app.clone()).unwrap();
+    assert_eq!(ProviderService::current(&state, app.clone()).unwrap(), "");
+    assert!(
+        cc_switch_lib::mode::current::direct_provider(&state.db, &app)
+            .unwrap()
+            .is_none()
+    );
+    for error in [
+        switch_provider_test_hook(&state, app.clone(), &card.id)
+            .unwrap_err()
+            .to_string(),
+        ProviderService::add_to_live_config(&state, app, &card.id)
+            .unwrap_err()
+            .to_string(),
+    ] {
+        assert!(error.contains("Cursor"), "{error}");
+    }
+    assert_eq!(cursor_files(&root), before);
+}
+
 #[test]
 fn agy_missing_native_config_is_not_imported_or_created_by_full_sync() {
     let _guard = test_mutex().lock().unwrap_or_else(|e| e.into_inner());

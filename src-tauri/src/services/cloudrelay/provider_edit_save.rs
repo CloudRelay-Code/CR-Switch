@@ -865,7 +865,7 @@ pub(super) fn apply_projection(
             AppType::OpenCode | AppType::Mcode | AppType::Dsh | AppType::ZCode => {
                 settings["options"]["baseURL"] = json!(versioned)
             }
-            AppType::OpenClaw | AppType::Pi | AppType::Omp => {
+            AppType::OpenClaw | AppType::Pi | AppType::Omp | AppType::Cursor => {
                 settings["baseUrl"] = json!(versioned)
             }
             AppType::Kimi => settings["provider"]["base_url"] = json!(versioned),

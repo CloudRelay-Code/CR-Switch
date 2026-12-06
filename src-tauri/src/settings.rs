@@ -69,6 +69,8 @@ pub struct VisibleApps {
     pub codebuddy: bool,
     #[serde(default = "default_true")]
     pub zcode: bool,
+    #[serde(default = "default_true")]
+    pub cursor: bool,
 }
 
 impl Default for VisibleApps {
@@ -92,6 +94,7 @@ impl Default for VisibleApps {
             workbuddy: true,
             codebuddy: true,
             zcode: true,
+            cursor: true,
         }
     }
 }
@@ -118,6 +121,7 @@ impl VisibleApps {
             AppType::WorkBuddy => self.workbuddy,
             AppType::Codebuddy => self.codebuddy,
             AppType::ZCode => self.zcode,
+            AppType::Cursor => self.cursor,
         }
     }
 }
@@ -1360,7 +1364,8 @@ pub fn get_override_dir(app: &AppType) -> Option<PathBuf> {
         | AppType::Agy
         | AppType::Copilot
         | AppType::Codebuddy
-        | AppType::WorkBuddy => return None,
+        | AppType::WorkBuddy
+        | AppType::Cursor => return None,
     };
     dir.as_deref().map(resolve_override_path)
 }
@@ -1441,7 +1446,8 @@ pub fn get_current_provider(app_type: &AppType) -> Option<String> {
         | AppType::Dsh
         | AppType::Omp
         | AppType::WorkBuddy
-        | AppType::Codebuddy => None,
+        | AppType::Codebuddy
+        | AppType::Cursor => None,
     }
 }
 
@@ -1450,6 +1456,9 @@ pub fn get_current_provider(app_type: &AppType) -> Option<String> {
 /// 这是设备级别的设置，不随数据库同步。
 /// 传入 `None` 会清除当前供应商设置。
 pub fn set_current_provider(app_type: &AppType, id: Option<&str>) -> Result<(), AppError> {
+    if app_type.spec().manual_setup {
+        return Ok(());
+    }
     let id_owned = id.map(|s| s.to_string());
     mutate_settings(|settings| match app_type {
         AppType::Claude => settings.current_provider_claude = id_owned.clone(),
@@ -1469,7 +1478,8 @@ pub fn set_current_provider(app_type: &AppType, id: Option<&str>) -> Result<(), 
         | AppType::Dsh
         | AppType::Omp
         | AppType::WorkBuddy
-        | AppType::Codebuddy => {}
+        | AppType::Codebuddy
+        | AppType::Cursor => {}
     })
 }
 
@@ -1486,6 +1496,10 @@ pub fn get_effective_current_provider(
     db: &crate::database::Database,
     app_type: &AppType,
 ) -> Result<Option<String>, AppError> {
+    // A restored database can contain an old current marker for a manual client.
+    if app_type.spec().manual_setup {
+        return Ok(None);
+    }
     // 1. 从本地 settings 读取
     if let Some(local_id) = get_current_provider(app_type) {
         // 2. 验证该 ID 在数据库中存在

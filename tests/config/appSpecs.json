@@ -2,6 +2,7 @@
   {
     "id": "claude",
     "additive": false,
+    "manualSetup": false,
     "localProxy": true,
     "routeMode": true,
     "stack": true
@@ -9,6 +10,7 @@
   {
     "id": "claude-desktop",
     "additive": false,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": true,
     "stack": true
@@ -16,6 +18,7 @@
   {
     "id": "codex",
     "additive": false,
+    "manualSetup": false,
     "localProxy": true,
     "routeMode": true,
     "stack": true
@@ -23,6 +26,7 @@
   {
     "id": "gemini",
     "additive": false,
+    "manualSetup": false,
     "localProxy": true,
     "routeMode": true,
     "stack": false
@@ -30,6 +34,7 @@
   {
     "id": "grokbuild",
     "additive": false,
+    "manualSetup": false,
     "localProxy": true,
     "routeMode": true,
     "stack": false
@@ -37,6 +42,7 @@
   {
     "id": "opencode",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -44,6 +50,7 @@
   {
     "id": "openclaw",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -51,6 +58,7 @@
   {
     "id": "hermes",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -58,6 +66,7 @@
   {
     "id": "pi",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -65,6 +74,7 @@
   {
     "id": "mcode",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -72,6 +82,7 @@
   {
     "id": "kimi",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -79,6 +90,7 @@
   {
     "id": "dsh",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -86,6 +98,7 @@
   {
     "id": "agy",
     "additive": false,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -93,6 +106,7 @@
   {
     "id": "omp",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -100,6 +114,7 @@
   {
     "id": "copilot",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -107,6 +122,7 @@
   {
     "id": "workbuddy",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -114,6 +130,7 @@
   {
     "id": "codebuddy",
     "additive": true,
+    "manualSetup": false,
     "localProxy": false,
     "routeMode": false,
     "stack": false
@@ -121,6 +138,15 @@
   {
     "id": "zcode",
     "additive": true,
+    "manualSetup": false,
+    "localProxy": false,
+    "routeMode": false,
+    "stack": false
+  },
+  {
+    "id": "cursor",
+    "additive": false,
+    "manualSetup": true,
     "localProxy": false,
     "routeMode": false,
     "stack": false

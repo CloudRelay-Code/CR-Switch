@@ -215,6 +215,7 @@ impl Provider {
         }
 
         let (base_url, api_key) = match app_type {
+            AppType::Cursor => (str_at(settings.get("baseUrl")), String::new()),
             // Codex keeps its key in `auth.OPENAI_API_KEY` and its base URL
             // inside a TOML `config` string, not in an `env` map.
             AppType::Codex => {

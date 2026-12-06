@@ -410,6 +410,7 @@ impl McpService {
                     &crate::config::get_app_config_dir(),
                 );
             }
+            AppType::Cursor => {}
             AppType::ClaudeDesktop => {
                 log::debug!("Claude Desktop 3P profiles do not use CR-Switch MCP sync, skipping");
             }
@@ -468,6 +469,7 @@ impl McpService {
                     &crate::config::get_app_config_dir(),
                 );
             }
+            AppType::Cursor => {}
             AppType::ClaudeDesktop => {
                 log::debug!("Claude Desktop 3P profiles do not use CR-Switch MCP sync, skipping");
             }
@@ -536,7 +538,12 @@ impl McpService {
     /// 由 CC Switch 管理 MCP 的应用（Claude Desktop、OpenClaw 不支持）
     pub fn live_sync_apps() -> Vec<AppType> {
         AppType::all()
-            .filter(|app| !matches!(app, AppType::OpenClaw | AppType::ClaudeDesktop))
+            .filter(|app| {
+                !matches!(
+                    app,
+                    AppType::OpenClaw | AppType::ClaudeDesktop | AppType::Cursor
+                )
+            })
             .collect()
     }
 
@@ -587,7 +594,10 @@ impl McpService {
         servers: &IndexMap<String, McpServer>,
         app: &AppType,
     ) -> Result<(), AppError> {
-        if matches!(app, AppType::OpenClaw | AppType::ClaudeDesktop) {
+        if matches!(
+            app,
+            AppType::OpenClaw | AppType::ClaudeDesktop | AppType::Cursor
+        ) {
             return Ok(());
         }
 
@@ -650,7 +660,7 @@ impl McpService {
             AppType::Omp => return mcp::omp::import(state),
             AppType::Copilot => return mcp::copilot::import(state),
             AppType::Codebuddy => return mcp::codebuddy::import(state),
-            AppType::ClaudeDesktop | AppType::OpenClaw => return Ok(0),
+            AppType::ClaudeDesktop | AppType::OpenClaw | AppType::Cursor => return Ok(0),
         };
 
         let mut temp_config = MultiAppConfig::default();

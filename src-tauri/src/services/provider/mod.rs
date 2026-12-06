@@ -75,6 +75,14 @@ use live::remove_provider_from_live;
 use usage::validate_usage_script;
 
 /// Claude Desktop 直连模式下用不了要经路由的卡。
+pub(crate) fn cursor_manual_setup_error() -> AppError {
+    AppError::localized(
+        "cursor.manual_setup",
+        "请在 Cursor 的 Models 设置中手动配置此供应商。",
+        "Configure this provider manually in Cursor's Models settings.",
+    )
+}
+
 fn desktop_needs_routing_error() -> AppError {
     AppError::localized(
         "switch.desktop_needs_routing",
@@ -6158,8 +6166,7 @@ impl ProviderService {
                 }),
             );
         }
-        // Additive mode apps have no "current" provider concept
-        if app_type.spec().additive {
+        if app_type.spec().additive || app_type.spec().manual_setup {
             return Ok(String::new());
         }
         // 代理模式下界面上的「当前」是代理路由到的那家。
@@ -6275,6 +6282,10 @@ impl ProviderService {
         app_type: AppType,
         provider: Provider,
     ) -> Result<bool, AppError> {
+        if app_type.spec().manual_setup {
+            Self::ensure_manual_provider(&app_type, &provider)?;
+            return crate::services::cursor::save_provider(state, provider, None);
+        }
         if app_type.spec().additive {
             return Self::add(state, app_type, provider, false);
         }
@@ -6293,6 +6304,9 @@ impl ProviderService {
         provider: Provider,
         add_to_live: bool,
     ) -> Result<bool, AppError> {
+        if app_type.spec().manual_setup {
+            return Self::add_without_switching(state, app_type, provider);
+        }
         let _native_guard = lock_native_provider_operations(state, &app_type);
         Self::ensure_manual_provider(&app_type, &provider)?;
         if app_type == AppType::Kimi
@@ -7033,6 +7047,10 @@ impl ProviderService {
         if let Some(id) = original_id {
             Self::ensure_manual_provider_id(&app_type, id)?;
         }
+        if app_type.spec().manual_setup {
+            let original_id = original_id.unwrap_or(&provider.id).to_owned();
+            return crate::services::cursor::save_provider(state, provider, Some(&original_id));
+        }
         let mut provider = provider;
         if app_type == AppType::Kimi {
             // Official cards come from signing in. Their models, name and notes are
@@ -7373,6 +7391,9 @@ impl ProviderService {
     /// 直连指针或代理路由指着的供应商不能删（见 `mode::current::is_referenced`）。
     /// 对于累加模式应用（OpenCode, OpenClaw），可以随时删除任意供应商，同时从 live 配置中移除。
     pub fn delete(state: &AppState, app_type: AppType, id: &str) -> Result<(), AppError> {
+        if app_type.spec().manual_setup {
+            return crate::services::cursor::delete_provider(state, id);
+        }
         let native_guard = lock_native_provider_operations(state, &app_type);
         if cloudrelay::reserved_id(id) && app_type.spec().additive {
             let _guard = native_guard.is_none().then(|| {
@@ -7526,6 +7547,9 @@ impl ProviderService {
         app_type: AppType,
         id: &str,
     ) -> Result<(), AppError> {
+        if app_type.spec().manual_setup {
+            return Err(cursor_manual_setup_error());
+        }
         let _native_guard = lock_native_provider_operations(state, &app_type);
         if cloudrelay::reserved_id(id) && matches!(app_type, AppType::Kimi | AppType::Copilot) {
             crate::mode::controller::settle_locked(state, &app_type)?;
@@ -7582,6 +7606,9 @@ impl ProviderService {
         app_type: AppType,
         id: &str,
     ) -> Result<(), AppError> {
+        if app_type.spec().manual_setup {
+            return Err(cursor_manual_setup_error());
+        }
         let native_guard = lock_native_provider_operations(state, &app_type);
         if cloudrelay::reserved_id(id) && app_type.spec().additive {
             let _guard = native_guard.is_none().then(|| {
@@ -7816,6 +7843,9 @@ impl ProviderService {
         app_type: AppType,
         id: &str,
     ) -> Result<SwitchResult, AppError> {
+        if app_type.spec().manual_setup {
+            return Err(cursor_manual_setup_error());
+        }
         let native_guard = lock_native_provider_operations(state, &app_type);
         if cloudrelay::reserved_id(id) && !app_type.spec().route_mode {
             let _guard = native_guard.is_none().then(|| {
@@ -8436,7 +8466,10 @@ impl ProviderService {
         app_type: AppType,
         legacy_snippet: &str,
     ) -> Result<(), AppError> {
-        if app_type.spec().additive || legacy_snippet.trim().is_empty() {
+        if app_type.spec().manual_setup
+            || app_type.spec().additive
+            || legacy_snippet.trim().is_empty()
+        {
             return Ok(());
         }
 
@@ -8539,7 +8572,7 @@ impl ProviderService {
             | AppType::Copilot
             | AppType::WorkBuddy
             | AppType::Codebuddy => Ok(String::new()),
-            AppType::ZCode => Ok(String::new()),
+            AppType::ZCode | AppType::Cursor => Ok(String::new()),
         }
     }
 
@@ -8566,7 +8599,7 @@ impl ProviderService {
             | AppType::Copilot
             | AppType::WorkBuddy
             | AppType::Codebuddy => Ok(String::new()),
-            AppType::ZCode => Ok(String::new()),
+            AppType::ZCode | AppType::Cursor => Ok(String::new()),
         }
     }
 
@@ -9376,6 +9409,13 @@ impl ProviderService {
             }
             AppType::Omp => {
                 crate::omp_config::validate_provider(&provider.id, &provider.settings_config)?;
+            }
+            AppType::Cursor => {
+                if !provider.settings_config.is_object() {
+                    return Err(AppError::InvalidInput(
+                        "Cursor configuration must be a JSON object".into(),
+                    ));
+                }
             }
             AppType::ZCode => {
                 if !provider.settings_config.is_object() {
