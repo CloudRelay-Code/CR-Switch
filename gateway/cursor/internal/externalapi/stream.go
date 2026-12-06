@@ -3,6 +3,7 @@ package externalapi
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -70,6 +71,7 @@ func nativeStream(w http.ResponseWriter, resp *http.Response, group string, idle
 	}
 	reader := bufio.NewReader(idleReader{body: resp.Body, timeout: idle})
 	var terminal, failed bool
+	var messagesBoundary anthropicBoundary
 	for {
 		event, err := readSSE(reader)
 		if len(event.wire) > 0 {
@@ -86,19 +88,24 @@ func nativeStream(w http.ResponseWriter, resp *http.Response, group string, idle
 				f.Flush()
 			}
 			obj := rawObject(event.data)
-			result.usage.observe(group, obj)
+			if !terminal {
+				result.usage.observe(group, obj)
+			}
 			kind := event.name
 			if kind == "" {
 				kind = rawString(obj["type"])
 			}
-			if len(event.data) > 0 && result.outcome.TTFTMS == 0 {
+			if group == "messages" {
+				messagesBoundary.observe(kind, obj)
+			}
+			if result.outcome.TTFTMS == 0 && nativeBusinessEvent(group, kind, obj) {
 				result.outcome.TTFTMS = max(1, time.Since(begin).Milliseconds())
 			}
 			terminal = terminal || strings.TrimSpace(string(event.data)) == "[DONE]" || kind == "message_stop" || kind == "response.completed" || kind == "response.incomplete"
 			failed = failed || kind == "error" || kind == "response.failed" || (obj != nil && len(obj["error"]) != 0 && string(obj["error"]) != "null")
 		}
 		if err != nil {
-			if terminal && !failed && errors.Is(err, io.EOF) {
+			if (terminal || messagesBoundary.complete()) && !failed && errors.Is(err, io.EOF) {
 				result.code = ""
 			} else {
 				result.code = "stream_interrupted"
@@ -128,3 +135,49 @@ func readWithIdle(body io.ReadCloser, buffer []byte, idle time.Duration) ([]byte
 		return nil, fmt.Errorf("上游流空闲超过 %s", idle)
 	}
 }
+
+func nativeBusinessEvent(group, kind string, obj map[string]json.RawMessage) bool {
+	switch group {
+	case "messages":
+		block := rawObject(obj["content_block"])
+		delta := rawObject(obj["delta"])
+		return rawString(block["type"]) == "tool_use" || rawString(block["text"]) != "" || rawString(block["thinking"]) != "" || rawString(delta["text"]) != "" || rawString(delta["thinking"]) != "" || rawString(delta["partial_json"]) != ""
+	case "responses":
+		switch kind {
+		case "response.output_text.delta", "response.reasoning_text.delta", "response.reasoning_summary_text.delta", "response.function_call_arguments.delta", "response.refusal.delta":
+			return rawString(obj["delta"]) != ""
+		case "response.output_item.added":
+			return rawString(rawObject(obj["item"])["type"]) == "function_call"
+		}
+	default:
+		for _, choice := range rawArray(obj["choices"]) {
+			delta := rawObject(choice["delta"])
+			if rawString(delta["content"]) != "" || rawString(delta["reasoning_content"]) != "" || rawString(delta["refusal"]) != "" || len(rawArray(delta["tool_calls"])) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type anthropicBoundary struct {
+	started, terminalDelta bool
+	open                   map[int]bool
+}
+
+func (b *anthropicBoundary) observe(kind string, obj map[string]json.RawMessage) {
+	switch kind {
+	case "message_start":
+		b.started = true
+	case "content_block_start":
+		if b.open == nil {
+			b.open = map[int]bool{}
+		}
+		b.open[indexOf(obj["index"])] = true
+	case "content_block_stop":
+		delete(b.open, indexOf(obj["index"]))
+	case "message_delta":
+		b.terminalDelta = rawString(rawObject(obj["delta"])["stop_reason"]) != ""
+	}
+}
+func (b anthropicBoundary) complete() bool { return b.started && b.terminalDelta && len(b.open) == 0 }

@@ -93,35 +93,55 @@ type Resolver struct {
 	revision         int64
 }
 
-// Resolve rotates a copy of the published group's candidates. Preview reads the same cursor.
-func (resolver *Resolver) Resolve(snapshot Snapshot, modelID, entry string, preview bool) []Candidate {
+// Candidates returns the authorized slot group in published order without consuming a cursor.
+func Candidates(snapshot Snapshot, modelID, entry string) []Candidate {
 	var authorized []Route
 	for _, r := range snapshot.Routes {
 		if r.Enabled && r.Model == modelID && r.Accepts(entry) {
 			authorized = append(authorized, r)
 		}
 	}
-	// Filter before resolving so only exact public aliases can select a published group.
 	matches := modelchannel.ResolveAdapterIndexes(authorized, modelID, func(r Route) string { return r.Model }, func(r Route) string { return r.Model })
-	candidates := expandAdapterKeyPools(authorized, matches, snapshot.Revision)
-	if len(candidates) == 0 {
+	return expandAdapterKeyPools(authorized, matches, snapshot.Revision)
+}
+
+// Order rotates eligible slots only. Entries sharing the same published provider
+// group share a cursor. Ineligible slots remain in the decision with their reasons.
+func (resolver *Resolver) Order(channels []Candidate, eligible map[string]bool, preview bool) []Candidate {
+	if len(channels) == 0 {
 		return nil
 	}
-	resolver.mu.Lock()
-	defer resolver.mu.Unlock()
-	if resolver.selectionOffsets == nil || snapshot.Revision > resolver.revision {
-		resolver.selectionOffsets = make(map[string]int)
-		resolver.revision = snapshot.Revision
-	}
-	key := modelID + "\x00" + entry
-	offset := 0
-	if snapshot.Revision >= resolver.revision {
-		offset = resolver.selectionOffsets[key] % len(candidates)
-		if !preview {
-			resolver.selectionOffsets[key] = (offset + 1) % len(candidates)
+	group := make([]string, 0, len(channels)+1)
+	group = append(group, channels[0].Route.Model)
+	var active, unavailable []Candidate
+	for _, channel := range channels {
+		id := channel.ID()
+		group = append(group, id)
+		if eligible == nil || eligible[id] {
+			active = append(active, channel)
+		} else {
+			unavailable = append(unavailable, channel)
 		}
 	}
-	return slices.Concat(candidates[offset:], candidates[:offset])
+	if len(active) == 0 {
+		return unavailable
+	}
+	key := strings.Join(group, "\x00")
+	revision := channels[0].Revision
+	resolver.mu.Lock()
+	defer resolver.mu.Unlock()
+	if resolver.selectionOffsets == nil || revision > resolver.revision {
+		resolver.selectionOffsets = make(map[string]int)
+		resolver.revision = revision
+	}
+	offset := 0
+	if revision >= resolver.revision {
+		offset = resolver.selectionOffsets[key] % len(active)
+		if !preview {
+			resolver.selectionOffsets[key] = (offset + 1) % len(active)
+		}
+	}
+	return slices.Concat(active[offset:], active[:offset], unavailable)
 }
 
 func expandAdapterKeyPools(routes []Route, matches []int, revision int64) []Candidate {

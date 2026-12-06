@@ -10,7 +10,7 @@ import (
 
 // Plan ranks the rotated list. Every lookup uses the slot-qualified candidate ID.
 func (router *Router) Plan(snapshot config.Snapshot, req routing.Request, entry string, preview bool) Plan {
-	channels := router.resolver.Resolve(snapshot, req.ModelID, entry, preview)
+	channels := config.Candidates(snapshot, req.ModelID, entry)
 	policy, err := routing.NormalizePolicy(snapshot.Policy)
 	if err != nil {
 		policy = routing.DefaultPolicy()
@@ -19,6 +19,7 @@ func (router *Router) Plan(snapshot config.Snapshot, req routing.Request, entry 
 		policy.Strategy = routing.StrategyManual
 	}
 	byID := make(map[string]config.Candidate, len(channels))
+	positions := make(map[string]int, len(channels))
 	req.Candidates = make([]routing.CandidateInput, 0, len(channels))
 	for index, channel := range channels {
 		candidate := channel.Metrics()
@@ -26,9 +27,25 @@ func (router *Router) Plan(snapshot config.Snapshot, req routing.Request, entry 
 		candidate.Cooldown = router.health.isChannelCoolingDown(stateKey(channel))
 		router.applySamples(channel, &candidate)
 		req.Candidates = append(req.Candidates, candidate)
-		byID[channel.ID()] = channel
+		id := channel.ID()
+		byID[id] = channel
+		positions[id] = index
 	}
 	decision := routing.Rank(policy, req)
+	eligible := make(map[string]bool, len(decision.Candidates))
+	for _, score := range decision.Candidates {
+		eligible[score.ChannelID] = score.Eligible
+	}
+	ordered := router.resolver.Order(channels, eligible, preview)
+	changed := false
+	for index, channel := range ordered {
+		pos := positions[channel.ID()]
+		changed = changed || pos != index
+		req.Candidates[pos].ConfigOrder = index
+	}
+	if changed {
+		decision = routing.Rank(policy, req)
+	}
 	plan := Plan{Decision: decision, Policy: policy, sessionKey: sessionAffinityKey(req.SessionHash, req.ModelID)}
 	for _, score := range decision.Candidates {
 		if score.Eligible {
