@@ -8,8 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/balance"
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/config"
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/store"
+	"time"
 )
 
 func TestPublishAndObserveThroughHTTP(t *testing.T) {
@@ -87,5 +89,23 @@ func TestPublishMultipleModelsPerCard(t *testing.T) {
 	b.Model = "two"
 	if !validate([]config.Route{a, b}) || validate([]config.Route{a, a}) {
 		t.Fatal("route identity must include the public model")
+	}
+}
+
+func TestFreshSlotBalanceControlsEligibility(t *testing.T) {
+	now := time.Now()
+	zero := 0.0
+	remaining := 0.5
+	reading := balance.Reading{Status: "available", Currency: "USD", Remaining: &remaining, Windows: []balance.Window{{RemainingFraction: &zero, ResetsAt: now.Add(time.Minute).UTC().Format(time.RFC3339)}}}
+	sample := balanceSample(reading, now)
+	c := config.Candidate{Route: config.Route{Protocol: "responses"}, Slot: config.Slot{ID: "one", Balance: sample}}
+	m := c.Metrics()
+	if !m.BalanceKnown || m.BalanceMicrosUSD != 500000 || m.Available || !sample.Until.Before(now.Add(2*time.Minute)) {
+		t.Fatal(m, sample)
+	}
+	c.Slot.Balance.Until = now.Add(-time.Second)
+	m = c.Metrics()
+	if !m.Available || m.BalanceKnown {
+		t.Fatal("expired readings must not reject a slot")
 	}
 }

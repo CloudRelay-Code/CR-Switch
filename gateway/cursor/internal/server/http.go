@@ -55,6 +55,7 @@ func New(db *store.Store, keys store.Keys) (*Server, error) {
 	mux.HandleFunc("GET /admin/v1/requests", s.requests)
 	mux.HandleFunc("GET /admin/v1/routes/decisions", s.requests)
 	mux.HandleFunc("GET /admin/v1/usage", s.usage)
+	mux.HandleFunc("POST /admin/v1/balance", s.balance)
 	s.admin = mux
 	return s, nil
 }
