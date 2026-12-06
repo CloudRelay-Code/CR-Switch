@@ -52,10 +52,21 @@ function Assert-Shortcut([string] $Path, [string] $ExpectedHash) {
     }
 }
 
+function Assert-CursorHelper([string] $InstallDirectory) {
+    $directory = Join-Path $InstallDirectory 'cursor-byok'
+    if ((Get-FileHash -LiteralPath "$directory/crs-cursor.exe").Hash -ne $cursorHash) {
+        throw "Cursor helper mismatch in $directory"
+    }
+    python scripts/packages/prepare_cursor_byok.py --target $cursorTarget --check-installed "$directory"
+    if ($LASTEXITCODE -ne 0) { throw "Cursor helper verification failed in $directory" }
+}
+
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
 $suffix = ''
 $target = 'src-tauri/target/release'
+$cursorTarget = 'x86_64-pc-windows-msvc'
 if ($env:PACKAGE_ARCH -eq 'arm64') {
+    $cursorTarget = 'aarch64-pc-windows-msvc'
     $suffix = '-arm64'
     $llvm = 'C:\Program Files\LLVM\bin'
     $env:LIBCLANG_PATH = $llvm
@@ -82,6 +93,9 @@ $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'portabl
 Copy-Item $exe $stage.FullName
 $gateway = Join-Path $target 'gateway'
 Copy-Item -LiteralPath $gateway -Destination $stage.FullName -Recurse
+$cursorHelper = Join-Path $target 'cursor-byok'
+Copy-Item -LiteralPath $cursorHelper -Destination $stage.FullName -Recurse
+$cursorHash = (Get-FileHash -LiteralPath "$cursorHelper/crs-cursor.exe").Hash
 $gatewayHash = (Get-FileHash -LiteralPath "$gateway/cr-code.exe").Hash
 $marker = @('portable=true')
 if ($suffix) { $marker += 'arch=arm64' }
@@ -116,9 +130,20 @@ if (Test-Path -LiteralPath $defaultDir) { throw "Existing files at $defaultDir" 
 
 Invoke-Msi 'fresh-install' '/i' $msi
 if ((Get-FileHash "$defaultDir/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Installed gateway mismatch' }
+Assert-CursorHelper $defaultDir
 Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
 node scripts/packages/check-database-startup.mjs "$defaultDir/cr-switch.exe"
 Invoke-Msi 'remove-fresh' '/x' $msi
+
+$customCrDir = Join-Path $env:RUNNER_TEMP 'Custom CR Switch installation'
+if (Test-Path -LiteralPath $customCrDir) { throw "Existing files at $customCrDir" }
+Invoke-Msi 'fresh-custom-install' '/i' $msi @(('INSTALLDIR="{0}"' -f $customCrDir))
+if ((Get-FileHash -LiteralPath "$customCrDir/cr-switch.exe").Hash -ne $msiExeHash) {
+    throw 'Unexpected executable in the custom CR-Switch installation'
+}
+Assert-CursorHelper $customCrDir
+Invoke-Msi 'remove-fresh-custom' '/x' $msi
+if (Test-Path -LiteralPath "$customCrDir/cursor-byok/crs-cursor.exe") { throw 'Custom installation retained the Cursor helper after uninstall' }
 
 foreach ($baseline in @(
     @{ Ref = '4.0.45'; Name = 'CC Switch'; Version = '4.0.45' }
@@ -134,6 +159,7 @@ foreach ($baseline in @(
     Expand-Archive $zip -DestinationPath $portable -Force
     if ((Get-FileHash "$portable/cr-switch.exe").Hash -ne $exeHash) { throw 'Portable executable mismatch' }
     if ((Get-FileHash "$portable/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Portable gateway mismatch' }
+    Assert-CursorHelper $portable
     if (Compare-Object $marker @(Get-Content "$portable/portable.ini")) { throw 'Invalid portable marker' }
     if ($ref -eq 'r1') {
         node scripts/packages/check-database-startup.mjs "$portable/cr-switch.exe" "$portable/cc-switch.exe"
@@ -178,6 +204,7 @@ foreach ($baseline in @(
         $oldHandler = (Get-Item $oldProtocol).GetValue('')
         Invoke-Msi "$ref-$scenario-parallel" '/i' $msi
         if ((Get-FileHash "$defaultDir/gateway/cr-code.exe").Hash -ne $gatewayHash) { throw 'Installed gateway mismatch' }
+        Assert-CursorHelper $defaultDir
         if (@(Get-InstalledEntries).Count -ne 2) { throw 'Expected both installations' }
         if ((Get-ItemPropertyValue $installKey 'InstallDir').TrimEnd('\') -ne $defaultDir -or
             (Get-FileHash "$defaultDir/cr-switch.exe").Hash -ne $msiExeHash) { throw 'Unexpected CR-Switch installation' }
