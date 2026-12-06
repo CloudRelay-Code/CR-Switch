@@ -1,3 +1,4 @@
+import { CursorHelpError } from "./CursorHelp";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { fieldClass, Input } from "@/components/ui/input";
@@ -199,11 +200,7 @@ export function PublishedRoutePreview({
           {text.routePreview}
         </Button>
       </div>
-      {error && (
-        <p role="alert" className="text-danger">
-          {error}
-        </p>
-      )}
+      {error && <CursorHelpError topic="gateway">{error}</CursorHelpError>}
       {preview && (
         <div className="overflow-x-auto rounded-control border border-border">
           {preview.candidates?.length ? (

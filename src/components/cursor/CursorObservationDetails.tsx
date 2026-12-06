@@ -1,3 +1,4 @@
+import { CursorHelp } from "./CursorHelp";
 import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -124,7 +125,12 @@ function ObservationDetail({
         ) : (
           text.noSession
         )}
-        {message && <div>{message}</div>}
+        {(message || row.attempts.some((a) => a.errorCode)) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {message && <span>{message}</span>}
+            <CursorHelp topic="gateway" />
+          </div>
+        )}
       </div>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {TOKEN_COLUMNS.map((k) => (

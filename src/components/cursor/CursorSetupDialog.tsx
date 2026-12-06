@@ -1,3 +1,4 @@
+import { CursorHelpError } from "./CursorHelp";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Copy, ExternalLink } from "lucide-react";
@@ -197,9 +198,12 @@ export function CursorSetupDialog({
             {copyRow("model", t("cursor.model"), model, Boolean(model))}
           </dl>
           {error && (
-            <p role="alert" className="text-body text-danger-text">
+            <CursorHelpError
+              topic="setup"
+              className="text-body text-danger-text"
+            >
               {error}
-            </p>
+            </CursorHelpError>
           )}
           <div className="space-y-1 rounded-panel bg-subtle px-3 py-2 text-caption text-fg-2">
             <p>{t("cursor.setup.reachability")}</p>

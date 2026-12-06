@@ -1,3 +1,4 @@
+import { CursorHelpError } from "./CursorHelp";
 import { useState } from "react";
 import type { Provider } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -108,11 +109,7 @@ function BackupForm({
         </Button>
       </div>
       {notice && <p role="status">{notice}</p>}
-      {error && (
-        <p role="alert" className="text-danger">
-          {error}
-        </p>
-      )}
+      {error && <CursorHelpError topic="setup">{error}</CursorHelpError>}
     </fieldset>
   );
 }
