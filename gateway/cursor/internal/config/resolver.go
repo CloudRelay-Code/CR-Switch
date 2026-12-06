@@ -11,9 +11,17 @@ import (
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/routing"
 )
 
+type BalanceSample struct {
+	Currency        string
+	Remaining       *float64
+	WindowRemaining *float64
+	Until           time.Time
+}
+
 type Slot struct {
-	ID  string `json:"id"`
-	Key string `json:"key"`
+	Balance *BalanceSample `json:"-"`
+	ID      string         `json:"id"`
+	Key     string         `json:"key"`
 }
 
 // A published route authorizes its slots for one public model.
