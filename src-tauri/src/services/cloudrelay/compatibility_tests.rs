@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn cloudrelay_cursor_prefers_direct_chat_and_supports_responses_through_the_personal_gateway() {
+    let app: AppType = "cursor".parse().expect("Cursor client");
+    assert_eq!(native_protocols(&app), &[Protocol::Chat]);
+    for routing in [false, true] {
+        assert_eq!(
+            candidates(&app, true, Some("openai"), false, false, true, routing),
+            Ok(vec![Protocol::Chat, Protocol::Responses])
+        );
+        assert_eq!(
+            candidates(&app, true, Some("typesafe"), false, false, true, routing),
+            Err(Reason::UnsupportedProtocol)
+        );
+        assert_eq!(
+            candidates(&app, true, Some("anthropic"), true, false, true, routing),
+            Err(Reason::ClaudeCodeOnly)
+        );
+    }
+}
+
+#[test]
 fn cloudrelay_compat_default_uses_platform_order() {
     use Protocol::*;
 

@@ -150,14 +150,15 @@ pub fn import_provider_from_deeplink(
     // 初始值）。累加式应用（OpenCode、OpenClaw、Hermes、Pi）没有「切换」：开关决定这家要不要
     // 写进应用的配置文件；旧链接没写时照旧写进去。切换式应用开关关闭时只存进列表：`add` 在
     // 还没有当前供应商时会让这家直接生效，所以走不写客户端配置的路径。
+    if app_type.spec().manual_setup {
+        // Cursor has one public base URL. Extra native endpoints may contain credentials
+        // and have no role in configuring the manual card or its personal gateway.
+        ProviderService::add_without_switching(state, app_type, provider)?;
+        return Ok(provider_id);
+    }
+
     let additive = app_type.spec().additive;
-    let activate = if app_type.spec().manual_setup {
-        false
-    } else if additive {
-        merged_request.enabled.unwrap_or(true)
-    } else {
-        merged_request.enabled.unwrap_or(false)
-    };
+    let activate = merged_request.enabled.unwrap_or(additive);
 
     if activate || additive {
         ProviderService::add(state, app_type.clone(), provider, activate)?;
