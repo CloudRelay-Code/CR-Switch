@@ -208,10 +208,6 @@ const REASONS: &[&str] = &[
     "missing_capability",
     "insufficient_balance",
 ];
-const EFFORTS: &[&str] = &[
-    "none", "off", "auto", "adaptive", "minimal", "low", "medium", "high", "xhigh", "max",
-];
-
 fn allowed<'de, D: Deserializer<'de>>(d: D, values: &[&str]) -> Result<Option<String>, D::Error> {
     Ok(Option::<String>::deserialize(d)?.filter(|s| values.contains(&s.as_str())))
 }
@@ -228,7 +224,10 @@ fn strategy<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(allowed(d, STRATEGIES)?.unwrap_or_default())
 }
 fn effort<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    allowed(d, EFFORTS)
+    // Go normalizes a provider-specific label instead of assigning a fixed effort enum.
+    Ok(optional_label(d)?
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty()))
 }
 fn reason_codes<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     Ok(null_list(d)?
@@ -532,7 +531,7 @@ mod tests {
     #[test]
     fn cursor_gateway_metadata_config_and_receipt_drop_remote_keys_and_headers() {
         let policy = json!({"enabled":true,"strategy":"balanced","maxFailoverAttempts":2,"minimumBalanceMicrosUsd":0,
-            "maximumThinkingEffort":"high","capabilityRules":[{"capability":"tools","required":true,"preferredChannelIds":["slot"],
+            "maximumThinkingEffort":" provider-specific ","capabilityRules":[{"capability":"tools","required":true,"preferredChannelIds":["slot"],
             "authorization":PRIVATE}],"rawPolicy":PRIVATE});
         let config = response(
             Method::GET,
@@ -546,6 +545,10 @@ mod tests {
         assert_eq!(config["routes"][0]["slots"], json!([{"id":"slot"}]));
         assert_eq!(config["routes"][0]["protocol"], "anthropic_messages");
         assert_eq!(config["policy"]["minimumBalanceMicrosUsd"], 0);
+        assert_eq!(
+            config["policy"]["maximumThinkingEffort"],
+            "provider-specific"
+        );
         assert_eq!(
             config["policy"]["capabilityRules"][0]["preferredChannelIds"],
             json!(["slot"])
