@@ -91,6 +91,10 @@ fn state_path_override() -> &'static Mutex<Option<PathBuf>> {
     &OVERRIDE
 }
 
+// 切换测试状态路径会重置进程内的设备表，操作共享服务或设备的用例共用这把锁。
+#[cfg(test)]
+static HOST_STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 /// 测试用：把状态文件（及同目录的证书）挪到临时目录；同时清掉内存里的设备表。
 pub fn set_state_path_for_tests(path: Option<PathBuf>) {
     *state_path_override().lock().unwrap_or_else(|e| e.into_inner()) = path;
@@ -823,11 +827,9 @@ pub fn status() -> Value {
 mod tests {
     use super::*;
 
-    static HOSTS_TEST_LOCK: Mutex<()> = Mutex::new(());
-
     #[test]
     fn focus_poll_does_not_wait_for_the_hosts_lock() {
-        let _serial = HOSTS_TEST_LOCK.lock().unwrap();
+        let _serial = HOST_STATE_TEST_LOCK.lock().unwrap();
         let guard = hosts().lock().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || tx.send(check_weixin_focus_access()).unwrap());
@@ -839,7 +841,7 @@ mod tests {
 
     #[test]
     fn weixin_focus_checks_saved_permission_before_creating_or_using_a_host() {
-        let _serial = HOSTS_TEST_LOCK.lock().unwrap();
+        let _serial = HOST_STATE_TEST_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(STATE_FILE);
         set_state_path_for_tests(Some(path));

@@ -1094,6 +1094,7 @@ mod authorization_tests {
 
     #[test]
     fn one_turn_cannot_borrow_another_senders_role_or_weixin_identity() {
+        let _serial = crate::remote_control::HOST_STATE_TEST_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let jiajia = Jiajia::new(dir.path().join("chat"), Weak::new());
         let code = devices::start_pairing(Role::Full);
