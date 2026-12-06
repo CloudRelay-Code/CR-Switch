@@ -41,8 +41,16 @@ type Outcome struct {
 	Committed        bool
 	TransportFailure bool
 	Status           int
+	FailureStatus    int // Explicit semantic error on a 2xx transport.
 	Headers          http.Header
 	TTFTMS           int64
+}
+
+func (o Outcome) retryStatus() int {
+	if o.FailureStatus != 0 {
+		return o.FailureStatus
+	}
+	return o.Status
 }
 
 func stateKey(c config.Candidate) string { return strconv.FormatInt(c.Revision, 10) + "|" + c.ID() }
@@ -96,7 +104,7 @@ func (router *Router) Run(ctx context.Context, plan Plan, safe bool, send func(c
 					router.affinity.record(plan.sessionKey, key, time.Now())
 				}
 			} else {
-				router.health.recordChannelFailure(key, &HTTPStatusError{StatusCode: result.Status, Headers: result.Headers})
+				router.health.recordChannelFailure(key, &HTTPStatusError{StatusCode: result.retryStatus(), Headers: result.Headers})
 				router.affinity.dropFingerprint(key)
 			}
 		}()
@@ -108,7 +116,7 @@ func (router *Router) Run(ctx context.Context, plan Plan, safe bool, send func(c
 		}
 		count++
 
-		if result.Committed || !safe || (!result.TransportFailure && !canFailOver(result.Status)) {
+		if result.Committed || !safe || (!result.TransportFailure && !canFailOver(result.retryStatus())) {
 			break
 		}
 	}

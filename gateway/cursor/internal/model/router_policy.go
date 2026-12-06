@@ -23,6 +23,17 @@ func (router *Router) Plan(snapshot config.Snapshot, req routing.Request, entry 
 	req.Candidates = make([]routing.CandidateInput, 0, len(channels))
 	for index, channel := range channels {
 		candidate := channel.Metrics()
+		// A legacy channel without declared model capabilities still accepts the
+		// public request it handled before capability filtering was introduced.
+		if channel.Route.Metrics == nil || len(channel.Route.Metrics.Capabilities) == 0 {
+			candidate.Capabilities = slices.Clone(candidate.Capabilities)
+			for _, requirement := range req.Requirements {
+				switch requirement.Capability {
+				case "tools", "vision", "audio", "thinking":
+					candidate.Capabilities = append(candidate.Capabilities, requirement.Capability)
+				}
+			}
+		}
 		candidate.ConfigOrder = index
 		candidate.Cooldown = router.health.isChannelCoolingDown(stateKey(channel))
 		router.applySamples(channel, &candidate)

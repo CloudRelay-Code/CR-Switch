@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/config"
 )
 
 const maxSSEEventSize = 8 << 20
@@ -65,16 +67,38 @@ func readSSE(reader *bufio.Reader) (sseEvent, error) {
 	}
 }
 
-func nativeStream(w http.ResponseWriter, resp *http.Response, group string, idle time.Duration, begin time.Time, result callResult) callResult {
+func nativeStream(w http.ResponseWriter, resp *http.Response, group string, idle time.Duration, begin time.Time, result callResult, slots []config.Slot) callResult {
 	if idle <= 0 {
 		idle = 90 * time.Second
 	}
 	reader := bufio.NewReader(idleReader{body: resp.Body, timeout: idle})
-	var terminal, failed bool
 	var messagesBoundary anthropicBoundary
 	for {
 		event, err := readSSE(reader)
 		if len(event.wire) > 0 {
+			obj := rawObject(event.data)
+			kind := event.name
+			if kind == "" {
+				kind = rawString(obj["type"])
+			}
+			result.usage.observe(group, obj)
+			if status, failed := providerEnvelopeFailure(obj, kind); failed {
+				result.failEnvelope(status)
+				wire := redactCredentials(event.wire, slots)
+				if !result.outcome.Committed {
+					result.status = resp.StatusCode
+					result.headers = resp.Header
+					result.body = wire
+				} else {
+					if _, err := w.Write(wire); err != nil {
+						result.code = "client_write_failed"
+					}
+					if f, ok := w.(http.Flusher); ok {
+						f.Flush()
+					}
+				}
+				return result
+			}
 			if !result.outcome.Committed {
 				copyResponseHeaders(w.Header(), resp.Header)
 				w.WriteHeader(resp.StatusCode)
@@ -87,25 +111,19 @@ func nativeStream(w http.ResponseWriter, resp *http.Response, group string, idle
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
-			obj := rawObject(event.data)
-			if !terminal {
-				result.usage.observe(group, obj)
-			}
-			kind := event.name
-			if kind == "" {
-				kind = rawString(obj["type"])
-			}
 			if group == "messages" {
 				messagesBoundary.observe(kind, obj)
 			}
 			if result.outcome.TTFTMS == 0 && nativeBusinessEvent(group, kind, obj) {
 				result.outcome.TTFTMS = max(1, time.Since(begin).Milliseconds())
 			}
-			terminal = terminal || strings.TrimSpace(string(event.data)) == "[DONE]" || kind == "message_stop" || kind == "response.completed" || kind == "response.incomplete"
-			failed = failed || kind == "error" || kind == "response.failed" || (obj != nil && len(obj["error"]) != 0 && string(obj["error"]) != "null")
+			if strings.TrimSpace(string(event.data)) == "[DONE]" || kind == "message_stop" || kind == "response.completed" || kind == "response.incomplete" {
+				result.code = ""
+				return result
+			}
 		}
 		if err != nil {
-			if (terminal || messagesBoundary.complete()) && !failed && errors.Is(err, io.EOF) {
+			if messagesBoundary.complete() && errors.Is(err, io.EOF) {
 				result.code = ""
 			} else {
 				result.code = "stream_interrupted"
