@@ -183,7 +183,8 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, proto protocol
 		if last.outcome.Status >= 200 && last.outcome.Status < 300 {
 			record.SessionHash = requestedSession
 		}
-		record.Attempts = append(record.Attempts, Attempt{ProviderID: c.Route.ID, SlotID: c.Slot.ID, Status: last.outcome.Status, Result: result, ErrorCode: last.code, DurationMS: time.Since(begin).Milliseconds(), TTFTMS: last.outcome.TTFTMS, Usage: record.Usage})
+		cost, currency := estimateCost(c.Route, record.Usage)
+		record.Attempts = append(record.Attempts, Attempt{EstimatedCost: cost, Currency: currency, ProviderID: c.Route.ID, SlotID: c.Slot.ID, Status: last.outcome.Status, Result: result, ErrorCode: last.code, DurationMS: time.Since(begin).Milliseconds(), TTFTMS: last.outcome.TTFTMS, Usage: record.Usage})
 		last.outcome.Success = result == "succeeded"
 		return last.outcome
 	})

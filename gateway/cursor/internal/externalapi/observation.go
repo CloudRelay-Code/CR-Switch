@@ -15,14 +15,16 @@ type Usage struct {
 	ReasoningTokens                 *int64 `json:"reasoningTokens,omitempty"`
 }
 type Attempt struct {
-	ProviderID string `json:"providerId"`
-	SlotID     string `json:"slotId"`
-	Result     string `json:"result"`
-	ErrorCode  string `json:"errorCode,omitempty"`
-	Status     int    `json:"status"`
-	DurationMS int64  `json:"durationMs"`
-	TTFTMS     int64  `json:"ttftMs,omitempty"`
-	Usage      Usage  `json:"usage"`
+	EstimatedCost *float64 `json:"estimatedCost,omitempty"`
+	Currency      string   `json:"currency,omitempty"`
+	ProviderID    string   `json:"providerId"`
+	SlotID        string   `json:"slotId"`
+	Result        string   `json:"result"`
+	ErrorCode     string   `json:"errorCode,omitempty"`
+	Status        int      `json:"status"`
+	DurationMS    int64    `json:"durationMs"`
+	TTFTMS        int64    `json:"ttftMs,omitempty"`
+	Usage         Usage    `json:"usage"`
 }
 type Observation struct {
 	RequestID       string                 `json:"requestId"`
