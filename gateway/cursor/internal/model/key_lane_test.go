@@ -3,6 +3,8 @@ package model
 import (
 	"context"
 	"errors"
+	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/config"
+	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/routing"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -277,5 +279,30 @@ func TestKeyLanesLimitHotReloadTakesNewestConfig(t *testing.T) {
 	defer lanes.mu.Unlock()
 	if len(lanes.lanes) != 0 {
 		t.Fatalf("lanes map leaked entries after full release: %d", len(lanes.lanes))
+	}
+}
+
+func TestRouterSkipsBusySlotWithoutSpendingFailoverBudget(t *testing.T) {
+	oldWait := keyLaneQueueWait
+	keyLaneQueueWait = 10 * time.Millisecond
+	t.Cleanup(func() { keyLaneQueueWait = oldWait })
+	var router Router
+	route := config.Route{ID: "provider", Concurrency: 1}
+	a := config.Candidate{Route: route, Slot: config.Slot{ID: "a"}, Revision: 1}
+	b := a
+	b.Slot.ID = "b"
+	release, err := router.lanes.acquire(t.Context(), stateKey(a), 1, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	plan := Plan{Policy: routing.Policy{Enabled: true, MaxFailoverAttempts: 0}, Candidates: []config.Candidate{a, b}}
+	var calls []string
+	err = router.Run(t.Context(), plan, true, func(c config.Candidate) Outcome {
+		calls = append(calls, c.Slot.ID)
+		return Outcome{Attempted: true, Success: true}
+	})
+	if err != nil || len(calls) != 1 || calls[0] != "b" || router.health.isChannelCoolingDown(stateKey(a)) {
+		t.Fatalf("attempts %v health %v error %v", calls, router.health.isChannelCoolingDown(stateKey(a)), err)
 	}
 }

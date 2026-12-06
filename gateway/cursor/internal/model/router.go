@@ -36,6 +36,7 @@ type Plan struct {
 
 // Outcome only describes a single provider call. The HTTP boundary owns its body.
 type Outcome struct {
+	Attempted        bool
 	Success          bool
 	Committed        bool
 	TransportFailure bool
@@ -82,21 +83,31 @@ func (router *Router) Run(ctx context.Context, plan Plan, safe bool, send func(c
 		}
 		version := router.health.channelHealthVersion(key)
 		var result Outcome
-		func() { defer release(); result = send(channel) }()
-		count++
+		func() {
+			defer release()
+			result = send(channel)
+			if !result.Attempted || ctx.Err() != nil {
+				return
+			}
+			router.recordSample(channel, result.Success, result.TTFTMS)
+			if result.Success {
+				router.health.clearChannelFailure(key, version)
+				if plan.Policy.SessionAffinity {
+					router.affinity.record(plan.sessionKey, key, time.Now())
+				}
+			} else {
+				router.health.recordChannelFailure(key, &HTTPStatusError{StatusCode: result.Status, Headers: result.Headers})
+				router.affinity.dropFingerprint(key)
+			}
+		}()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		router.recordSample(channel, result.Success, result.TTFTMS)
-		if result.Success {
-			router.health.clearChannelFailure(key, version)
-			if plan.Policy.SessionAffinity {
-				router.affinity.record(plan.sessionKey, key, time.Now())
-			}
+		if !result.Attempted || result.Success {
 			return nil
 		}
-		router.health.recordChannelFailure(key, &HTTPStatusError{StatusCode: result.Status, Headers: result.Headers})
-		router.affinity.dropFingerprint(key)
+		count++
+
 		if result.Committed || !safe || (!result.TransportFailure && !canFailOver(result.Status)) {
 			break
 		}

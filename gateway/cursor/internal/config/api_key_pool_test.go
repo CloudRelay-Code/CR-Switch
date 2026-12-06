@@ -10,7 +10,7 @@ func TestSelectChannelsForModelExpandsAPIKeyPool(t *testing.T) {
 	snapshot := Snapshot{Routes: []Route{{ID: "pooled", Model: "shared", Protocol: "chat", Enabled: true, Slots: []Slot{{ID: "a", Key: "primary"}, {ID: "b", Key: "secondary"}, {ID: "dup", Key: "primary"}, {ID: "empty"}, {ID: "c", Key: "third"}}}, {ID: "disabled", Model: "shared", Enabled: false, Slots: []Slot{{ID: "d", Key: "ignored"}}}}}
 	var resolver Resolver
 	for i := range 4 {
-		cs := resolver.Resolve(snapshot, "shared", "chat", false)
+		cs := resolver.Order(Candidates(snapshot, "shared", "chat"), nil, false)
 		if len(cs) != 3 || cs[0].Slot.ID != []string{"a", "b", "c", "a"}[i] {
 			t.Fatal("rotation or deduplication failed", i)
 		}
@@ -27,7 +27,7 @@ func TestResolveConcurrentRotation(t *testing.T) {
 	var wg sync.WaitGroup
 	out := make(chan string, 100)
 	for range 100 {
-		wg.Go(func() { out <- resolver.Resolve(snapshot, "x", "chat", false)[0].Slot.ID })
+		wg.Go(func() { out <- resolver.Order(Candidates(snapshot, "x", "chat"), nil, false)[0].Slot.ID })
 	}
 	wg.Wait()
 	close(out)

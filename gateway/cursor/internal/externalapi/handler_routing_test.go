@@ -359,3 +359,33 @@ func TestGatewayProviderKeyNeverLeavesFailureResponse(t *testing.T) {
 		t.Fatalf("credential in client response %d %v %q", out.Code, out.Header(), out.Body.String())
 	}
 }
+
+func TestGatewayRotatesEligibleSlotsAcrossCompatibleEntries(t *testing.T) {
+	var calls []string
+	u := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		calls = append(calls, key)
+		if key == "secret-a" {
+			http.Error(w, "busy", 503)
+			return
+		}
+		io.WriteString(w, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}`)
+	}))
+	defer u.Close()
+	snap := poolSnapshot(u.URL)
+	snap.Routes[0].Protocol = "responses"
+	snap.Routes[0].Slots = append(snap.Routes[0].Slots, config.Slot{ID: "C", Key: "secret-c"})
+	h := NewHandler(func() config.Snapshot { return snap }, nil)
+	doExternalRequest(t, h, "POST", "/v1/chat/completions", `{"model":"shared","messages":[]}`, "")
+	for i := range 6 {
+		if i%2 == 0 {
+			doExternalRequest(t, h, "POST", "/v1/responses", `{"model":"shared","input":"hi","store":false}`, "")
+		} else {
+			doExternalRequest(t, h, "POST", "/v1/chat/completions", `{"model":"shared","messages":[]}`, "")
+		}
+	}
+	want := []string{"secret-a", "secret-b", "secret-c", "secret-b", "secret-c", "secret-b", "secret-c", "secret-b"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("eligible-slot rotation %v", calls)
+	}
+}

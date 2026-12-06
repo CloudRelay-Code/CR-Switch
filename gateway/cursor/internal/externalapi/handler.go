@@ -2,6 +2,7 @@ package externalapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -94,7 +95,7 @@ func sessionHash(key []byte, proto protocol, body map[string]json.RawMessage) st
 		return ""
 	}
 	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte("crs-cursor:responses-conversation\x00" + id))
+	mac.Write([]byte("crs-cursor:responses-conversation\x00" + rawString(body["model"]) + "\x00" + id))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 func (h *Handler) forward(w http.ResponseWriter, r *http.Request, proto protocol) {
@@ -151,13 +152,13 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, proto protocol
 		return
 	}
 	record.ModelID = requested
-	record.SessionHash = sessionHash(snapshot.SessionHashKey, proto, body)
+	requestedSession := sessionHash(snapshot.SessionHashKey, proto, body)
 	if !compatible {
 		record.ErrorCode = "protocol_mismatch"
 		writeError(w, 400, "configured model does not support this protocol")
 		return
 	}
-	plan = h.router.Plan(snapshot, routing.Request{ModelID: requested, RequestHash: id, SessionHash: record.SessionHash}, string(proto), false)
+	plan = h.router.Plan(snapshot, routing.Request{ModelID: requested, RequestHash: id, SessionHash: requestedSession}, string(proto), false)
 	last := callResult{status: 503, code: "no_eligible_slot"}
 	err = h.router.Run(r.Context(), plan, model.ReplaySafe(string(proto), body), func(c config.Candidate) model.Outcome {
 		begin := time.Now()
@@ -172,11 +173,17 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, proto protocol
 		case last.outcome.Committed:
 			result = "interrupted"
 		}
-		record.Decision.SelectedChannelID = c.ID()
 		record.Result = result
 		record.ErrorCode = last.code
-		record.Usage = last.usage
-		record.Attempts = append(record.Attempts, Attempt{ProviderID: c.Route.ID, SlotID: c.Slot.ID, Status: last.outcome.Status, Result: result, ErrorCode: last.code, DurationMS: time.Since(begin).Milliseconds(), TTFTMS: last.outcome.TTFTMS, Usage: last.usage})
+		record.Usage = last.usage.accounting(c.Route.Group())
+		if !last.outcome.Attempted {
+			return last.outcome
+		}
+		record.Decision.SelectedChannelID = c.ID()
+		if last.outcome.Status >= 200 && last.outcome.Status < 300 {
+			record.SessionHash = requestedSession
+		}
+		record.Attempts = append(record.Attempts, Attempt{ProviderID: c.Route.ID, SlotID: c.Slot.ID, Status: last.outcome.Status, Result: result, ErrorCode: last.code, DurationMS: time.Since(begin).Milliseconds(), TTFTMS: last.outcome.TTFTMS, Usage: record.Usage})
 		last.outcome.Success = result == "succeeded"
 		return last.outcome
 	})
@@ -214,19 +221,22 @@ func (h *Handler) attempt(w http.ResponseWriter, r *http.Request, proto protocol
 	result := callResult{status: 502, code: "upstream_unavailable"}
 	group := c.Route.Group()
 	native := group == expectedGroup(proto) || (proto == protocolChat && group == modelchannel.ProtocolGroupChatCompletionsCompat)
-	if !native {
-		result.status = 400
-		result.code = "protocol_mismatch"
-		return result
-	}
+	identity := chatIdentity{id: "chatcmpl-" + w.Header().Get("X-Request-ID"), model: c.Route.Model, created: begin.Unix()}
+
 	plan, err := modelchannel.ResolveTransportPlan(modelchannel.TransportPlanInput{Provider: c.Route.Provider(), BaseURL: c.Route.BaseURL, ModelID: c.Route.UpstreamModel, ProtocolMode: "fixed", ProtocolGroup: group, Stream: stream})
 	if err != nil {
 		result.code = "invalid_upstream"
 		return result
 	}
-	encoded, err := rewriteBody(body, c.Route.UpstreamModel)
+	var encoded []byte
+	if native {
+		encoded, err = rewriteBody(body, c.Route.UpstreamModel)
+	} else {
+		encoded, err = model.EncodeChat(group, c.Route.UpstreamModel, c.Route.BaseURL, body)
+	}
 	if err != nil {
 		result.code = "invalid_request"
+		result.message = err.Error()
 		result.status = 400
 		return result
 	}
@@ -235,7 +245,26 @@ func (h *Handler) attempt(w http.ResponseWriter, r *http.Request, proto protocol
 		result.code = "invalid_upstream"
 		return result
 	}
+	var headerTimer *time.Timer
+	if stream {
+		ctx, cancel := context.WithCancel(req.Context())
+		defer cancel()
+		req = req.WithContext(ctx)
+		if idle <= 0 {
+			idle = 90 * time.Second
+		}
+		headerTimer = time.AfterFunc(idle, cancel)
+	}
+	result.outcome.Attempted = true
 	resp, err := h.client.Do(req)
+	if headerTimer != nil && !headerTimer.Stop() {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		result.code = "upstream_timeout"
+		result.outcome.TransportFailure = true
+		return result
+	}
 	if err != nil {
 		result.outcome.TransportFailure = true
 		return result
@@ -244,7 +273,10 @@ func (h *Handler) attempt(w http.ResponseWriter, r *http.Request, proto protocol
 	result.outcome.Status = resp.StatusCode
 	result.outcome.Headers = resp.Header
 	if stream && resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return nativeStream(w, resp, group, idle, begin, result)
+		if native {
+			return nativeStream(w, resp, group, idle, begin, result)
+		}
+		return convertedStream(w, resp, group, c.Route.BaseURL, idle, begin, identity, includeChatUsage(body), result)
 	}
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, responseBodyLimit+1))
 	if err != nil || int64(len(payload)) > responseBodyLimit {
@@ -259,15 +291,31 @@ func (h *Handler) attempt(w http.ResponseWriter, r *http.Request, proto protocol
 		result.code = statusCode(resp.StatusCode)
 		return result
 	}
-	result.usage.observe(group, rawObject(payload))
-	copyResponseHeaders(w.Header(), resp.Header)
+	obj := rawObject(payload)
+	result.usage.observe(group, obj)
+	if native {
+		copyResponseHeaders(w.Header(), resp.Header)
+	} else {
+		message, finish, err := chatMessageFromJSON(group, obj, identity.id)
+		if err != nil {
+			result.code = "invalid_upstream_response"
+			return result
+		}
+		converted := identity.envelope("chat.completion", []map[string]any{{"index": 0, "message": message, "finish_reason": finish}})
+		converted.Usage = result.usage.chat(group)
+		payload, err = json.Marshal(converted)
+		if err != nil {
+			result.code = "invalid_upstream_response"
+			return result
+		}
+		w.Header().Set("Content-Type", "application/json")
+	}
 	w.WriteHeader(resp.StatusCode)
 	result.outcome.Committed = true
 	if _, err := w.Write(payload); err != nil {
 		result.code = "client_write_failed"
 		return result
 	}
-	result.outcome.TTFTMS = max(1, time.Since(begin).Milliseconds())
 	result.code = ""
 	return result
 }

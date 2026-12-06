@@ -7,11 +7,12 @@ import (
 
 // A nil counter means that the provider did not report that counter.
 type Usage struct {
-	InputTokens      *int64 `json:"inputTokens,omitempty"`
-	OutputTokens     *int64 `json:"outputTokens,omitempty"`
-	CacheReadTokens  *int64 `json:"cacheReadTokens,omitempty"`
-	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
-	ReasoningTokens  *int64 `json:"reasoningTokens,omitempty"`
+	toolPromptTokens, reportedTotal *int64
+	InputTokens                     *int64 `json:"inputTokens,omitempty"`
+	OutputTokens                    *int64 `json:"outputTokens,omitempty"`
+	CacheReadTokens                 *int64 `json:"cacheReadTokens,omitempty"`
+	CacheWriteTokens                *int64 `json:"cacheWriteTokens,omitempty"`
+	ReasoningTokens                 *int64 `json:"reasoningTokens,omitempty"`
 }
 type Attempt struct {
 	ProviderID string `json:"providerId"`
@@ -95,6 +96,8 @@ func (u *Usage) observe(group string, root map[string]json.RawMessage) {
 		assign(&u.OutputTokens, "candidatesTokenCount")
 		assign(&u.CacheReadTokens, "cachedContentTokenCount")
 		assign(&u.ReasoningTokens, "thoughtsTokenCount")
+		assign(&u.toolPromptTokens, "toolUsePromptTokenCount")
+		assign(&u.reportedTotal, "totalTokenCount")
 	default:
 		assign(&u.InputTokens, "prompt_tokens")
 		assign(&u.OutputTokens, "completion_tokens")
@@ -102,4 +105,45 @@ func (u *Usage) observe(group string, root map[string]json.RawMessage) {
 		assign(&u.CacheWriteTokens, "prompt_tokens_details", "cache_creation_tokens")
 		assign(&u.ReasoningTokens, "completion_tokens_details", "reasoning_tokens")
 	}
+}
+
+// accounting converts inclusive provider counters to the disjoint categories
+// used by the gateway's cost and cache-rate summaries. Unknowns remain nil.
+func (u Usage) accounting(group string) Usage {
+	switch group {
+	case "messages":
+		// Messages reports uncached input separately from cache reads and writes.
+	case "gemini_native":
+		prompt, completion := u.geminiTotals()
+		u.InputTokens = uncachedInput(prompt, u.CacheReadTokens)
+		u.OutputTokens = completion
+	default:
+		u.InputTokens = uncachedInput(u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens)
+	}
+	u.toolPromptTokens = nil
+	u.reportedTotal = nil
+	return u
+}
+func uncachedInput(input *int64, cache ...*int64) *int64 {
+	if input == nil {
+		return nil
+	}
+	n := *input
+	for _, item := range cache {
+		if item != nil {
+			n = max(0, n-*item)
+		}
+	}
+	return &n
+}
+func (u Usage) geminiTotals() (*int64, *int64) {
+	prompt := addCounters(u.InputTokens, u.toolPromptTokens)
+	completion := addCounters(u.OutputTokens, u.ReasoningTokens)
+	if prompt != nil && u.reportedTotal != nil {
+		fromTotal := max(0, *u.reportedTotal-*prompt)
+		if completion == nil || *completion < fromTotal {
+			completion = &fromTotal
+		}
+	}
+	return prompt, completion
 }
