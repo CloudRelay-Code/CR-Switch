@@ -1113,7 +1113,10 @@ function App() {
 
   // 侧栏、⌘K 进用量统计看全部应用；只有应用页 ⋯ 进来时带应用筛选
   const openPageFromNav = (page: GlobalPage | "settings") => {
-    if (page === "usage") setUsageAppFilter("all");
+    if (page === "usage") {
+      setUsageAppFilter("all");
+      setUsageSource("local");
+    }
     openPage(page);
   };
 
@@ -1121,6 +1124,7 @@ function App() {
   openSettingsRef.current = openSettings;
   const openAbout = useCallback(() => openSettingsRef.current("about"), []);
   useAppUpdateNotifications(openAbout);
+  const [usageSource, setUsageSource] = useState<"local" | "cursor">("local");
   const [usageAppFilter, setUsageAppFilter] = useState<AppTypeFilter>("all");
 
   useEffect(() => {
@@ -1561,11 +1565,12 @@ function App() {
             {t("appPage.viewSessions")}
           </DropdownMenuItem>
         )}
-        {activeUsageApp && (
+        {(activeUsageApp || activeApp === "cursor") && (
           <DropdownMenuItem
             onSelect={() => {
-              setUsageAppFilter(activeUsageApp);
               openPage("usage");
+              setUsageAppFilter(activeUsageApp ?? "all");
+              setUsageSource(activeApp === "cursor" ? "cursor" : "local");
             }}
           >
             {t("appPage.viewUsage")}
@@ -1937,6 +1942,7 @@ function App() {
       case "usage":
         return (
           <UsagePage
+            initialSource={usageSource}
             initialAppType={usageAppFilter}
             onOpenRoutingSettings={() => openSettings("routing")}
           />
