@@ -86,8 +86,8 @@ export interface RouteCandidate {
 }
 export interface GatewayRoutePreview {
   decisionId: string;
+  strategy: GatewayStrategy;
   candidates: RouteCandidate[];
-  effectiveThinkingEffort?: string;
 }
 
 export const cursorGatewayApi = {

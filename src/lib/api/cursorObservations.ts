@@ -90,6 +90,7 @@ export const TOKEN_COLUMNS = [
   "reasoningTokens",
 ] as const;
 const diagnosticCodes = new Set([
+  "upstream_error",
   "upstream_auth",
   "upstream_quota",
   "upstream_rate_limit",
@@ -130,10 +131,10 @@ function number(value: unknown): number | undefined {
     ? value
     : undefined;
 }
-function identifier(value: unknown): string {
+function identifier(value: unknown, limit = 512): string {
   if (
     typeof value !== "string" ||
-    value.length > 512 ||
+    value.length > limit ||
     /[\u0000-\u001f\u007f]/u.test(value)
   )
     return "";
@@ -152,7 +153,7 @@ function currency(value: string | undefined) {
 }
 function candidate(v: RouteCandidate): RouteCandidate {
   return {
-    channelId: identifier(v.channelId),
+    channelId: identifier(v.channelId, 3073),
     eligible: v.eligible === true,
     score: number(v.score) ?? 0,
     reasonCodes: Array.isArray(v.reasonCodes)
@@ -194,7 +195,7 @@ export function observationMetadata(
     decision: {
       decisionId: identifier(d?.decisionId),
       strategy: strategies.has(d?.strategy) ? d.strategy : "",
-      selectedChannelId: identifier(d?.selectedChannelId) || undefined,
+      selectedChannelId: identifier(d?.selectedChannelId, 3073) || undefined,
       candidates: (Array.isArray(d?.candidates) ? d.candidates : []).map(
         candidate,
       ),

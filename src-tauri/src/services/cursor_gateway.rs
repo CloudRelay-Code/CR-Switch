@@ -1,3 +1,5 @@
+pub(crate) mod metadata;
+
 use crate::app_config::AppType;
 use crate::error::AppError;
 use crate::services::{cloudrelay::providers, cursor, cursor_tools};
@@ -141,7 +143,7 @@ async fn request(
         .build()
         .map_err(|_| error("cursorGatewayUnavailable"))?;
     let mut req = client
-        .request(method, format!("{address}/admin/v1/{path}"))
+        .request(method.clone(), format!("{address}/admin/v1/{path}"))
         .bearer_auth(token)
         .query(query);
     if let Some(value) = body {
@@ -171,7 +173,7 @@ async fn request(
         }
         raw.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&raw).map_err(|_| error("cursorGatewayInvalidResponse"))
+    metadata::public_reply(&method, path, &raw)
 }
 
 pub(crate) async fn connect(
@@ -468,9 +470,7 @@ pub(crate) async fn prepare(
     let policy = policy
         .or_else(|| draft.as_ref().and_then(|d| d.policy.clone()))
         .unwrap_or_else(|| current["policy"].clone());
-    if !policy.is_object() {
-        return Err(error("cursorGatewayInvalidPolicy"));
-    }
+    let policy = metadata::public_policy(policy)?;
     let routes = selected(state, &choices, false)?;
     let plan = json!({"routes":routes,"policy":policy,"draft":draft});
     let stamp = fingerprint(id, rev, &plan);

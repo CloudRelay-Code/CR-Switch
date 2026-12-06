@@ -215,13 +215,18 @@ describe("CursorUsageSource", () => {
     const unsafe = {
       ...req,
       content: marker,
+      errorCode: "upstream_error",
       requestHeaders: { authorization: marker },
       attempts: req.attempts.map((a) => ({
         ...a,
         rawError: marker,
         usage: { ...a.usage, prompt: marker },
       })),
-      decision: { ...req.decision, output: marker },
+      decision: {
+        ...req.decision,
+        selectedChannelId: "p".repeat(512) + "/primary",
+        output: marker,
+      },
     };
     api.requests
       .mockResolvedValueOnce({ rows: [req] })
@@ -244,6 +249,8 @@ describe("CursorUsageSource", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
       requestId: "r-first",
+      errorCode: "upstream_error",
+      decision: { selectedChannelId: "p".repeat(512) + "/primary" },
       usage: { outputTokens: 0 },
       attempts: [
         { errorCode: "upstream_rate_limit" },
