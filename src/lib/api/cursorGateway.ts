@@ -1,4 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
+import type {
+  GatewayBalance,
+  GatewayFilter,
+  GatewayObservation,
+  GatewayObservationPage,
+  GatewayTotals,
+} from "./cursorObservations";
 
 export interface CursorGateway {
   id: string;
@@ -84,6 +91,32 @@ export interface GatewayRoutePreview {
 }
 
 export const cursorGatewayApi = {
+  requests: (gatewayId: string, filter: GatewayFilter) =>
+    invoke<GatewayObservationPage>("cursor_gateway_metadata", {
+      gatewayId,
+      kind: "requests",
+      filter,
+    }),
+  usage: (gatewayId: string, filter: GatewayFilter) =>
+    invoke<GatewayTotals>("cursor_gateway_metadata", {
+      gatewayId,
+      kind: "usage",
+      filter,
+    }),
+  saveExport: (rows: GatewayObservation[]) =>
+    invoke<string | null>("cursor_gateway_save_export", { rows }),
+  balance: (
+    gatewayId: string,
+    providerId: string,
+    model: string,
+    slotId: string,
+  ) =>
+    invoke<GatewayBalance>("cursor_gateway_balance", {
+      gatewayId,
+      providerId,
+      model,
+      slotId,
+    }),
   list: () => invoke<CursorGateway[]>("cursor_gateway_list"),
   connect: (
     address: string,
