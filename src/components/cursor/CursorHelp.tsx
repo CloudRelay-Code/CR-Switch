@@ -126,7 +126,7 @@ export function CursorHelp({ topic }: { topic?: Topic }) {
           </DialogHeader>
           <div
             key={page}
-            className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 pb-4"
+            className="min-h-0 flex-auto space-y-4 overflow-y-auto overscroll-contain px-6 pb-4"
           >
             <Suspense fallback={<p role="status">{labels.loading}</p>}>
               <Markdown content={contents.body} />
