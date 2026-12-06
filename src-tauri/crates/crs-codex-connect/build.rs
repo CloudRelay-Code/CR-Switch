@@ -53,12 +53,15 @@ fn part_of_source(path: &str) -> bool {
                 "src-tauri/",
                 "assets/",
                 "scripts/",
+                "gateway/cursor/",
                 "flatpak/",
                 "tests/",
                 ".github/workflows/",
                 "deploy/cr-switch-download/",
+                "deploy/cursor-gateway/",
                 "docs/release-notes/",
                 "docs/guides/",
+                "docs/user-manual/",
             ]
             .iter()
             .any(|prefix| path.starts_with(prefix)))
