@@ -96,7 +96,9 @@ fn source_projection(
     } else {
         PlacementKind::Direct
     };
-    let applied = rows.get(&placement_slot(app, &saved.id, kind));
+    let applied = rows
+        .get(&placement_slot(app, &saved.id, kind))
+        .filter(|_| !app.spec().manual_setup);
     let fallback = || {
         applied.map_or_else(
             || (saved.clone(), catalog.model_base_url.clone()),
@@ -269,6 +271,13 @@ fn connection_field(name: &str) -> bool {
         || normalized.ends_with("baseurl")
 }
 
+fn managed_connection_field(app: &AppType, name: &str) -> bool {
+    if app.spec().manual_setup {
+        return name != "model";
+    }
+    connection_field(name)
+}
+
 pub(crate) fn is_credential_header(name: &str) -> bool {
     let normalized: String = name
         .chars()
@@ -361,7 +370,7 @@ pub(crate) fn strip_managed_connection(app: &AppType, value: &mut Value) {
             .pointer_mut(&connection_pointer(&parent))
             .and_then(Value::as_object_mut)
         {
-            object.retain(|name, _| !connection_field(name));
+            object.retain(|name, _| !managed_connection_field(app, name));
             for name in CONNECTION_HEADER_TABLES {
                 if let Some(headers) = object.get_mut(*name).and_then(Value::as_object_mut) {
                     headers.retain(|name, _| !is_credential_header(name));
@@ -456,7 +465,8 @@ fn connection_fields(app: &AppType, value: &Value) -> BTreeMap<String, BTreeSet<
         }
         let scope = connection_pointer(&scope);
         for (name, field) in object {
-            if connection_field(name) && !field.is_null() && field.as_str() != Some("") {
+            if managed_connection_field(app, name) && !field.is_null() && field.as_str() != Some("")
+            {
                 snapshot
                     .entry(format!("{scope}/{name}"))
                     .or_default()
@@ -596,7 +606,13 @@ pub(crate) fn save_from_editor(
     editor: Option<EditorSave>,
 ) -> Result<bool, AppError> {
     let id = original_id.unwrap_or(&draft.id).to_owned();
-    let _switch = futures::executor::block_on(crate::mode::controller::lock_settled(state, app))?;
+    let _switch = if app.spec().manual_setup {
+        None
+    } else {
+        Some(futures::executor::block_on(
+            crate::mode::controller::lock_settled(state, app),
+        )?)
+    };
     let _publication = lock_publication(state);
     let existing = state
         .db
@@ -726,6 +742,10 @@ pub(crate) fn save_from_editor(
         app,
         &hydrate(app, &effective, EDITOR_PLACEHOLDER_KEY)?,
     )?;
+    if app.spec().manual_setup {
+        state.db.save_provider(app, &effective)?;
+        return Ok(true);
+    }
     let rows = placements()?;
     let mut next = Vec::new();
     for row in rows
@@ -1134,6 +1154,20 @@ pub(crate) fn derive_model(app: &AppType, provider: &mut Provider) -> Result<(),
             .protocol = Some(protocol);
     }
     let selected = match app {
+        AppType::Cursor => {
+            let model = config
+                .get("model")
+                .and_then(Value::as_str)
+                .filter(|model| {
+                    !model.is_empty()
+                        && model.len() <= 256
+                        && !model.chars().any(|c| c.is_whitespace() || c.is_control())
+                })
+                .ok_or_else(|| {
+                    AppError::InvalidInput("CloudRelay Cursor model ID is invalid".into())
+                })?;
+            Some(model.to_owned())
+        }
         AppType::WorkBuddy => workbuddy_model(provider),
         AppType::GrokBuild => {
             let doc: toml::Value = provider

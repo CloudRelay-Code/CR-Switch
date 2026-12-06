@@ -89,11 +89,16 @@ fn cursor_manual_save_edit_and_deeplinks_in_both_orders_only_save_cards() {
             ));
             for (index, enabled) in [first_enabled, !first_enabled].into_iter().enumerate() {
                 let url = format!(
-                    "ccswitch://v1/import?resource=provider&app=cursor&name=Cursor{index}&endpoint=https%3A%2F%2Frelay.example%2Fv1&apiKey=public-cursor-fixture&model=fixture-chat&enabled={enabled}"
+                    "ccswitch://v1/import?resource=provider&app=cursor&name=Cursor{index}&endpoint=https%3A%2F%2Frelay.example%2Fv1%2Chttps%3A%2F%2Fother.example%2Fv1%3Ftoken%3Dpublic-secondary-fixture&apiKey=public-cursor-fixture&model=fixture-chat&enabled={enabled}"
                 );
                 let request = cc_switch_lib::parse_deeplink_url(&url).unwrap();
                 let id = cc_switch_lib::import_provider_from_deeplink(&state, request).unwrap();
                 let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+                assert!(
+                    ProviderService::get_custom_endpoints(&state, app.clone(), &id)
+                        .unwrap()
+                        .is_empty()
+                );
                 assert_eq!(saved.settings_config["model"], "fixture-chat");
                 assert!(!saved
                     .settings_config
