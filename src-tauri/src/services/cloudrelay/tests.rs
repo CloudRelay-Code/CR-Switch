@@ -405,7 +405,7 @@ async fn cloudrelay_same_id_two_accounts_and_pinned_placement_remain_isolated() 
     assert_eq!(old.account_id, "1");
     assert_eq!(new.account_id, "2");
     assert!(matches!(
-        service.copy_key(old.generation, "1"),
+        service.copy_key(old.generation, "1", None),
         Err(CloudRelayError::StaleSession)
     ));
     assert_eq!(
@@ -477,4 +477,59 @@ async fn cloudrelay_browser_cancel_discards_an_unconsumed_attempt() {
         Err(CloudRelayError::StaleSession)
     ));
     assert_eq!(service.status().phase, CloudRelayPhase::SignedOut);
+}
+
+#[tokio::test]
+async fn cloudrelay_cursor_binding_tracks_the_reference_and_rechecks_expiry_before_copy() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service
+        .login_password("user@example.test", "fixture-password")
+        .await
+        .unwrap();
+    let (catalog, _) = service.cursor_binding_catalog();
+    let account = catalog.account.unwrap();
+    let origin = service.account_origin();
+    let id = super::providers::card_id(origin, &account.id, "1");
+    let wrong_id = super::providers::card_id(origin, "other-account", "1");
+    assert!(service.cursor_key_binding(&wrong_id, "1").is_err());
+    assert!(matches!(
+        service.copy_key(catalog.generation, "1", Some(&wrong_id)),
+        Err(CloudRelayError::StaleSession)
+    ));
+    let original = service.cursor_key_binding(&id, "1").unwrap().1;
+    let inactive_id = super::providers::card_id(origin, &account.id, "3");
+    assert!(service.cursor_key_binding(&inactive_id, "3").is_err());
+    assert!(matches!(
+        service.copy_key(catalog.generation, "3", Some(&inactive_id)),
+        Err(CloudRelayError::StaleSession)
+    ));
+    let revision = service.state().revision;
+    let mut key = catalog.keys.into_iter().find(|key| key.id == "1").unwrap();
+    let current = "fixture-unredacted-key-1-1";
+    service
+        .publish_catalog(revision, &account, vec![(key.clone(), current.into())])
+        .unwrap();
+    assert_eq!(service.cursor_key_binding(&id, "1").unwrap().1, original);
+    service
+        .publish_catalog(
+            revision,
+            &account,
+            vec![(key.clone(), "rotated-fixture".into())],
+        )
+        .unwrap();
+    let rotated = service.cursor_key_binding(&id, "1").unwrap().1;
+    assert_ne!(rotated, original);
+    assert_eq!(service.cursor_binding_catalog().1["1"], rotated);
+    key.expires_at = Some("2000-01-01T00:00:00Z".into());
+    service
+        .publish_catalog(revision, &account, vec![(key, "rotated-fixture".into())])
+        .unwrap();
+    let (expired, versions) = service.cursor_binding_catalog();
+    assert!(!versions.contains_key("1"));
+    assert!(service.cursor_key_binding(&id, "1").is_err());
+    assert!(matches!(
+        service.copy_key(expired.generation, "1", Some(&id)),
+        Err(CloudRelayError::StaleSession)
+    ));
 }

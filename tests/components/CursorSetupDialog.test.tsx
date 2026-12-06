@@ -127,6 +127,7 @@ describe("Cursor BYOK setup", () => {
       expect(writeCloudRelay).toHaveBeenCalledWith({
         generation: 17,
         keyId: "key-2",
+        cursorProviderId: card.id,
       }),
     );
     expect(writeManual).not.toHaveBeenCalled();

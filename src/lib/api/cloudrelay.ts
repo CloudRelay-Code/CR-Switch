@@ -91,6 +91,10 @@ export const cloudRelayApi = {
   cancel: () => invoke<CloudRelayStatus>("cloudrelay_cancel_login"),
   sync: () => invoke<CloudRelayStatus>("cloudrelay_sync_keys"),
   logout: () => invoke<CloudRelayStatus>("cloudrelay_logout"),
-  copy: (generation: number, keyId: string) =>
-    invoke<void>("cloudrelay_copy_key", { generation, keyId }),
+  copy: (generation: number, keyId: string, cursorProviderId?: string) =>
+    invoke<void>("cloudrelay_copy_key", {
+      generation,
+      keyId,
+      ...(cursorProviderId === undefined ? {} : { cursorProviderId }),
+    }),
 };
