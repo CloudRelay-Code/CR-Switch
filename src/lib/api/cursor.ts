@@ -52,6 +52,6 @@ export async function copyCursorCloudRelayKey(
   ) {
     return false;
   }
-  await cloudRelayApi.copy(status.generation, key.id);
+  await cloudRelayApi.copy(status.generation, key.id, providerId);
   return true;
 }

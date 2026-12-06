@@ -152,10 +152,13 @@ pub async fn cloudrelay_copy_key(
     state: State<'_, AppState>,
     generation: u64,
     key_id: String,
+    cursor_provider_id: Option<String>,
 ) -> Result<(), String> {
     let cloudrelay = state.cloudrelay.clone();
-    tauri::async_runtime::spawn_blocking(move || cloudrelay.copy_key(generation, &key_id))
-        .await
-        .map_err(|_| CloudRelayError::ClipboardUnavailable.to_string())?
-        .map_err(|error| error.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        cloudrelay.copy_key(generation, &key_id, cursor_provider_id.as_deref())
+    })
+    .await
+    .map_err(|_| CloudRelayError::ClipboardUnavailable.to_string())?
+    .map_err(|error| error.to_string())
 }
