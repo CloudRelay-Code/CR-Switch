@@ -1,3 +1,4 @@
+import { CursorHelpError } from "./CursorHelp";
 import { useEffect, useRef, useState } from "react";
 import type { Provider } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -204,9 +205,7 @@ export function CursorGatewayEditor({
       )}
       {error && (
         <div className="flex items-center gap-2">
-          <p role="alert" className="text-danger">
-            {error}
-          </p>
+          <CursorHelpError topic="gateway">{error}</CursorHelpError>
           <Button variant="quiet" size="sm" onClick={reloadData}>
             {text.refresh}
           </Button>

@@ -1,3 +1,4 @@
+import { CursorHelpError } from "@/components/cursor/CursorHelp";
 import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -258,9 +259,9 @@ export function CursorProviderForm({
           </p>
         </div>
         {error && (
-          <p role="alert" className="text-body text-danger-text">
+          <CursorHelpError topic="setup" className="text-body text-danger-text">
             {error}
-          </p>
+          </CursorHelpError>
         )}
         {showButtons && (
           <div className="flex justify-end gap-2">

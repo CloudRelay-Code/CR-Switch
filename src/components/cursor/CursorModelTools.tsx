@@ -1,3 +1,4 @@
+import { CursorHelp, CursorHelpError } from "./CursorHelp";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
@@ -126,6 +127,7 @@ function ModelStatus({
           )}
         </>
       )}
+      {last && !last.ok && !testing && <CursorHelp topic="models" />}
     </div>
   );
 }
@@ -281,9 +283,9 @@ function ProviderModels({
     <div className="space-y-3">
       <p className="text-caption text-fg-2">{l.hint}</p>
       {(error != null || view?.catalogNotice) && (
-        <p role="alert" className="text-body text-danger">
+        <CursorHelpError topic="models" className="text-body text-danger">
           {errorText(error ?? view?.catalogNotice, l)}
-        </p>
+        </CursorHelpError>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button

@@ -1,3 +1,4 @@
+import { CursorHelpError } from "./CursorHelp";
 import { useEffect, useState } from "react";
 import type { Provider } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -135,11 +136,7 @@ function ConnectGateway({
               </label>
             )}
           </fieldset>
-          {error && (
-            <p role="alert" className="text-danger">
-              {error}
-            </p>
-          )}
+          {error && <CursorHelpError topic="gateway">{error}</CursorHelpError>}
           <Button
             type="submit"
             disabled={
@@ -253,9 +250,7 @@ export function CursorGatewayPanel({
       </label>
       {error && (
         <div className="flex items-center gap-2">
-          <p className="text-danger" role="alert">
-            {error}
-          </p>
+          <CursorHelpError topic="gateway">{error}</CursorHelpError>
           <Button
             variant="quiet"
             onClick={() => {

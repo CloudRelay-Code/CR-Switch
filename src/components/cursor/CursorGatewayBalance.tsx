@@ -1,3 +1,4 @@
+import { CursorHelpError } from "./CursorHelp";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
@@ -102,11 +103,7 @@ export function CursorGatewayBalance({
       </Button>
       {open && (
         <div className="mt-2 space-y-2">
-          {error && (
-            <p role="alert" className="text-danger">
-              {error}
-            </p>
-          )}
+          {error && <CursorHelpError topic="gateway">{error}</CursorHelpError>}
           {!slots.length && !busy && !error && <p>{text.noSlot}</p>}
           {!!slots.length && (
             <div className="flex flex-wrap items-end gap-2">

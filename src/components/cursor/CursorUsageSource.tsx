@@ -1,3 +1,4 @@
+import { CursorHelpError } from "./CursorHelp";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { fieldClass, Input } from "@/components/ui/input";
@@ -259,11 +260,7 @@ function GatewayUsage({
           )}
         </div>
       </form>
-      {error && (
-        <p role="alert" className="text-danger">
-          {error}
-        </p>
-      )}
+      {error && <CursorHelpError topic="gateway">{error}</CursorHelpError>}
       {loading && <p role="status">{common.loading}</p>}
       {totals && (
         <ObservationTotals totals={totals} text={text} locale={locale} />
@@ -377,9 +374,7 @@ export function CursorUsageSource() {
       </label>
       {error && (
         <div className="flex items-center gap-2">
-          <p role="alert" className="text-danger">
-            {error}
-          </p>
+          <CursorHelpError topic="gateway">{error}</CursorHelpError>
           <Button variant="quiet" onClick={() => setReload((v) => v + 1)}>
             {common.refresh}
           </Button>
