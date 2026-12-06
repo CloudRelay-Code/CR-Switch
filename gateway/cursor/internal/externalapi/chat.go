@@ -484,6 +484,17 @@ func convertedStream(w http.ResponseWriter, resp *http.Response, group, baseURL 
 	p := newProjection(group, baseURL, id, includeUsage, markToken, emit)
 	for {
 		ev, err := readSSE(reader)
+		if obj := rawObject(ev.data); obj != nil || ev.name == "error" {
+			if status, failed := providerEnvelopeFailure(obj, ev.name); failed {
+				result.failEnvelope(status)
+				p.usage.observe(group, obj)
+				result.usage = p.usage
+				if result.outcome.Committed {
+					_ = p.emit(map[string]any{"error": map[string]string{"code": result.code, "message": "Upstream stream interrupted"}})
+				}
+				return result
+			}
+		}
 		if processErr := p.consume(ev); processErr != nil {
 			err = processErr
 		}

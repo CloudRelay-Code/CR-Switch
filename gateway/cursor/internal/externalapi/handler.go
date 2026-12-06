@@ -158,7 +158,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, proto protocol
 		writeError(w, 400, "configured model does not support this protocol")
 		return
 	}
-	plan = h.router.Plan(snapshot, routing.Request{ModelID: requested, RequestHash: id, SessionHash: requestedSession}, string(proto), false)
+	plan = h.router.Plan(snapshot, routing.Request{ModelID: requested, RequestHash: id, SessionHash: requestedSession, Requirements: requestRequirements(body)}, string(proto), false)
 	last := callResult{status: 503, code: "no_eligible_slot"}
 	err = h.router.Run(r.Context(), plan, model.ReplaySafe(string(proto), body), func(c config.Candidate) model.Outcome {
 		begin := time.Now()
@@ -275,7 +275,7 @@ func (h *Handler) attempt(w http.ResponseWriter, r *http.Request, proto protocol
 	result.outcome.Headers = resp.Header
 	if stream && resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if native {
-			return nativeStream(w, resp, group, idle, begin, result)
+			return nativeStream(w, resp, group, idle, begin, result, c.Route.Slots)
 		}
 		return convertedStream(w, resp, group, c.Route.BaseURL, idle, begin, identity, includeChatUsage(body), result)
 	}
@@ -294,6 +294,15 @@ func (h *Handler) attempt(w http.ResponseWriter, r *http.Request, proto protocol
 	}
 	obj := rawObject(payload)
 	result.usage.observe(group, obj)
+	if status, failed := providerEnvelopeFailure(obj, ""); failed {
+		result.failEnvelope(status)
+		if native {
+			result.status = resp.StatusCode
+			result.headers = resp.Header
+			result.body = redactCredentials(payload, c.Route.Slots)
+		}
+		return result
+	}
 	if native {
 		copyResponseHeaders(w.Header(), resp.Header)
 	} else {
