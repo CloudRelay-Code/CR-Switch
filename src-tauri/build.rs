@@ -40,6 +40,7 @@ fn cursor_helper_resources() {
     use std::path::{Path, PathBuf};
 
     let staged = Path::new("target/cursor-byok");
+    std::fs::create_dir_all(staged).expect("create Cursor helper resource directory");
     println!("cargo:rerun-if-changed={}", staged.display());
     let names = ["crs-cursor.exe", "THIRD_PARTY_NOTICES.md", "build.json"];
     if !staged.join(names[0]).is_file() {
