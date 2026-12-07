@@ -7,7 +7,28 @@ export interface CodexDesktopConnection {
   revision: number;
 }
 
+export interface CodexDesktopStatus {
+  installationId: string;
+  running: "running" | "notRunning" | "unknown";
+  message: string | null;
+}
+
 export const codexDesktopApi = {
+  getStatus(installationId: string) {
+    return invoke<CodexDesktopStatus>("get_codex_desktop_status", {
+      installationId,
+    });
+  },
+  openNative(installationId: string) {
+    return invoke<CodexDesktopStatus>("open_native_codex_desktop", {
+      installationId,
+    });
+  },
+  restart(installationId: string) {
+    return invoke<CodexDesktopStatus>("restart_codex_desktop", {
+      installationId,
+    });
+  },
   start(installationId: string) {
     return invoke<CodexDesktopConnection>("start_codex_desktop", {
       installationId,

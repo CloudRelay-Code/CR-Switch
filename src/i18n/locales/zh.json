@@ -4513,11 +4513,21 @@
     "visibleHelp": "关掉后，这个应用不再出现在侧栏、托盘菜单、MCP / Skills 的应用列，以及提示词和会话的应用下拉里。只是不显示：它的供应商、MCP 等配置都还在，它自己的配置文件也不会被改动。",
     "desktopHelp": "接入状态表示 CR-Switch 是否已为 Claude Desktop 配置供应商。版本号来自本机已安装的应用。",
     "desktop": {
-      "openWithCrs": "通过 CR-Switch 打开",
+      "start": "启动 ChatGPT Desktop",
+      "restart": "重启 ChatGPT Desktop",
+      "starting": "正在启动…",
+      "restarting": "正在重启…",
+      "checkRunning": "检查运行状态",
+      "checkingRunning": "正在检查桌面运行状态…",
+      "running": "桌面运行中",
+      "notRunning": "桌面未运行",
+      "runningUnknown": "桌面运行状态未知",
+      "restartHint": "CR-Switch 会先请求所选桌面退出。15 秒后仍在运行时，会结束该实例再重新打开。",
+      "openWithCrs": "打开 CRS 桌面增强",
       "connection": {
         "starting": "正在连接…",
         "connected": "已连接 CR-Switch",
-        "needsRestart": "完成当前任务后退出 Codex，再通过 CR-Switch 打开。",
+        "needsRestart": "请保存当前工作并从托盘或应用菜单退出 ChatGPT Desktop，再点「打开 CRS 桌面增强」。",
         "disconnected": "连接已断开"
       },
       "sectionUnknown": "安装状态未知 · {{count}}",

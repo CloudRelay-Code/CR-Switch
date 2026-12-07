@@ -4513,11 +4513,21 @@
     "visibleHelp": "When off, the app no longer appears in the sidebar, the tray menu, the MCP / Skills app columns, or the app pickers on Prompts and Sessions. It is only hidden: its providers, MCP servers and other settings stay, and its own config files are left untouched.",
     "desktopHelp": "The connection label shows whether CR-Switch has configured a provider for Claude Desktop. The version comes from the installed application.",
     "desktop": {
-      "openWithCrs": "Open with CR-Switch",
+      "start": "Start ChatGPT Desktop",
+      "restart": "Restart ChatGPT Desktop",
+      "starting": "Starting…",
+      "restarting": "Restarting…",
+      "checkRunning": "Check status",
+      "checkingRunning": "Checking desktop status…",
+      "running": "Desktop running",
+      "notRunning": "Desktop stopped",
+      "runningUnknown": "Desktop status unknown",
+      "restartHint": "CR-Switch asks this installation to quit. If it is still running after 15 seconds, CR-Switch ends it before reopening it.",
+      "openWithCrs": "Open CRS desktop enhancements",
       "connection": {
         "starting": "Connecting…",
         "connected": "Connected to CR-Switch",
-        "needsRestart": "Finish your current task, quit Codex, then open it with CR-Switch.",
+        "needsRestart": "Save your work and quit ChatGPT Desktop from the tray or app menu, then choose Open CRS desktop enhancements.",
         "disconnected": "Disconnected"
       },
       "sectionUnknown": "Installation status unknown · {{count}}",

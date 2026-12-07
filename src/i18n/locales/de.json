@@ -4513,11 +4513,21 @@
     "visibleHelp": "Wenn ausgeschaltet, erscheint die App nicht mehr in der Seitenleiste, im Tray-Menü, in den App-Spalten von MCP / Skills oder in den App-Auswahlen bei Prompts und Sitzungen. Sie wird nur ausgeblendet: Ihre Anbieter, MCP-Server und anderen Einstellungen bleiben erhalten, und ihre eigenen Konfigurationsdateien bleiben unberührt.",
     "desktopHelp": "Der Verbindungsstatus zeigt, ob CR-Switch einen Anbieter für Claude Desktop eingerichtet hat. Die Version stammt von der installierten App.",
     "desktop": {
-      "openWithCrs": "Mit CR-Switch öffnen",
+      "start": "ChatGPT Desktop starten",
+      "restart": "ChatGPT Desktop neu starten",
+      "starting": "Wird gestartet…",
+      "restarting": "Wird neu gestartet…",
+      "checkRunning": "Status prüfen",
+      "checkingRunning": "Status der Desktop-App wird geprüft…",
+      "running": "Desktop-App läuft",
+      "notRunning": "Desktop-App beendet",
+      "runningUnknown": "Status der Desktop-App unbekannt",
+      "restartHint": "CR-Switch fordert die ausgewählte App zum Beenden auf. Läuft sie nach 15 Sekunden noch, beendet CR-Switch diese Instanz und öffnet sie erneut.",
+      "openWithCrs": "CRS-Desktop-Erweiterungen öffnen",
       "connection": {
         "starting": "Verbindung wird hergestellt…",
         "connected": "Mit CR-Switch verbunden",
-        "needsRestart": "Beenden Sie Ihre Aufgabe und Codex. Öffnen Sie Codex dann mit CR-Switch.",
+        "needsRestart": "Speichere deine Arbeit, beende ChatGPT Desktop über den Infobereich oder das App-Menü und öffne dann die CRS-Desktop-Erweiterungen.",
         "disconnected": "Verbindung getrennt"
       },
       "sectionUnknown": "Installationsstatus unbekannt · {{count}}",
