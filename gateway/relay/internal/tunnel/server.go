@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -41,6 +42,24 @@ const (
 	maxPublicRequests = 1024
 	// handshakeTimeout bounds the WebSocket upgrade itself.
 	handshakeTimeout = 15 * time.Second
+	// maxPublicUpgrades bounds how many WebSocket upgrades one relay process
+	// will hold at once. An upgraded request leaves the public slot pool as soon
+	// as the 101 is written, so it needs its own cap — otherwise a single tenant
+	// opening thousands of sockets keeps thousands of goroutines and kernels
+	// buffers alive with nothing counting them.
+	maxPublicUpgrades = 2048
+	// maxHandshakesPerMinute is the process-wide tunnel handshake ceiling. It is
+	// far above what a handful of desktops needs (one handshake per reconnect)
+	// and far below what a forged-address flood would try for.
+	maxHandshakesPerMinute = 120
+	// maxRequestsPerTunnel bounds how much of the public request pool one tunnel
+	// may hold. The pool is process-wide, and a single entry is all an attacker
+	// needs to know, so without a per-tunnel share one busy page (or one hostile
+	// tenant) answers 503 to every other tunnel on the relay.
+	maxRequestsPerTunnel = 128
+	// maxUpgradesPerTunnel is the same bound for WebSocket sessions, which hold a
+	// goroutine and a hijacked socket instead of a request slot.
+	maxUpgradesPerTunnel = 64
 )
 
 // Verifier answers who owns a CloudRelay access token.
@@ -58,7 +77,21 @@ type Server struct {
 	upgrader   websocket.Upgrader
 	limiter    *limiter
 	public     chan struct{}
-	now        func() time.Time
+	// handshakes is a second, process-wide cap on tunnel handshakes. The
+	// per-address limiter alone is not enough: the relay sits behind Caddy on
+	// loopback, so any process on the same host or private network could forge
+	// X-Forwarded-For and collect a fresh allowance per invented address. A
+	// global ceiling makes that pointless while still leaving room for the
+	// handful of desktops this relay actually serves.
+	handshakes *limiter
+	// tunnels is the reserved count of live tunnels. The registry count is only
+	// correct after a session is added, so reserving through an atomic before
+	// the account call is what closes the check-then-act window between the
+	// maxTunnels test and the Add at the end of the handshake.
+	tunnels atomic.Int64
+	// upgrades counts the WebSocket sessions that outlived their public slot.
+	upgrades atomic.Int64
+	now      func() time.Time
 }
 
 // New returns a relay handler. secret derives hostnames, publicHost is the
@@ -79,9 +112,10 @@ func New(secret []byte, publicHost string, verifier Verifier) *Server {
 				return request.Header.Get("Origin") == ""
 			},
 		},
-		limiter: newLimiter(20, time.Minute),
-		public:  make(chan struct{}, maxPublicRequests),
-		now:     time.Now,
+		limiter:    newLimiter(20, time.Minute),
+		handshakes: newLimiter(maxHandshakesPerMinute, time.Minute),
+		public:     make(chan struct{}, maxPublicRequests),
+		now:        time.Now,
 	}
 }
 
@@ -120,6 +154,16 @@ func (s *Server) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "连接太频繁，请稍后再试", http.StatusTooManyRequests)
 		return
 	}
+	// The per-address allowance is only as good as the address it is keyed on.
+	// Caddy sits on loopback here, so anything on the host or the private network
+	// can forge X-Forwarded-For and mint itself a fresh allowance per invented
+	// address. This process-wide ceiling is what actually bounds how fast tunnel
+	// attempts can reach the account API.
+	if !s.handshakes.allow("global", s.now()) {
+		log.Print("relay: the tunnel handshake allowance is exhausted")
+		http.Error(w, "连接太频繁，请稍后再试", http.StatusTooManyRequests)
+		return
+	}
 	if r.Header.Get("X-CRS-Relay-Protocol") != ProtocolVersion {
 		http.Error(w, "需要 X-CRS-Relay-Protocol: 1", http.StatusBadRequest)
 		return
@@ -129,12 +173,19 @@ func (s *Server) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "缺少 CloudRelay 登录凭证", http.StatusUnauthorized)
 		return
 	}
-	// Checked before the account call so a flood cannot turn the relay into an
-	// amplifier against the account API.
-	if s.registry.Count() >= maxTunnels {
+	// Reserved before the account call so a flood cannot turn the relay into an
+	// amplifier against the account API. Counting through the atomic instead of
+	// reading registry.Count() closes the check-then-act gap: the registry only
+	// learns about a tunnel at the end of the handshake, so concurrent requests
+	// used to all see the same count and all pass the test.
+	if s.tunnels.Add(1) > maxTunnels {
+		s.tunnels.Add(-1)
 		http.Error(w, "relay 已满，请稍后再试", http.StatusServiceUnavailable)
 		return
 	}
+	// Released when the tunnel ends, not when this handler returns from a failure:
+	// a live tunnel owns its reservation for as long as it runs.
+	defer s.tunnels.Add(-1)
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	account, err := s.verifier.Verify(ctx, token)
 	cancel()

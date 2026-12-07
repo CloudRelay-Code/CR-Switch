@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"strconv"
 	"testing"
 	"time"
 )
@@ -52,5 +53,25 @@ func TestLimiterCollectsExpiredBuckets(t *testing.T) {
 	limit.allow("192.0.2.3", start.Add(2*time.Minute))
 	if len(limit.buckets) != 1 {
 		t.Fatalf("buckets = %d after the sweep, want 1", len(limit.buckets))
+	}
+}
+
+func TestLimiterBucketsAreBounded(t *testing.T) {
+	start := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	limit := newLimiter(5, time.Minute)
+	// The key can be a forged address, so the bucket map must not grow with it.
+	// Every key here is fresh, which is exactly the flood the cap exists for.
+	for index := 0; index <= maxBuckets+50; index++ {
+		limit.allow("key-"+strconv.Itoa(index), start.Add(time.Duration(index)*time.Millisecond))
+	}
+	if len(limit.buckets) != maxBuckets {
+		t.Fatalf("buckets = %d, want the cap of %d", len(limit.buckets), maxBuckets)
+	}
+	// The newest keys are the ones still tracked; the oldest made way.
+	if _, present := limit.buckets["key-0"]; present {
+		t.Fatal("the oldest bucket should have been evicted")
+	}
+	if _, present := limit.buckets["key-"+strconv.Itoa(maxBuckets+50)]; !present {
+		t.Fatal("the newest bucket should still be tracked")
 	}
 }

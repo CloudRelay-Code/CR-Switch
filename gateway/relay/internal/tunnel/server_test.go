@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -124,13 +123,31 @@ func TestTunnelThrottlesRepeatedAttempts(t *testing.T) {
 	}
 }
 
+func TestTunnelHandshakesAreCappedGlobally(t *testing.T) {
+	// The per-address allowance is keyed on an address a caller can forge behind
+	// a trusted proxy; the process-wide ceiling is what still bounds the rate.
+	handler := newTestServer(&fakeVerifier{})
+	now := time.Now()
+	handler.now = func() time.Time { return now }
+	for attempt := 0; attempt < maxHandshakesPerMinute; attempt++ {
+		handler.handshakes.allow("global", now)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/tunnel", nil)
+	request.Header.Set("X-CRS-Relay-Protocol", "1")
+	request.Header.Set("Authorization", "Bearer good")
+	record := httptest.NewRecorder()
+	handler.ServeHTTP(record, request)
+	if record.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", record.Code)
+	}
+}
+
 func TestTunnelRefusesWhenFull(t *testing.T) {
 	handler := newTestServer(&fakeVerifier{})
-	// Fill the registry without opening sockets. The registry is keyed by host,
-	// so each filler needs its own.
-	for index := 0; index < maxTunnels; index++ {
-		handler.registry.Add(&Session{host: "filler-" + strconv.Itoa(index) + ".remote.cloudrelay.cn"})
-	}
+	// The capacity is the atomic reservation, not the registry count: a live
+	// tunnel already holds its reservation, and only the reservation closes the
+	// check-then-act window a simultaneous burst used to slip through.
+	handler.tunnels.Store(maxTunnels)
 	request := httptest.NewRequest(http.MethodGet, "/tunnel", nil)
 	request.Header.Set("X-CRS-Relay-Protocol", "1")
 	request.Header.Set("Authorization", "Bearer good")
@@ -138,6 +155,26 @@ func TestTunnelRefusesWhenFull(t *testing.T) {
 	handler.ServeHTTP(record, request)
 	if record.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", record.Code)
+	}
+	if got := handler.tunnels.Load(); got != maxTunnels {
+		t.Fatalf("reservations = %d, want %d: a refused attempt kept its reservation", got, maxTunnels)
+	}
+}
+
+func TestAFailedHandshakeReturnsItsTunnelReservation(t *testing.T) {
+	handler := newTestServer(&fakeVerifier{err: errors.New("account API is down")})
+	request := httptest.NewRequest(http.MethodGet, "/tunnel", nil)
+	request.Header.Set("X-CRS-Relay-Protocol", "1")
+	request.Header.Set("Authorization", "Bearer good")
+	record := httptest.NewRecorder()
+	handler.ServeHTTP(record, request)
+	if record.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", record.Code)
+	}
+	// A refused handshake that kept its reservation would shrink the relay's
+	// capacity by one on every outage.
+	if got := handler.tunnels.Load(); got != 0 {
+		t.Fatalf("reservations = %d, want 0 after the handshake failed", got)
 	}
 }
 

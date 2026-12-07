@@ -329,7 +329,7 @@ func TestLowercaseMethodsReachTheDesktopUppercased(t *testing.T) {
 	record := httptest.NewRecorder()
 	done := make(chan error, 1)
 	go func() {
-		done <- forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
+		done <- harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
 	}()
 	frame, _ := readRequest(t, harness.desktop)
 	// The desktop refuses anything but upper case; a client writing "get" means
@@ -363,7 +363,7 @@ func TestHeadersTheDesktopWouldRejectAreDroppedNotFatal(t *testing.T) {
 	record := httptest.NewRecorder()
 	done := make(chan error, 1)
 	go func() {
-		done <- forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
+		done <- harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
 	}()
 	frame, _ := readRequest(t, harness.desktop)
 	headers := requestHeaders(frame)
@@ -395,7 +395,7 @@ func TestChunkedBodyOverTheLimitIsRefused(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "http://"+harness.host+"/", strings.NewReader(strings.Repeat("x", 64)))
 	request.ContentLength = -1
 	record := httptest.NewRecorder()
-	err := forward(request.Context(), record, request, session, "127.0.0.1", 16)
+	err := harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 16)
 	if err == nil {
 		t.Fatal("forward accepted a chunked body over the limit")
 	}
@@ -430,7 +430,7 @@ func TestHeadAndDoneRacingStillReturnsTheResponse(t *testing.T) {
 	record := httptest.NewRecorder()
 	done := make(chan error, 1)
 	go func() {
-		done <- forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
+		done <- harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
 	}()
 	frame, _ := readRequest(t, harness.desktop)
 	id := uint32(frame["connId"].(float64))
@@ -490,6 +490,11 @@ func TestUpgradedConnectionKeepsBytesSentWithTheRequest(t *testing.T) {
 	if string(payload[4:]) != "FIRST-FRAME" {
 		t.Fatalf("buffered bytes = %q, want FIRST-FRAME", payload[4:])
 	}
+	// The request slot must already be back: an upgraded socket outlives its
+	// request by hours and must not hold a forwarding slot for that whole time.
+	if used := len(harness.handler.public); used != 0 {
+		t.Fatalf("the upgraded connection still holds %d forwarding slot(s)", used)
+	}
 	// Closing the public socket must end the desktop side.
 	conn.Close()
 	harness.desktop.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -509,6 +514,136 @@ func TestUpgradedConnectionKeepsBytesSentWithTheRequest(t *testing.T) {
 	t.Fatal("the desktop was never told the upgraded request ended")
 }
 
+func TestUpgradedSocketsAreCapped(t *testing.T) {
+	harness := newTunnelHarness(t)
+	session := harness.handler.registry.Lookup(harness.host)
+	if session == nil {
+		t.Fatal("the tunnel is not registered")
+	}
+	// Stand in for a process already holding the maximum number of upgraded
+	// sockets; opening 2048 real ones to prove the cap is not worth the time.
+	harness.handler.upgrades.Store(maxPublicUpgrades)
+	request := httptest.NewRequest(http.MethodGet, "http://"+harness.host+"/", nil)
+	request.Header.Set("Upgrade", "websocket")
+	request.Header.Set("Connection", "Upgrade")
+	record := httptest.NewRecorder()
+	done := make(chan error, 1)
+	go func() {
+		done <- harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
+	}()
+	frame, _ := readRequest(t, harness.desktop)
+	id := uint32(frame["connId"].(float64))
+	answerHead(t, harness.desktop, id, http.StatusSwitchingProtocols, [][2]string{
+		{"Upgrade", "websocket"},
+		{"Connection", "Upgrade"},
+	})
+	answerDone(t, harness.desktop, id)
+	if err := <-done; err == nil {
+		t.Fatal("forward accepted an upgrade past the cap")
+	}
+	if record.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", record.Code)
+	}
+	if got := harness.handler.upgrades.Load(); got != maxPublicUpgrades {
+		t.Fatalf("upgrades = %d, want the refused attempt to leave the count untouched", got)
+	}
+}
+
+func TestMethodsTheDesktopWouldRefuseAreAnsweredLocally(t *testing.T) {
+	harness := newTunnelHarness(t)
+	session := harness.handler.registry.Lookup(harness.host)
+	if session == nil {
+		t.Fatal("the tunnel is not registered")
+	}
+	// net/http accepts these as method tokens; the desktop does not, and one
+	// refused frame used to end the whole tunnel. They must stop at the relay.
+	for _, method := range []string{"GET2", "M-SEARCH", "TWO-WORDS"} {
+		request := httptest.NewRequest(method, "http://"+harness.host+"/", nil)
+		record := httptest.NewRecorder()
+		if err := harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 1<<20); err == nil {
+			t.Fatalf("%s: forward accepted a method the desktop would refuse", method)
+		}
+		if record.Code != http.StatusBadRequest {
+			t.Fatalf("%s: status = %d, want 400", method, record.Code)
+		}
+	}
+	// The asterisk-form target is legal HTTP but not something the desktop takes.
+	request := httptest.NewRequest(http.MethodGet, "http://"+harness.host+"/", nil)
+	request.URL.Path = "*"
+	record := httptest.NewRecorder()
+	if err := harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 1<<20); err == nil {
+		t.Fatal("forward accepted a target the desktop would refuse")
+	}
+	if record.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", record.Code)
+	}
+	// Nothing crossed the tunnel for any of them.
+	expectNoFrame(t, harness.desktop, 200*time.Millisecond)
+}
+
+func TestInFlightRequestsAreCappedPerTunnel(t *testing.T) {
+	harness := newTunnelHarness(t)
+	session := harness.handler.registry.Lookup(harness.host)
+	if session == nil {
+		t.Fatal("the tunnel is not registered")
+	}
+	// Stand in for a tunnel already handling its whole share; the process-wide
+	// pool has plenty of room, which is exactly the case a busy tenant creates.
+	session.inflight.Store(maxRequestsPerTunnel)
+	request := httptest.NewRequest(http.MethodGet, "http://"+harness.host+"/", nil)
+	record := httptest.NewRecorder()
+	if err := harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 1<<20); err == nil {
+		t.Fatal("forward accepted a request past the per-tunnel cap")
+	}
+	if record.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", record.Code)
+	}
+	if got := session.inflight.Load(); got != maxRequestsPerTunnel {
+		t.Fatalf("inflight = %d, want the refused request to leave the count untouched", got)
+	}
+	// The process-wide slot it briefly took must be back too.
+	if used := len(harness.handler.public); used != 0 {
+		t.Fatalf("the refused request kept %d public slot(s)", used)
+	}
+	expectNoFrame(t, harness.desktop, 200*time.Millisecond)
+}
+
+func TestUpgradedSocketsAreCappedPerTunnel(t *testing.T) {
+	harness := newTunnelHarness(t)
+	session := harness.handler.registry.Lookup(harness.host)
+	if session == nil {
+		t.Fatal("the tunnel is not registered")
+	}
+	session.upgrades.Store(maxUpgradesPerTunnel)
+	request := httptest.NewRequest(http.MethodGet, "http://"+harness.host+"/", nil)
+	request.Header.Set("Upgrade", "websocket")
+	request.Header.Set("Connection", "Upgrade")
+	record := httptest.NewRecorder()
+	done := make(chan error, 1)
+	go func() {
+		done <- harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
+	}()
+	frame, _ := readRequest(t, harness.desktop)
+	id := uint32(frame["connId"].(float64))
+	answerHead(t, harness.desktop, id, http.StatusSwitchingProtocols, [][2]string{
+		{"Upgrade", "websocket"},
+		{"Connection", "Upgrade"},
+	})
+	answerDone(t, harness.desktop, id)
+	if err := <-done; err == nil {
+		t.Fatal("forward accepted an upgrade past the per-tunnel cap")
+	}
+	if record.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", record.Code)
+	}
+	if got := session.upgrades.Load(); got != maxUpgradesPerTunnel {
+		t.Fatalf("upgrades = %d, want the refused attempt to leave the count untouched", got)
+	}
+	if got := harness.handler.upgrades.Load(); got != 0 {
+		t.Fatalf("process upgrades = %d, want 0 after the refusal", got)
+	}
+}
+
 func TestPublicRequestBodyOverTheLimitIsRefused(t *testing.T) {
 	harness := newTunnelHarness(t)
 	session := harness.handler.registry.Lookup(harness.host)
@@ -518,7 +653,7 @@ func TestPublicRequestBodyOverTheLimitIsRefused(t *testing.T) {
 	// Drive forward directly so the limit can be small without a 32 MiB body.
 	request := httptest.NewRequest(http.MethodPost, "http://"+harness.host+"/", strings.NewReader(strings.Repeat("x", 64)))
 	record := httptest.NewRecorder()
-	if err := forward(request.Context(), record, request, session, "127.0.0.1", 16); err == nil {
+	if err := harness.handler.forward(request.Context(), record, request, session, "127.0.0.1", 16); err == nil {
 		t.Fatal("forward accepted a body over the limit")
 	}
 	if record.Code != http.StatusRequestEntityTooLarge {
@@ -585,7 +720,7 @@ func TestPublicClientGoingAwayEndsTheDesktopSide(t *testing.T) {
 	failure := failingWriter{ResponseWriter: record}
 	done := make(chan error, 1)
 	go func() {
-		done <- forward(request.Context(), failure, request, session, "127.0.0.1", 1<<20)
+		done <- harness.handler.forward(request.Context(), failure, request, session, "127.0.0.1", 1<<20)
 	}()
 	req, _ := readRequest(t, harness.desktop)
 	id := uint32(req["connId"].(float64))

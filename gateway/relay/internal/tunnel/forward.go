@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -51,22 +52,24 @@ func (s *Server) servePublic(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "这台电脑的公网访问没有打开", http.StatusBadGateway)
 		return
 	}
-	if !s.acquirePublic() {
-		http.Error(w, "relay 太忙，请稍后再试", http.StatusServiceUnavailable)
-		return
-	}
-	defer s.releasePublic()
-	if err := forward(r.Context(), w, r, session, clientIP(r), maxRequestBody); err != nil {
+	if err := s.forward(r.Context(), w, r, session, clientIP(r), maxRequestBody); err != nil {
 		// Once the head is written the error can only be logged; a second status
-		// line would corrupt the response.
-		log.Printf("relay: forwarding %s %s to %s failed: %v", r.Method, r.URL.Path, host, err)
+		// line would corrupt the response. The path is percent-decoded client
+		// input, so it is printed quoted: a bare newline in it would otherwise
+		// forge a second log line.
+		log.Printf("relay: forwarding %s %q to %s failed: %q", r.Method, r.URL.Path, host, err.Error())
 	}
 }
 
 // forward opens a request slot on the tunnel, streams the body in, then relays
 // the response back. A 101 response switches to an opaque byte pipe. limit is
 // the largest request body accepted.
-func forward(ctx context.Context, w http.ResponseWriter, r *http.Request, session *Session, source string, limit int64) error {
+//
+// The public slot is acquired and released here rather than by the caller: a
+// request that becomes a WebSocket lives far past its own response, and the slot
+// must be handed back the moment the 101 goes out or a handful of idle sockets
+// would exhaust every forwarding slot on the process.
+func (s *Server) forward(ctx context.Context, w http.ResponseWriter, r *http.Request, session *Session, source string, limit int64) error {
 	// A declared length over the limit is refused before the desktop wakes up for
 	// it. Chunked uploads declare nothing and are measured while streaming.
 	if r.ContentLength > limit {
@@ -78,6 +81,43 @@ func forward(ctx context.Context, w http.ResponseWriter, r *http.Request, sessio
 		http.Error(w, "请求地址太长", http.StatusRequestURITooLong)
 		return errors.New("request target too long")
 	}
+	// The desktop validates the method and target it receives and a frame it
+	// refuses used to end the whole tunnel — one anonymous `GET2 / HTTP/1.1` was
+	// enough to drop every in-flight request on the entry. Anything that cannot
+	// cross the tunnel is now answered here instead of being forwarded.
+	method, ok := tunnelMethod(r.Method)
+	if !ok {
+		http.Error(w, "请求方法不受支持", http.StatusBadRequest)
+		return errors.New("the request method cannot cross the tunnel")
+	}
+	if !strings.HasPrefix(target, "/") {
+		http.Error(w, "请求地址无效", http.StatusBadRequest)
+		return errors.New("the request target cannot cross the tunnel")
+	}
+	if !s.acquirePublic() {
+		http.Error(w, "relay 太忙，请稍后再试", http.StatusServiceUnavailable)
+		return errors.New("no public request slots are free")
+	}
+	// A tunnel gets a bounded share of that pool too. The pool is process-wide
+	// and every live entry is one attacker guess away from being hammered, so
+	// without this a single busy tenant answers 503 to all the others.
+	if session.inflight.Add(1) > maxRequestsPerTunnel {
+		session.inflight.Add(-1)
+		s.releasePublic()
+		http.Error(w, "这台电脑同时在处理的请求太多", http.StatusServiceUnavailable)
+		return errors.New("too many in-flight requests on this tunnel")
+	}
+	// Two paths can release the slots — the upgraded pipe as soon as it owns the
+	// connection, and this deferred end of the request otherwise. Once makes
+	// whichever runs first the only release.
+	var released sync.Once
+	release := func() {
+		released.Do(func() {
+			session.inflight.Add(-1)
+			s.releasePublic()
+		})
+	}
+	defer release()
 	conn, ok := session.open()
 	if !ok {
 		http.Error(w, "这台电脑的公网访问正在重连", http.StatusBadGateway)
@@ -119,11 +159,9 @@ func forward(ctx context.Context, w http.ResponseWriter, r *http.Request, sessio
 	headers["X-Forwarded-For"] = source
 	headers["X-Forwarded-Proto"] = scheme(r)
 	if !session.sendJSON(map[string]any{
-		"type":   "req",
-		"connId": conn.ID(),
-		// Methods are case-sensitive per RFC 7230, but a client writing "get"
-		// means GET; the desktop only accepts upper case.
-		"method":  strings.ToUpper(r.Method),
+		"type":    "req",
+		"connId":  conn.ID(),
+		"method":  method,
 		"target":  target,
 		"headers": headers,
 	}) {
@@ -142,14 +180,14 @@ func forward(ctx context.Context, w http.ResponseWriter, r *http.Request, sessio
 	defer timer.Stop()
 	select {
 	case head := <-conn.Head():
-		return writeResponse(ctx, w, conn, head)
+		return s.writeResponse(ctx, w, conn, head, release)
 	case <-conn.Done():
 		// The head and the close can become ready together: the desktop answered
 		// right before finishing. The answer wins, or a finished request would be
 		// reported as a gateway error.
 		select {
 		case head := <-conn.Head():
-			return writeResponse(ctx, w, conn, head)
+			return s.writeResponse(ctx, w, conn, head, release)
 		default:
 		}
 		if err := conn.Err(); err != nil {
@@ -205,6 +243,27 @@ func streamBody(w http.ResponseWriter, body io.Reader, session *Session, id uint
 	}
 }
 
+// tunnelMethod normalizes the request method into the form the desktop accepts,
+// or reports that it cannot cross the tunnel.
+//
+// net/http accepts any RFC 7230 token — `GET2`, `M-SEARCH`, a 40-character
+// extension method — while the desktop takes 1-16 bytes of upper-case letters
+// and answers anything else by tearing the whole tunnel down. Normalizing here
+// is what keeps one odd client request from ending every other request on the
+// same entry, including for desktops that have not been updated yet.
+func tunnelMethod(method string) (string, bool) {
+	upper := strings.ToUpper(method)
+	if upper == "" || len(upper) > 16 {
+		return "", false
+	}
+	for index := 0; index < len(upper); index++ {
+		if upper[index] < 'A' || upper[index] > 'Z' {
+			return "", false
+		}
+	}
+	return upper, true
+}
+
 // desktopHeaderName matches the names the desktop accepts in a `req` frame.
 func desktopHeaderName(name string) bool {
 	if name == "" || len(name) > 64 {
@@ -233,9 +292,9 @@ func desktopHeaderValue(value string) bool {
 }
 
 // writeResponse copies the desktop's response head and body to the public client.
-func writeResponse(ctx context.Context, w http.ResponseWriter, conn *Conn, head responseHead) error {
+func (s *Server) writeResponse(ctx context.Context, w http.ResponseWriter, conn *Conn, head responseHead, release func()) error {
 	if head.status == http.StatusSwitchingProtocols {
-		return pipeUpgraded(w, conn, head)
+		return s.pipeUpgraded(w, conn, head, release)
 	}
 	target := w.Header()
 	contentLength := ""
@@ -294,7 +353,26 @@ func writeResponse(ctx context.Context, w http.ResponseWriter, conn *Conn, head 
 
 // pipeUpgraded turns the public connection into a raw byte pipe after a 101, so
 // the browser keeps the WebSocket the page opened (thread updates, 加加 chat).
-func pipeUpgraded(w http.ResponseWriter, conn *Conn, head responseHead) error {
+func (s *Server) pipeUpgraded(w http.ResponseWriter, conn *Conn, head responseHead, release func()) error {
+	// An upgraded session outlives its request slot, so it gets its own ceiling.
+	// Without one a single tenant could open thousands of sockets and hold a
+	// goroutine and kernel buffers for each, with nothing counting them.
+	if s.upgrades.Add(1) > maxPublicUpgrades {
+		s.upgrades.Add(-1)
+		http.Error(w, "relay 太忙，请稍后再试", http.StatusServiceUnavailable)
+		return errors.New("too many upgraded connections")
+	}
+	defer s.upgrades.Add(-1)
+	// Same reasoning per tunnel: one tenant must not be able to hold the whole
+	// process-wide allowance of hijacked sockets either.
+	session := conn.session
+	if session.upgrades.Add(1) > maxUpgradesPerTunnel {
+		session.upgrades.Add(-1)
+		http.Error(w, "这台电脑同时打开的实时连接太多", http.StatusServiceUnavailable)
+		return errors.New("too many upgraded sockets on this tunnel")
+	}
+	defer session.upgrades.Add(-1)
+
 	hijacker, ok := w.(http.Hijacker)
 	if !ok {
 		http.Error(w, "这个连接无法切换协议", http.StatusInternalServerError)
@@ -304,6 +382,11 @@ func pipeUpgraded(w http.ResponseWriter, conn *Conn, head responseHead) error {
 	if err != nil {
 		return err
 	}
+	// From here on the connection is a WebSocket, not an HTTP request: handing
+	// the forwarding slot back now is what keeps idle sockets from starving
+	// every other page. The deferred release in forward sees this and does
+	// nothing.
+	release()
 	defer client.Close()
 
 	var reply strings.Builder

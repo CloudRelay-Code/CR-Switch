@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -112,6 +113,13 @@ type Session struct {
 	conns  map[uint32]*Conn
 	nextID uint32
 	closed bool
+
+	// inflight counts the public requests this tunnel is handling right now and
+	// upgrades the WebSocket sessions that outlived them. The relay's public
+	// pools are process-wide, so a bound per tunnel is what keeps one busy or
+	// hostile entry from draining the shared allowance for everybody else.
+	inflight atomic.Int64
+	upgrades atomic.Int64
 }
 
 // NewSession wraps an upgraded tunnel connection.
