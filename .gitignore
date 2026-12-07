@@ -1,6 +1,7 @@
 node_modules
 dist/
 release/
+__pycache__/
 .DS_Store
 *.log
 .env
