@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -316,6 +317,196 @@ func TestCookiePairsAreJoinedWithSemicolons(t *testing.T) {
 	answerHead(t, harness.desktop, id, http.StatusNoContent, nil)
 	answerDone(t, harness.desktop, id)
 	harness.expect(t, response, http.StatusNoContent)
+}
+
+func TestLowercaseMethodsReachTheDesktopUppercased(t *testing.T) {
+	harness := newTunnelHarness(t)
+	session := harness.handler.registry.Lookup(harness.host)
+	if session == nil {
+		t.Fatal("the tunnel is not registered")
+	}
+	request := httptest.NewRequest("get", "http://"+harness.host+"/", nil)
+	record := httptest.NewRecorder()
+	done := make(chan error, 1)
+	go func() {
+		done <- forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
+	}()
+	frame, _ := readRequest(t, harness.desktop)
+	// The desktop refuses anything but upper case; a client writing "get" means
+	// GET and must not fail the whole request.
+	if frame["method"] != "GET" {
+		t.Fatalf("method = %v, want GET", frame["method"])
+	}
+	id := uint32(frame["connId"].(float64))
+	answerHead(t, harness.desktop, id, http.StatusNoContent, nil)
+	answerDone(t, harness.desktop, id)
+	if err := <-done; err != nil {
+		t.Fatalf("forward: %v", err)
+	}
+	if record.Code != http.StatusNoContent {
+		t.Fatalf("status = %d", record.Code)
+	}
+}
+
+func TestHeadersTheDesktopWouldRejectAreDroppedNotFatal(t *testing.T) {
+	harness := newTunnelHarness(t)
+	session := harness.handler.registry.Lookup(harness.host)
+	if session == nil {
+		t.Fatal("the tunnel is not registered")
+	}
+	request := httptest.NewRequest(http.MethodGet, "http://"+harness.host+"/", nil)
+	// Names and values the desktop validates away. A browser or a proxy can send
+	// either, and one odd header must not fail the whole page load.
+	request.Header["Bad Header"] = []string{"value"}
+	request.Header["X-Control"] = []string{"a\x01b"}
+	request.Header["X-Keep"] = []string{"kept"}
+	record := httptest.NewRecorder()
+	done := make(chan error, 1)
+	go func() {
+		done <- forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
+	}()
+	frame, _ := readRequest(t, harness.desktop)
+	headers := requestHeaders(frame)
+	if _, present := headers["Bad Header"]; present {
+		t.Fatal("a header name the desktop rejects crossed the tunnel")
+	}
+	if _, present := headers["X-Control"]; present {
+		t.Fatal("a header value the desktop rejects crossed the tunnel")
+	}
+	if headers["X-Keep"] != "kept" {
+		t.Fatalf("X-Keep = %v", headers["X-Keep"])
+	}
+	id := uint32(frame["connId"].(float64))
+	answerHead(t, harness.desktop, id, http.StatusNoContent, nil)
+	answerDone(t, harness.desktop, id)
+	if err := <-done; err != nil {
+		t.Fatalf("forward: %v", err)
+	}
+}
+
+func TestChunkedBodyOverTheLimitIsRefused(t *testing.T) {
+	harness := newTunnelHarness(t)
+	session := harness.handler.registry.Lookup(harness.host)
+	if session == nil {
+		t.Fatal("the tunnel is not registered")
+	}
+	// No Content-Length: the size is only known while streaming. httptest would
+	// otherwise infer it from the reader and the pre-check would answer first.
+	request := httptest.NewRequest(http.MethodPost, "http://"+harness.host+"/", strings.NewReader(strings.Repeat("x", 64)))
+	request.ContentLength = -1
+	record := httptest.NewRecorder()
+	err := forward(request.Context(), record, request, session, "127.0.0.1", 16)
+	if err == nil {
+		t.Fatal("forward accepted a chunked body over the limit")
+	}
+	if record.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", record.Code)
+	}
+	// The request frame went out before the body was measured; the desktop is
+	// then told to drop it instead of waiting for an end that never comes.
+	desktop := harness.desktop
+	desktop.SetReadDeadline(time.Now().Add(5 * time.Second))
+	kind, payload, readErr := desktop.ReadMessage()
+	if readErr != nil || kind != websocket.TextMessage {
+		t.Fatalf("expected the request frame, got kind %d: %v", kind, readErr)
+	}
+	var frame map[string]any
+	if json.Unmarshal(payload, &frame) != nil || frame["type"] != "req" {
+		t.Fatalf("expected a req frame, got %s", payload)
+	}
+	answer := readControl(t, desktop)
+	if answer["type"] != "close" {
+		t.Fatalf("after the refused body the relay sent %v, want close", answer["type"])
+	}
+}
+
+func TestHeadAndDoneRacingStillReturnsTheResponse(t *testing.T) {
+	harness := newTunnelHarness(t)
+	session := harness.handler.registry.Lookup(harness.host)
+	if session == nil {
+		t.Fatal("the tunnel is not registered")
+	}
+	request := httptest.NewRequest(http.MethodGet, "http://"+harness.host+"/", nil)
+	record := httptest.NewRecorder()
+	done := make(chan error, 1)
+	go func() {
+		done <- forward(request.Context(), record, request, session, "127.0.0.1", 1<<20)
+	}()
+	frame, _ := readRequest(t, harness.desktop)
+	id := uint32(frame["connId"].(float64))
+	conn := session.lookup(id)
+	if conn == nil {
+		t.Fatal("the request slot is gone")
+	}
+	// The answer and the end become ready together, which is what a fast desktop
+	// produces. Picking Done would report the finished request as a gateway error.
+	conn.deliverHead(responseHead{status: http.StatusOK, header: [][2]string{{"Content-Type", "text/plain"}}})
+	conn.finish(nil)
+	if err := <-done; err != nil {
+		t.Fatalf("forward: %v", err)
+	}
+	if record.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", record.Code)
+	}
+}
+
+func TestUpgradedConnectionKeepsBytesSentWithTheRequest(t *testing.T) {
+	harness := newTunnelHarness(t)
+	conn, err := net.Dial("tcp", harness.server.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	// The browser may send its first WebSocket frame in the same write as the
+	// upgrade request. net/http's reader buffers those bytes, so reading the raw
+	// socket instead of the hijacked buffer would drop them.
+	upgrade := "GET /events HTTP/1.1\r\n" +
+		"Host: " + harness.host + "\r\n" +
+		"Connection: Upgrade\r\n" +
+		"Upgrade: websocket\r\n" +
+		"Sec-Websocket-Version: 13\r\n" +
+		"Sec-Websocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n" +
+		"FIRST-FRAME"
+	if _, err := conn.Write([]byte(upgrade)); err != nil {
+		t.Fatalf("write the upgrade: %v", err)
+	}
+	frame, _ := readRequest(t, harness.desktop)
+	id := uint32(frame["connId"].(float64))
+	answerHead(t, harness.desktop, id, http.StatusSwitchingProtocols, [][2]string{
+		{"Upgrade", "websocket"},
+		{"Connection", "Upgrade"},
+	})
+	harness.desktop.SetReadDeadline(time.Now().Add(5 * time.Second))
+	kind, payload, err := harness.desktop.ReadMessage()
+	if err != nil {
+		t.Fatalf("read the buffered bytes: %v", err)
+	}
+	if kind != websocket.BinaryMessage || len(payload) < 4 {
+		t.Fatalf("expected a body frame, got kind %d (%q)", kind, payload)
+	}
+	if binary.BigEndian.Uint32(payload[:4]) != id {
+		t.Fatalf("body frame carries the wrong connection id")
+	}
+	if string(payload[4:]) != "FIRST-FRAME" {
+		t.Fatalf("buffered bytes = %q, want FIRST-FRAME", payload[4:])
+	}
+	// Closing the public socket must end the desktop side.
+	conn.Close()
+	harness.desktop.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for {
+		kind, payload, err := harness.desktop.ReadMessage()
+		if err != nil {
+			break
+		}
+		if kind != websocket.TextMessage {
+			continue
+		}
+		var control map[string]any
+		if json.Unmarshal(payload, &control) == nil && control["type"] == "close" {
+			return
+		}
+	}
+	t.Fatal("the desktop was never told the upgraded request ended")
 }
 
 func TestPublicRequestBodyOverTheLimitIsRefused(t *testing.T) {

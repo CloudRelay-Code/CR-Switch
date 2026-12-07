@@ -34,6 +34,11 @@ const (
 	chunkSize = 64 << 10
 	// maxTunnels bounds how many desktops one relay process will hold.
 	maxTunnels = 4000
+	// maxPublicRequests bounds how many public requests one relay process
+	// forwards at once. Each one holds a goroutine and up to a chunk of memory,
+	// and an unauthenticated client can open them at will, so the cap is what
+	// keeps one busy page from starving every other tunnel.
+	maxPublicRequests = 1024
 	// handshakeTimeout bounds the WebSocket upgrade itself.
 	handshakeTimeout = 15 * time.Second
 )
@@ -52,6 +57,7 @@ type Server struct {
 	registry   *Registry
 	upgrader   websocket.Upgrader
 	limiter    *limiter
+	public     chan struct{}
 	now        func() time.Time
 }
 
@@ -74,6 +80,7 @@ func New(secret []byte, publicHost string, verifier Verifier) *Server {
 			},
 		},
 		limiter: newLimiter(20, time.Minute),
+		public:  make(chan struct{}, maxPublicRequests),
 		now:     time.Now,
 	}
 }
@@ -150,6 +157,12 @@ func (s *Server) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session := NewSession(ws, host, s.registry)
+	// Hello is queued before the tunnel is registered: frames on one WebSocket
+	// keep their order, so every request forwarded through the registry is
+	// written after the hostname. Registering first leaves a window where a page
+	// is forwarded to a desktop that does not know its hostname yet, and the
+	// local server answers that with a 421.
+	session.Hello()
 	if previous := s.registry.Add(session); previous != nil {
 		// The desktop reconnected before the old socket noticed. The newest
 		// tunnel owns the hostname; a stale session must not keep serving pages.
@@ -157,10 +170,21 @@ func (s *Server) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		previous.Close()
 	}
 	log.Printf("relay: tunnel for %s is up (%d live)", host, s.registry.Count())
-	session.Hello()
 	session.Run()
 	log.Printf("relay: tunnel for %s is gone (%d live)", host, s.registry.Count())
 }
+
+// acquirePublic reserves one of the public request slots.
+func (s *Server) acquirePublic() bool {
+	select {
+	case s.public <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) releasePublic() { <-s.public }
 
 // hostServable reports whether host is a hostname this relay issues.
 func (s *Server) hostServable(host string) bool {

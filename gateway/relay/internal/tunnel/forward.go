@@ -26,9 +26,16 @@ var hopHeaders = map[string]bool{
 	"Upgrade":             true,
 }
 
-// headTimeout bounds how long the relay waits for the desktop to answer with a
-// status line before giving up on the public client.
-const headTimeout = 120 * time.Second
+const (
+	// headTimeout bounds how long the relay waits for the desktop to answer with a
+	// status line before giving up on the public client.
+	headTimeout = 120 * time.Second
+	// bodyWait bounds one read of the public request body. A client that declares
+	// a body and then goes quiet must not pin a goroutine forever.
+	bodyWait = 30 * time.Second
+	// maxTargetBytes matches the limit the desktop applies to the request line.
+	maxTargetBytes = 4096
+)
 
 // servePublic forwards one request to the tunnel that owns its hostname.
 func (s *Server) servePublic(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +51,11 @@ func (s *Server) servePublic(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "这台电脑的公网访问没有打开", http.StatusBadGateway)
 		return
 	}
+	if !s.acquirePublic() {
+		http.Error(w, "relay 太忙，请稍后再试", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.releasePublic()
 	if err := forward(r.Context(), w, r, session, clientIP(r), maxRequestBody); err != nil {
 		// Once the head is written the error can only be logged; a second status
 		// line would corrupt the response.
@@ -55,14 +67,16 @@ func (s *Server) servePublic(w http.ResponseWriter, r *http.Request) {
 // the response back. A 101 response switches to an opaque byte pipe. limit is
 // the largest request body accepted.
 func forward(ctx context.Context, w http.ResponseWriter, r *http.Request, session *Session, source string, limit int64) error {
-	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
-	if err != nil {
-		http.Error(w, "读取请求体失败", http.StatusBadRequest)
-		return err
-	}
-	if int64(len(body)) > limit {
+	// A declared length over the limit is refused before the desktop wakes up for
+	// it. Chunked uploads declare nothing and are measured while streaming.
+	if r.ContentLength > limit {
 		http.Error(w, "请求体太大", http.StatusRequestEntityTooLarge)
 		return errors.New("request body too large")
+	}
+	target := r.URL.RequestURI()
+	if len(target) > maxTargetBytes {
+		http.Error(w, "请求地址太长", http.StatusRequestURITooLong)
+		return errors.New("request target too long")
 	}
 	conn, ok := session.open()
 	if !ok {
@@ -91,28 +105,33 @@ func forward(ctx context.Context, w http.ResponseWriter, r *http.Request, sessio
 		if canonical == "Cookie" {
 			separator = "; "
 		}
-		headers[name] = strings.Join(values, separator)
+		value := strings.Join(values, separator)
+		// The desktop validates every name and value before using the request; a
+		// header it would reject fails the whole page load. One odd header from one
+		// client must not do that, so it is dropped here instead.
+		if !desktopHeaderName(name) || !desktopHeaderValue(value) {
+			continue
+		}
+		headers[name] = value
 	}
 	// The relay is the only party that knows the real peer, so its value replaces
 	// whatever the client sent instead of being appended to it.
 	headers["X-Forwarded-For"] = source
 	headers["X-Forwarded-Proto"] = scheme(r)
 	if !session.sendJSON(map[string]any{
-		"type":    "req",
-		"connId":  conn.ID(),
-		"method":  r.Method,
-		"target":  r.URL.RequestURI(),
+		"type":   "req",
+		"connId": conn.ID(),
+		// Methods are case-sensitive per RFC 7230, but a client writing "get"
+		// means GET; the desktop only accepts upper case.
+		"method":  strings.ToUpper(r.Method),
+		"target":  target,
 		"headers": headers,
 	}) {
 		http.Error(w, "这台电脑的公网访问正在重连", http.StatusBadGateway)
 		return ErrTunnelClosed
 	}
-	for offset := 0; offset < len(body); offset += chunkSize {
-		end := min(offset+chunkSize, len(body))
-		if !session.sendBinary(conn.ID(), body[offset:end]) {
-			http.Error(w, "这台电脑的公网访问正在重连", http.StatusBadGateway)
-			return ErrTunnelClosed
-		}
+	if err := streamBody(w, r.Body, session, conn.ID(), limit); err != nil {
+		return err
 	}
 	if !session.sendJSON(map[string]any{"type": "end", "connId": conn.ID()}) {
 		http.Error(w, "这台电脑的公网访问正在重连", http.StatusBadGateway)
@@ -123,8 +142,16 @@ func forward(ctx context.Context, w http.ResponseWriter, r *http.Request, sessio
 	defer timer.Stop()
 	select {
 	case head := <-conn.Head():
-		return writeResponse(w, conn, head)
+		return writeResponse(ctx, w, conn, head)
 	case <-conn.Done():
+		// The head and the close can become ready together: the desktop answered
+		// right before finishing. The answer wins, or a finished request would be
+		// reported as a gateway error.
+		select {
+		case head := <-conn.Head():
+			return writeResponse(ctx, w, conn, head)
+		default:
+		}
 		if err := conn.Err(); err != nil {
 			http.Error(w, "这台电脑没有响应", http.StatusBadGateway)
 			return err
@@ -139,8 +166,74 @@ func forward(ctx context.Context, w http.ResponseWriter, r *http.Request, sessio
 	}
 }
 
+// streamBody copies the public request body into the tunnel one chunk at a time.
+// Nothing is buffered here, so a large upload costs the relay a single chunk,
+// and the running total still enforces the limit for a chunked body that
+// declares no length.
+func streamBody(w http.ResponseWriter, body io.Reader, session *Session, id uint32, limit int64) error {
+	// net/http has no body read timeout of its own; without this deadline a
+	// client that sends half a request and stops keeps this goroutine alive.
+	// The deadline is cleared on the way out so a kept-alive connection is not
+	// killed while it waits for the next request.
+	controller := http.NewResponseController(w)
+	defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
+	payload := make([]byte, chunkSize)
+	var total int64
+	for {
+		_ = controller.SetReadDeadline(time.Now().Add(bodyWait))
+		read, err := body.Read(payload)
+		if read > 0 {
+			total += int64(read)
+			if total > limit {
+				// The desktop answers only after `end`, so no head can have been
+				// written yet and the 413 is still safe to send.
+				http.Error(w, "请求体太大", http.StatusRequestEntityTooLarge)
+				return errors.New("request body too large")
+			}
+			if !session.sendBinary(id, payload[:read]) {
+				http.Error(w, "这台电脑的公网访问正在重连", http.StatusBadGateway)
+				return ErrTunnelClosed
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			http.Error(w, "读取请求体失败", http.StatusBadRequest)
+			return err
+		}
+	}
+}
+
+// desktopHeaderName matches the names the desktop accepts in a `req` frame.
+func desktopHeaderName(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for index := 0; index < len(name); index++ {
+		character := name[index]
+		alnum := character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9'
+		if !alnum && character != '-' && character != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// desktopHeaderValue matches the values the desktop accepts in a `req` frame:
+// printable text plus tabs, no other control characters.
+func desktopHeaderValue(value string) bool {
+	for index := 0; index < len(value); index++ {
+		character := value[index]
+		if character < 0x20 && character != '\t' || character == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 // writeResponse copies the desktop's response head and body to the public client.
-func writeResponse(w http.ResponseWriter, conn *Conn, head responseHead) error {
+func writeResponse(ctx context.Context, w http.ResponseWriter, conn *Conn, head responseHead) error {
 	if head.status == http.StatusSwitchingProtocols {
 		return pipeUpgraded(w, conn, head)
 	}
@@ -164,9 +257,14 @@ func writeResponse(w http.ResponseWriter, conn *Conn, head responseHead) error {
 	}
 	w.WriteHeader(head.status)
 	flusher, _ := w.(http.Flusher)
+	// A public client that stops reading (a phone that lost signal mid-download)
+	// would block a write forever. The deadline turns that into a write error,
+	// and the caller's close then ends the desktop's side of the request.
+	controller := http.NewResponseController(w)
 	for {
 		select {
 		case chunk := <-conn.Body():
+			_ = controller.SetWriteDeadline(time.Now().Add(writeWait))
 			if _, err := w.Write(chunk); err != nil {
 				return err
 			}
@@ -180,6 +278,7 @@ func writeResponse(w http.ResponseWriter, conn *Conn, head responseHead) error {
 			for {
 				select {
 				case chunk := <-conn.Body():
+					_ = controller.SetWriteDeadline(time.Now().Add(writeWait))
 					if _, err := w.Write(chunk); err != nil {
 						return err
 					}
@@ -187,6 +286,8 @@ func writeResponse(w http.ResponseWriter, conn *Conn, head responseHead) error {
 					return conn.Err()
 				}
 			}
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 }
@@ -230,7 +331,11 @@ func pipeUpgraded(w http.ResponseWriter, conn *Conn, head responseHead) error {
 		defer conn.session.closeConn(conn, nil)
 		payload := make([]byte, chunkSize)
 		for {
-			read, err := client.Read(payload)
+			// Read through the hijacked buffer, not the socket: the client may have
+			// sent its first WebSocket frames behind the upgrade request, and
+			// net/http's reader already swallowed them. Reading the socket directly
+			// would drop those bytes and leave the desktop with a corrupt stream.
+			read, err := buffer.Read(payload)
 			if read > 0 && !conn.session.sendBinary(conn.ID(), payload[:read]) {
 				return
 			}
@@ -242,6 +347,9 @@ func pipeUpgraded(w http.ResponseWriter, conn *Conn, head responseHead) error {
 	for {
 		select {
 		case chunk := <-conn.Body():
+			// Same reasoning as writeResponse: a stalled page must not pin this
+			// goroutine and the hijacked descriptor forever.
+			_ = client.SetWriteDeadline(time.Now().Add(writeWait))
 			if _, err := client.Write(chunk); err != nil {
 				return err
 			}
