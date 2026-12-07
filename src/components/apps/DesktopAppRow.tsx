@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useState, type ReactNode } from "react";
+import { useIsMutating } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
   ArrowUpCircle,
   Download,
   Loader2,
-  Play,
   RefreshCw,
   Undo2,
 } from "lucide-react";
@@ -30,11 +29,11 @@ import type {
   DesktopInstallation,
   DesktopOperation,
 } from "@/lib/api/desktopApps";
-import {
-  codexDesktopApi,
-  type CodexDesktopConnection,
-} from "@/lib/api/codexDesktop";
 import { AppRow } from "./AppRow";
+import {
+  CodexDesktopLaunch,
+  CODEX_DESKTOP_ACTION_KEY,
+} from "./CodexDesktopLaunch";
 import { isDesktopActionActive, type useDesktopApps } from "./useDesktopApps";
 
 type Confirmation =
@@ -199,103 +198,6 @@ function DesktopConfirmation({
   );
 }
 
-function CodexDesktopLaunch({
-  installationId,
-  disabled,
-}: {
-  installationId: string;
-  disabled: boolean;
-}) {
-  const { t } = useTranslation();
-  const [connection, setConnection] = useState<CodexDesktopConnection | null>(
-    null,
-  );
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const accept = useCallback(
-    (next: CodexDesktopConnection) => {
-      if (next?.installationId !== installationId) return;
-      setConnection((previous) =>
-        !previous || next.revision >= previous.revision ? next : previous,
-      );
-    },
-    [installationId],
-  );
-
-  useEffect(() => {
-    let live = true;
-    const subscription = listen<CodexDesktopConnection>(
-      "codex-desktop-connection",
-      ({ payload }) => {
-        if (live) accept(payload);
-      },
-    );
-    void subscription
-      .then(() => codexDesktopApi.getConnection(installationId))
-      .then(
-        (status) => {
-          if (live) accept(status);
-        },
-        () => {},
-      );
-    return () => {
-      live = false;
-      void subscription.then(
-        (unlisten) => unlisten(),
-        () => {},
-      );
-    };
-  }, [accept, installationId]);
-
-  const start = async () => {
-    setSubmitting(true);
-    setError(null);
-    try {
-      accept(await codexDesktopApi.start(installationId));
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-  const connecting = submitting || connection?.phase === "starting";
-  return (
-    <div className="grid justify-items-end gap-1">
-      <Button
-        variant="neutral"
-        size="compact"
-        disabled={disabled || connecting}
-        aria-busy={connecting}
-        onClick={() => void start()}
-      >
-        {connecting ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        ) : (
-          <Play className="h-3.5 w-3.5" />
-        )}
-        {t("appsPage.desktop.openWithCrs")}
-      </Button>
-      {connection && connection.phase !== "idle" && (
-        <div
-          role="status"
-          className="max-w-72 text-right text-caption text-fg-2"
-        >
-          {t(`appsPage.desktop.connection.${connection.phase}`)}
-          {connection.message && <div>{connection.message}</div>}
-        </div>
-      )}
-      {error && (
-        <div
-          role="alert"
-          className="max-w-72 text-right text-caption text-fg-2"
-        >
-          {error}
-        </div>
-      )}
-    </div>
-  );
-}
-
 interface DesktopAppRowProps {
   id: DesktopAppId;
   desktops: ReturnType<typeof useDesktopApps>;
@@ -311,6 +213,10 @@ export function DesktopAppRow({
 }: DesktopAppRowProps) {
   const { t } = useTranslation();
   const state = desktops.apps[id];
+  const nativeMutations = useIsMutating({
+    mutationKey: CODEX_DESKTOP_ACTION_KEY,
+  });
+  const nativeBusy = id === "chatgpt-desktop" && nativeMutations > 0;
   const { status, operation } = state;
   const [selectedId, setSelectedId] = useState("");
   const [pending, setPending] = useState<Confirmation | null>(null);
@@ -344,6 +250,7 @@ export function DesktopAppRow({
       ? t("appsPage.desktop.channelUnavailable")
       : status?.error;
   const busy =
+    nativeBusy ||
     state.submitting ||
     active ||
     state.recheckingLocal ||
@@ -553,6 +460,7 @@ export function DesktopAppRow({
               <CodexDesktopLaunch
                 key={installation.id}
                 installationId={installation.id}
+                nativeBusy={nativeBusy}
                 disabled={Boolean(
                   localError || active || state.submitting || recoveryPending,
                 )}
@@ -573,7 +481,7 @@ export function DesktopAppRow({
                     className="min-w-0 rounded-control border border-border bg-surface px-2 py-1 text-body text-fg-1"
                     value={installation?.id ?? ""}
                     onChange={(event) => setSelectedId(event.target.value)}
-                    disabled={active || state.submitting}
+                    disabled={nativeBusy || active || state.submitting}
                   >
                     <option value="">
                       {t("appsPage.desktop.selectInstallation")}

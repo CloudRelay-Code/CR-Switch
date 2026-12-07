@@ -4561,11 +4561,21 @@
     "visibleHelp": "關掉後，這個應用不再出現在側欄、系統匣選單、MCP / Skills 的應用欄，以及提示詞和工作階段的應用下拉選單裡。只是不顯示：它的供應商、MCP 等設定都還在，它自己的設定檔也不會被改動。",
     "desktopHelp": "連線狀態表示 CR-Switch 是否已為 Claude Desktop 設定供應商。版本號來自本機已安裝的應用程式。",
     "desktop": {
-      "openWithCrs": "透過 CR-Switch 開啟",
+      "start": "啟動 ChatGPT Desktop",
+      "restart": "重新啟動 ChatGPT Desktop",
+      "starting": "正在啟動…",
+      "restarting": "正在重新啟動…",
+      "checkRunning": "檢查執行狀態",
+      "checkingRunning": "正在檢查桌面應用程式的執行狀態…",
+      "running": "桌面應用程式執行中",
+      "notRunning": "桌面應用程式未執行",
+      "runningUnknown": "桌面應用程式執行狀態未知",
+      "restartHint": "CR-Switch 會先要求所選的桌面應用程式結束。若 15 秒後仍在執行，CR-Switch 會結束該執行個體再重新開啟。",
+      "openWithCrs": "開啟 CRS 桌面增強功能",
       "connection": {
         "starting": "連線中…",
         "connected": "已連線至 CR-Switch",
-        "needsRestart": "完成目前任務後結束 Codex，再透過 CR-Switch 開啟。",
+        "needsRestart": "請儲存目前工作，從系統匣或應用程式選單結束 ChatGPT Desktop，再按「開啟 CRS 桌面增強功能」。",
         "disconnected": "連線已中斷"
       },
       "sectionUnknown": "安裝狀態未知 · {{count}}",

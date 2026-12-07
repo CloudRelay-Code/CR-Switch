@@ -4515,11 +4515,21 @@
       "copilot": "npm ile kurulur"
     },
     "desktop": {
-      "openWithCrs": "CR-Switch ile aç",
+      "start": "ChatGPT Desktop’ı başlat",
+      "restart": "ChatGPT Desktop’ı yeniden başlat",
+      "starting": "Başlatılıyor…",
+      "restarting": "Yeniden başlatılıyor…",
+      "checkRunning": "Durumu denetle",
+      "checkingRunning": "Masaüstü uygulamasının durumu denetleniyor…",
+      "running": "Masaüstü uygulaması çalışıyor",
+      "notRunning": "Masaüstü uygulaması çalışmıyor",
+      "runningUnknown": "Masaüstü uygulamasının durumu bilinmiyor",
+      "restartHint": "CR-Switch seçili uygulamanın kapanmasını ister. Uygulama 15 saniye sonra hâlâ çalışıyorsa bu örneği sonlandırıp yeniden açar.",
+      "openWithCrs": "CRS masaüstü geliştirmelerini aç",
       "connection": {
         "starting": "Bağlanıyor…",
         "connected": "CR-Switch bağlantısı kuruldu",
-        "needsRestart": "Görevinizi tamamlayıp Codex uygulamasından çıkın ve CR-Switch ile açın.",
+        "needsRestart": "Çalışmanızı kaydedip tepsiden veya uygulama menüsünden ChatGPT Desktop’ı kapatın ve ardından CRS masaüstü geliştirmelerini açın.",
         "disconnected": "Bağlantı kesildi"
       },
       "sectionUnknown": "Yükleme durumu bilinmiyor · {{count}}",

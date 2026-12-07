@@ -53,6 +53,9 @@ const mocks = vi.hoisted(() => ({
   continueAction: vi.fn(),
   startCodex: vi.fn(),
   codexConnection: vi.fn(),
+  codexStatus: vi.fn(),
+  openNative: vi.fn(),
+  restartCodex: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ settingsApi: mocks }));
 vi.mock("@/lib/api/providers", () => ({
@@ -70,6 +73,9 @@ vi.mock("@/lib/api/codexDesktop", () => ({
   codexDesktopApi: {
     start: mocks.startCodex,
     getConnection: mocks.codexConnection,
+    getStatus: mocks.codexStatus,
+    openNative: mocks.openNative,
+    restart: mocks.restartCodex,
   },
 }));
 vi.mock("@/hooks/useSettings", () => ({
@@ -99,6 +105,20 @@ function desktopRow(id: DesktopAppId) {
 
 beforeEach(() => {
   resetAppsPageMocks(mocks, state);
+  mocks.codexStatus
+    .mockReset()
+    .mockImplementation(async (installationId: string) => ({
+      installationId,
+      running: "notRunning",
+      message: null,
+    }));
+  for (const action of [mocks.openNative, mocks.restartCodex]) {
+    action.mockReset().mockImplementation(async (installationId: string) => ({
+      installationId,
+      running: "running",
+      message: null,
+    }));
+  }
   mocks.codexConnection
     .mockReset()
     .mockImplementation(async (installationId: string) => ({
@@ -142,6 +162,198 @@ beforeEach(() => {
 });
 
 describe("Apps desktop clients", () => {
+  it("starts only the selected native installation and keeps its connection status independent", async () => {
+    statuses[chatgpt] = desktopStatus(chatgpt, {
+      installations: [
+        desktopInstallation("first"),
+        desktopInstallation("second"),
+      ],
+      userManaged: ["first", "second"],
+    });
+    await renderApps();
+    const row = desktopRow(chatgpt);
+    expect(mocks.codexStatus).not.toHaveBeenCalled();
+    fireEvent.change(row.getByRole("combobox"), {
+      target: { value: "second" },
+    });
+    expect(await row.findByText("appsPage.desktop.notRunning")).toBeVisible();
+    fireEvent.click(
+      row.getByRole("button", { name: "appsPage.desktop.start" }),
+    );
+    await waitFor(() =>
+      expect(mocks.openNative).toHaveBeenCalledWith("second"),
+    );
+    expect(await row.findByText("appsPage.desktop.running")).toBeVisible();
+    expect(
+      row.getByRole("button", { name: "appsPage.desktop.restart" }),
+    ).toBeEnabled();
+    expect(row.queryByText("appsPage.desktop.connection.connected")).toBeNull();
+    expect(mocks.restartCodex).not.toHaveBeenCalled();
+    expect(mocks.startCodex).not.toHaveBeenCalled();
+  });
+
+  it("offers restart for a running desktop, blocks repeat actions and reports the backend error", async () => {
+    mocks.codexStatus.mockResolvedValue({
+      installationId: "native",
+      running: "running",
+      message: null,
+    });
+    const result = deferred<never>();
+    mocks.restartCodex.mockReturnValue(result.promise);
+    await renderApps();
+    const row = desktopRow(chatgpt);
+    expect(await row.findByText("appsPage.desktop.running")).toBeVisible();
+    fireEvent.click(
+      row.getByRole("button", { name: "appsPage.desktop.restart" }),
+    );
+    const progress = await row.findByRole("button", {
+      name: "appsPage.desktop.restarting",
+    });
+    expect(progress).toBeDisabled();
+    fireEvent.click(progress);
+    expect(
+      row.getByRole("button", { name: "appsPage.desktop.openWithCrs" }),
+    ).toBeDisabled();
+    await act(async () =>
+      result.reject(new Error("The installed desktop changed during restart.")),
+    );
+    expect((await row.findByRole("alert")).textContent).toBe(
+      "The installed desktop changed during restart.",
+    );
+    expect(mocks.restartCodex.mock.calls).toEqual([["native"]]);
+    expect(mocks.openNative).not.toHaveBeenCalled();
+    expect(mocks.startCodex).not.toHaveBeenCalled();
+  });
+
+  it("offers a status check when the selected native process cannot be identified", async () => {
+    mocks.codexStatus.mockResolvedValueOnce({
+      installationId: "native",
+      running: "unknown",
+      message: "Two installations matched.",
+    });
+    await renderApps();
+    const row = desktopRow(chatgpt);
+    expect(await row.findByText("Two installations matched.")).toBeVisible();
+    expect(
+      row.queryByRole("button", { name: "appsPage.desktop.restart" }),
+    ).toBeNull();
+    fireEvent.click(
+      row.getByRole("button", { name: "appsPage.desktop.checkRunning" }),
+    );
+    expect(await row.findByText("appsPage.desktop.notRunning")).toBeVisible();
+    expect(
+      row.getByRole("button", { name: "appsPage.desktop.start" }),
+    ).toBeEnabled();
+    expect(mocks.restartCodex).not.toHaveBeenCalled();
+    expect(mocks.openNative).not.toHaveBeenCalled();
+  });
+
+  it("tracks external desktop launches and exits while the page is visible", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      await renderApps();
+      const row = desktopRow(chatgpt);
+      expect(await row.findByText("appsPage.desktop.notRunning")).toBeVisible();
+      const visibility = vi.spyOn(document, "visibilityState", "get");
+      const beforeHide = mocks.codexStatus.mock.calls.length;
+      try {
+        visibility.mockReturnValue("hidden");
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+          await vi.advanceTimersByTimeAsync(15000);
+        });
+        expect(mocks.codexStatus).toHaveBeenCalledTimes(beforeHide);
+      } finally {
+        visibility.mockRestore();
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+      }
+      mocks.codexStatus.mockResolvedValueOnce({
+        installationId: "native",
+        running: "running",
+        message: null,
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(
+        await row.findByRole("button", { name: "appsPage.desktop.restart" }),
+      ).toBeEnabled();
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(
+        await row.findByRole("button", { name: "appsPage.desktop.start" }),
+      ).toBeEnabled();
+      expect(mocks.openNative).not.toHaveBeenCalled();
+      expect(mocks.restartCodex).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the verified launch result when a process check finishes late", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      await renderApps();
+      const row = desktopRow(chatgpt);
+      expect(await row.findByText("appsPage.desktop.notRunning")).toBeVisible();
+      const probe = deferred<{
+        installationId: string;
+        running: string;
+        message: null;
+      }>();
+      mocks.codexStatus.mockReturnValueOnce(probe.promise);
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(mocks.codexStatus).toHaveBeenCalledTimes(2);
+      fireEvent.click(
+        row.getByRole("button", { name: "appsPage.desktop.start" }),
+      );
+      expect(await row.findByText("appsPage.desktop.running")).toBeVisible();
+      await act(async () =>
+        probe.resolve({
+          installationId: "native",
+          running: "notRunning",
+          message: null,
+        }),
+      );
+      expect(
+        row.getByRole("button", { name: "appsPage.desktop.restart" }),
+      ).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers the terminal connection message when the completion event is missed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      await renderApps();
+      const row = desktopRow(chatgpt);
+      fireEvent.click(
+        await row.findByRole("button", {
+          name: "appsPage.desktop.openWithCrs",
+        }),
+      );
+      expect(
+        await row.findByText("appsPage.desktop.connection.starting"),
+      ).toBeVisible();
+      mocks.codexConnection.mockResolvedValue({
+        installationId: "native",
+        phase: "disconnected",
+        message: "The desktop connection closed.",
+        revision: 3,
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(
+        await row.findByText("The desktop connection closed."),
+      ).toBeVisible();
+      expect(
+        row.getByRole("button", { name: "appsPage.desktop.openWithCrs" }),
+      ).toBeEnabled();
+      expect(mocks.startCodex).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("starts only the explicitly selected Codex desktop and follows its verified connection", async () => {
     statuses[chatgpt] = desktopStatus(chatgpt, {
       installations: [
