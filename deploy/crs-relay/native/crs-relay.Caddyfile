@@ -1,0 +1,42 @@
+# CloudRelay public access — the two names the relay answers.
+#
+#   remote.cloudrelay.cn        desktops dial wss://remote.cloudrelay.cn/tunnel
+#   <label>.remote.cloudrelay.cn  one per account, derived by the relay at runtime
+#
+# The per-account names do not exist until an account connects, so HTTP-01 can
+# never answer their challenge: both blocks must use DNS-01, which is why the
+# Caddy serving this file has to carry caddy-dns/cloudflare.
+#
+# Drop this file next to the main Caddyfile and pull it in with
+#     import /opt/cloudrelay-app-mirror/crs-relay.Caddyfile
+# CF_DNS_API_TOKEN comes from /etc/crs-relay/caddy.env (see README.md).
+
+remote.cloudrelay.cn {
+	tls {
+		dns cloudflare {$CF_DNS_API_TOKEN}
+		resolvers 1.1.1.1 8.8.8.8
+	}
+	# Desktops dial /tunnel here; the relay answers 404 for a hostname it did
+	# not issue, so unknown names never reach a desktop.
+	reverse_proxy 127.0.0.1:8080 {
+		# WebSocket upgrades and streamed responses both need buffering off.
+		flush_interval -1
+	}
+}
+
+*.remote.cloudrelay.cn {
+	tls {
+		dns cloudflare {$CF_DNS_API_TOKEN}
+		resolvers 1.1.1.1 8.8.8.8
+	}
+
+	# A browser must never open a tunnel. The relay's upgrader already refuses
+	# any request carrying Origin (browsers always send it), but stopping it at
+	# the edge means stray traffic never reaches the account API either.
+	@tunnel path /tunnel
+	respond @tunnel 404
+
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
+	}
+}

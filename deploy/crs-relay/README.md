@@ -4,6 +4,16 @@ CloudRelay 公网访问的服务端：桌面端拨一条出站 WSS 到 `remote.c
 relay 按账号派生 `<label>.remote.cloudrelay.cn`，把公网 HTTPS 请求沿这条隧道送回桌面。
 整个过程不在用户机器上开任何入站端口。
 
+## 两条部署路线
+
+| 路线 | 适用 | 入口 |
+| --- | --- | --- |
+| 原生二进制 + 现有 Caddy | 这台 KR 服务器（80/443 已被现有 Caddy 占用，无 Docker） | [`native/README.md`](native/README.md) |
+| Docker Compose | 一台专用、能独占 80/443 的机器 | 本文件下半部分 |
+
+两条路线用同一个 relay 二进制、同一套隧道协议、同一份 secret 语义，只是 TLS 终止的
+进程不同。
+
 ## 组成
 
 | 服务 | 作用 | 端口 |

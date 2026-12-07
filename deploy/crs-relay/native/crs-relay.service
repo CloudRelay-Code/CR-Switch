@@ -1,0 +1,29 @@
+[Unit]
+Description=CloudRelay public access relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=crs-relay
+Group=crs-relay
+# systemd reads the secret as root and hands the service a private copy, so the
+# file on disk stays 0600 root:root and the service user never needs to read it.
+LoadCredential=relay-secret:/etc/crs-relay/relay-secret
+ExecStart=/usr/local/bin/crs-relay serve --listen 127.0.0.1:8080 --public-host remote.cloudrelay.cn --relay-secret-file ${CREDENTIALS_DIRECTORY}/relay-secret
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
