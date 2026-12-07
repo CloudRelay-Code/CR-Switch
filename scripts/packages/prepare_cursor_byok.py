@@ -8,6 +8,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -86,7 +87,7 @@ def check_files(directory, target, signed_macos=False):
         raise SystemExit("Installed Cursor third-party notice differs from the project notice")
     check_architecture(exe, goos, arch)
     if signed_macos:
-        # App signing changes the Mach-O after the pre-bundle hash was recorded.
+        # Release signing may replace the signature recorded in the staging hash.
         subprocess.run(["codesign", "--verify", "--strict", exe], check=True)
     elif digest(exe) != recorded["sha256"]:
         raise SystemExit("Cursor helper checksum differs from the staged build")
@@ -147,6 +148,11 @@ def main():
             subprocess.run(["lipo", built, "-verify_arch", "x86_64", "arm64"], check=True)
         check_architecture(built, goos, arch)
         built.chmod(0o755)
+        if goos == "darwin" and sys.platform == "darwin":
+            # Tauri copies bundle resources without signing their executables.
+            subprocess.run(
+                ["/usr/bin/codesign", "--force", "--sign", "-", built], check=True
+            )
         os.replace(built, STAGE / exe)
         (STAGE / ("crs-cursor" if goos == "windows" else "crs-cursor.exe")).unlink(missing_ok=True)
         shutil.copyfile(ROOT / NOTICE, STAGE / NOTICE)
