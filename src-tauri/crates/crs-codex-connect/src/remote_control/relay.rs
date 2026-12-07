@@ -43,9 +43,18 @@ const QUEUE_FRAMES: usize = 128;
 const CHUNK: usize = 64 * 1024;
 /// 请求体上限，与 `server::MAX_UPLOAD_BYTES` 对齐；超过就回 413，不把内存吃穿。
 const MAX_REQUEST_BODY: usize = 32 * 1024 * 1024;
+/// 一条隧道上同时存在的请求上限。正常使用远到不了这个数；这里只是兜底，
+/// 免得一个出毛病的 relay（或公网上的洪泛）把桌面的任务、内存和回环连接吃满。
+const MAX_CONNECTIONS: usize = 64;
 /// 等本机服务给出响应头的上限，与 relay 的 headTimeout 一致。超时就收掉这一路，
 /// 免得本机 handler 永不响应时任务和 loopback 连接一直挂着。
 const HEAD_TIMEOUT: Duration = Duration::from_secs(120);
+/// `req` 之后等请求体收完（`end`）的上限。relay 每读一次公网请求体最多等 30 秒，
+/// 有进展的上传不会贴近这个值；它兜底的是一个停摆的 relay，免得每一路都白占着
+/// 任务、连接名额和内存无限等下去。
+const BODY_TIMEOUT: Duration = Duration::from_secs(60);
+/// 协议异常写诊断日志的最小间隔。坏掉（或恶意）的 relay 不能把日志和磁盘刷爆。
+const NOTE_INTERVAL: Duration = Duration::from_secs(30);
 
 /// 隧道的登录凭据。宿主（CR-Switch）注入：用 CloudRelay 账号的 access token 换隧道。
 #[async_trait::async_trait]
@@ -268,6 +277,7 @@ async fn relay_loop(
     let mut heartbeat = tokio::time::interval(HEARTBEAT);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_frame = Instant::now();
+    let mut last_note: Option<Instant> = None;
     let result: anyhow::Result<()> = loop {
         tokio::select! {
             message = stream.next() => {
@@ -278,43 +288,101 @@ async fn relay_loop(
                 last_frame = Instant::now();
                 match message {
                     Message::Text(text) => {
-                        let value: Value = serde_json::from_str(&text).context("relay 控制帧不是 JSON")?;
-                        match value.get("type").and_then(Value::as_str).unwrap_or_default() {
-                            "hello" => {
-                                let host = value.get("host").and_then(Value::as_str).unwrap_or_default();
-                                anyhow::ensure!(valid_host(host), "relay 分配的域名无效");
-                                *assigned.write().unwrap_or_else(|e| e.into_inner()) = host.to_ascii_lowercase();
-                                set_tunnel_status(true, None);
-                            }
-                            "req" => {
-                                let id = connection_id(&value)?;
-                                let head = RequestHead::parse(&value)?;
-                                let started = Connection::start(id, head, relay_port, assigned, frames_tx.clone());
-                                if let Some(previous) = connections.insert(id, started) {
-                                    let _ = previous.events.send(Event::Close).await;
+                        // 一个坏帧只丢它自己。这条隧道上同时挂着别的公网请求，
+                        // 不能因为一次版本不一致（未知帧、非 JSON）把它们全拆掉。
+                        match serde_json::from_str::<Value>(&text) {
+                            Err(error) => note_throttled(
+                                &mut last_note,
+                                "relay.control_frame_not_json",
+                                json!({ "error": error.to_string() }),
+                            ),
+                            Ok(value) => match value.get("type").and_then(Value::as_str).unwrap_or_default() {
+                                "hello" => {
+                                    let host = value.get("host").and_then(Value::as_str).unwrap_or_default();
+                                    // 域名无效说明对端不是我们认识的 relay；带着空域名继续跑
+                                    // 只会让每个请求都撞上 421，重连一次反而更干净。
+                                    anyhow::ensure!(valid_host(host), "relay 分配的域名无效");
+                                    *assigned.write().unwrap_or_else(|e| e.into_inner()) = host.to_ascii_lowercase();
+                                    set_tunnel_status(true, None);
                                 }
-                            }
-                            "end" => {
-                                if let Some(connection) = connections.get(&connection_id(&value)?) {
-                                    let _ = connection.events.send(Event::End).await;
+                                "req" => {
+                                    let parsed = connection_id(&value)
+                                        .and_then(|id| RequestHead::parse(&value).map(|head| (id, head)));
+                                    match parsed {
+                                        Ok((id, head)) => {
+                                            if connections.len() >= MAX_CONNECTIONS {
+                                                // 收掉这一路而不是整条隧道：别的请求还在跑。
+                                                let _ = frames_tx
+                                                    .send(control(json!({
+                                                        "type": "close",
+                                                        "connId": id,
+                                                        "reason": "这台电脑同时处理的请求太多",
+                                                    })))
+                                                    .await;
+                                            } else {
+                                                let started = Connection::start(id, head, relay_port, assigned, frames_tx.clone());
+                                                if let Some(previous) = connections.insert(id, started) {
+                                                    let _ = previous.events.send(Event::Close).await;
+                                                }
+                                            }
+                                        }
+                                        Err(error) => {
+                                            // 认得出是哪一路就只收掉那一路；认不出就丢掉这一帧。
+                                            // 以前这里 `?` 会把整条隧道连同所有在途请求一起结束：
+                                            // 任何知道公网域名的人发一个不合规的方法就能做到。
+                                            match connection_id(&value) {
+                                                Ok(id) => {
+                                                    let _ = frames_tx
+                                                        .send(control(json!({
+                                                            "type": "close",
+                                                            "connId": id,
+                                                            "reason": format!("{error:#}"),
+                                                        })))
+                                                        .await;
+                                                }
+                                                Err(_) => note_throttled(
+                                                    &mut last_note,
+                                                    "relay.malformed_request_frame",
+                                                    json!({ "error": format!("{error:#}") }),
+                                                ),
+                                            }
+                                        }
+                                    }
                                 }
-                            }
-                            "pause" => {
-                                if let Some(connection) = connections.get(&connection_id(&value)?) {
-                                    let _ = connection.events.send(Event::Pause).await;
+                                "end" => {
+                                    if let Ok(id) = connection_id(&value) {
+                                        if let Some(connection) = connections.get(&id) {
+                                            let _ = connection.events.send(Event::End).await;
+                                        }
+                                    }
                                 }
-                            }
-                            "resume" => {
-                                if let Some(connection) = connections.get(&connection_id(&value)?) {
-                                    let _ = connection.events.send(Event::Resume).await;
+                                "pause" => {
+                                    if let Ok(id) = connection_id(&value) {
+                                        if let Some(connection) = connections.get(&id) {
+                                            let _ = connection.events.send(Event::Pause).await;
+                                        }
+                                    }
                                 }
-                            }
-                            "close" => {
-                                if let Some(connection) = connections.remove(&connection_id(&value)?) {
-                                    let _ = connection.events.send(Event::Close).await;
+                                "resume" => {
+                                    if let Ok(id) = connection_id(&value) {
+                                        if let Some(connection) = connections.get(&id) {
+                                            let _ = connection.events.send(Event::Resume).await;
+                                        }
+                                    }
                                 }
-                            }
-                            other => anyhow::bail!("relay 发来未知控制帧：{other}"),
+                                "close" => {
+                                    if let Ok(id) = connection_id(&value) {
+                                        if let Some(connection) = connections.remove(&id) {
+                                            let _ = connection.events.send(Event::Close).await;
+                                        }
+                                    }
+                                }
+                                other => note_throttled(
+                                    &mut last_note,
+                                    "relay.unknown_control_frame",
+                                    json!({ "type": other }),
+                                ),
+                            },
                         }
                     }
                     Message::Binary(bytes) => {
@@ -346,6 +414,18 @@ async fn relay_loop(
     }
     writer.abort();
     result
+}
+
+/// 把一个协议异常写进诊断日志，但每 [`NOTE_INTERVAL`] 最多一次。
+///
+/// 这些帧来自 relay 服务而不是公网客户端，正常频率极低；限速只是兜底一个
+/// 坏掉的 relay——没有它，每帧一次同步写文件就能把磁盘刷满。
+fn note_throttled(last: &mut Option<Instant>, event: &str, detail: Value) {
+    if last.is_some_and(|at| at.elapsed() < NOTE_INTERVAL) {
+        return;
+    }
+    *last = Some(Instant::now());
+    let _ = crate::diagnostic_log::append_diagnostic_log(event, detail);
 }
 
 fn valid_host(host: &str) -> bool {
@@ -416,7 +496,13 @@ async fn serve_connection(
 ) -> anyhow::Result<()> {
     let mut body = Vec::new();
     loop {
-        match events.recv().await {
+        // `req` 之后迟迟等不到下一帧时不能无限等：每一路都占着一份并发名额，
+        // 停摆的 relay 能让它们全部卡死在这里。
+        let event = match tokio::time::timeout(BODY_TIMEOUT, events.recv()).await {
+            Ok(event) => event,
+            Err(_) => anyhow::bail!("请求体 {BODY_TIMEOUT:?} 内没有收完"),
+        };
+        match event {
             Some(Event::Body(bytes)) => {
                 anyhow::ensure!(body.len() + bytes.len() <= MAX_REQUEST_BODY, "请求体太大");
                 body.extend_from_slice(&bytes);
