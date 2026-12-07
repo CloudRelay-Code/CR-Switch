@@ -55,7 +55,7 @@ pub(super) async fn start(
 }
 
 #[cfg(target_os = "windows")]
-fn activate_packaged(app_user_model_id: &str, arguments: &str) -> Result<u32, String> {
+pub(crate) fn activate_packaged(app_user_model_id: &str, arguments: &str) -> Result<u32, String> {
     use windows::core::HSTRING;
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,

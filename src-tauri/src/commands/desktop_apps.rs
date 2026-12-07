@@ -1,4 +1,7 @@
-use crate::services::desktop_apps::{self, DesktopAction, DesktopAppId, DesktopStatus, Operation};
+use crate::services::desktop_apps::{
+    self, DesktopAction, DesktopAppId, DesktopStatus, NativeDesktopAction, NativeDesktopStatus,
+    Operation,
+};
 
 #[tauri::command]
 pub(crate) async fn get_desktop_app_status(
@@ -23,4 +26,25 @@ pub(crate) async fn start_desktop_app_action(
 #[tauri::command]
 pub(crate) async fn continue_desktop_app_action(operation_id: String) -> Result<Operation, String> {
     desktop_apps::continue_action(&operation_id)
+}
+
+#[tauri::command]
+pub(crate) async fn get_codex_desktop_status(
+    installation_id: String,
+) -> Result<NativeDesktopStatus, String> {
+    desktop_apps::native_status(installation_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn open_native_codex_desktop(
+    installation_id: String,
+) -> Result<NativeDesktopStatus, String> {
+    desktop_apps::native_action(installation_id, NativeDesktopAction::Open).await
+}
+
+#[tauri::command]
+pub(crate) async fn restart_codex_desktop(
+    installation_id: String,
+) -> Result<NativeDesktopStatus, String> {
+    desktop_apps::native_action(installation_id, NativeDesktopAction::Restart).await
 }

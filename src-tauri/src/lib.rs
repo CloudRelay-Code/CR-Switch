@@ -57,6 +57,17 @@ mod provider;
 mod provider_kind;
 mod proxy;
 mod services;
+
+#[cfg(windows)]
+#[doc(hidden)]
+pub fn run_registered_desktop_helper() -> Option<Result<(), String>> {
+    use services::desktop_apps::{activate_registered_desktop, ACTIVATE_REGISTERED_DESKTOP};
+    let mut args = std::env::args_os().skip(1);
+    (args.next().as_deref() == Some(std::ffi::OsStr::new(ACTIVATE_REGISTERED_DESKTOP))
+        && args.next().is_none())
+    .then(activate_registered_desktop)
+}
+
 #[cfg(all(target_os = "macos", feature = "macos-bundle-helper"))]
 pub fn macos_bundle_commit_helper() -> Result<(), String> {
     services::desktop_apps::macos_bundle_commit_helper()
@@ -1866,6 +1877,9 @@ pub fn run() {
             commands::launch_session_terminal,
             commands::get_tool_versions,
             commands::get_desktop_app_status,
+            commands::get_codex_desktop_status,
+            commands::open_native_codex_desktop,
+            commands::restart_codex_desktop,
             commands::start_desktop_app_action,
             commands::continue_desktop_app_action,
             commands::run_tool_lifecycle_action,

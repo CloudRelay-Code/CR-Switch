@@ -12,6 +12,9 @@ use std::{
 
 #[path = "linux/apt.rs"]
 mod apt;
+#[path = "linux/native.rs"]
+mod native;
+pub(crate) use native::{codex_native_close, codex_native_open, codex_native_probe};
 
 fn package(id: DesktopAppId) -> &'static str {
     match id {

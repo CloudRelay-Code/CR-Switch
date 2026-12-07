@@ -70,6 +70,7 @@ pub(crate) struct DesktopStatus {
 #[derive(Default)]
 struct Tracker {
     sequence: u64,
+    codex_action: bool,
     tasks: HashMap<DesktopAppId, Operation>,
     waiters: HashMap<String, oneshot::Sender<()>>,
     last_local: HashMap<DesktopAppId, Vec<Installation>>,
@@ -81,7 +82,9 @@ impl Tracker {
         product: DesktopAppId,
         installation_id: Option<String>,
     ) -> Result<Operation, String> {
-        if self.tasks.get(&product).is_some_and(|op| op.phase.active()) {
+        if (product == DesktopAppId::ChatgptDesktop && self.codex_action)
+            || self.tasks.get(&product).is_some_and(|op| op.phase.active())
+        {
             return Err("An operation for this desktop app is still running.".into());
         }
         self.sequence += 1;
@@ -98,6 +101,19 @@ impl Tracker {
         self.tasks.insert(product, operation.clone());
         Ok(operation)
     }
+    fn begin_codex_action(&mut self) -> Result<(), String> {
+        if self.codex_action
+            || self
+                .tasks
+                .get(&DesktopAppId::ChatgptDesktop)
+                .is_some_and(|op| op.phase.active())
+        {
+            return Err("Another operation for ChatGPT Desktop is still running.".into());
+        }
+        self.codex_action = true;
+        Ok(())
+    }
+
     fn change(
         &mut self,
         id: DesktopAppId,
@@ -127,6 +143,19 @@ impl Tracker {
 static TRACKER: LazyLock<Mutex<Tracker>> = LazyLock::new(|| Mutex::new(Tracker::default()));
 fn tracker() -> MutexGuard<'static, Tracker> {
     TRACKER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) struct CodexActionGuard;
+
+pub(crate) fn acquire_codex_action() -> Result<CodexActionGuard, String> {
+    tracker().begin_codex_action()?;
+    Ok(CodexActionGuard)
+}
+
+impl Drop for CodexActionGuard {
+    fn drop(&mut self) {
+        tracker().codex_action = false;
+    }
 }
 
 fn emit(app: &AppHandle, op: &Operation) {
@@ -703,6 +732,23 @@ mod tests {
             .change(id, &first.id, Phase::Completed, 0, None, None)
             .is_none());
     }
+    #[test]
+    fn codex_launch_and_update_exclude_each_other_until_completion() {
+        let mut state = Tracker::default();
+        let id = DesktopAppId::ChatgptDesktop;
+        let update = state.begin(id, None).unwrap();
+        assert!(state.begin_codex_action().is_err());
+        state
+            .change(id, &update.id, Phase::Completed, 0, None, None)
+            .unwrap();
+        state.begin_codex_action().unwrap();
+        assert!(state.begin_codex_action().is_err());
+        assert!(state.begin(id, None).is_err());
+        assert!(state.begin(DesktopAppId::ClaudeDesktop, None).is_ok());
+        state.codex_action = false;
+        assert!(state.begin(id, None).is_ok());
+    }
+
     #[test]
     fn a_new_mirror_version_requires_a_new_confirmation() {
         assert!(require_confirmed_version("6.1", "6.2").is_err());

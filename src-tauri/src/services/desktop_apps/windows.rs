@@ -10,6 +10,20 @@ const CLAUDE_DIRECT: &str = "Claude_pzs8sxrjxfjjc";
 const CLAUDE_STORE: &str = "AnthropicPBC.Claude_fnn82j28hfe8t";
 const CODEX: &str = "OpenAI.Codex_2p2nqsd0c76g0";
 
+#[cfg(windows)]
+#[path = "windows/lifecycle.rs"]
+mod lifecycle;
+#[cfg(windows)]
+#[path = "windows/open.rs"]
+mod open;
+#[cfg(windows)]
+#[path = "windows/probe_command.rs"]
+mod probe_command;
+#[cfg(windows)]
+pub(crate) use lifecycle::{codex_native_close, codex_native_open, codex_native_probe};
+#[cfg(windows)]
+pub(crate) use open::{activate_registered_desktop, ACTIVATE_REGISTERED_DESKTOP};
+
 #[cfg(target_os = "windows")]
 mod native {
     use super::*;
@@ -160,20 +174,42 @@ fn powershell_script(script: &str, data: &str) -> String {
     format!("{PRELUDE}\n$r = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{data}')))\ntry {{\n{script}\n}} {on_error}")
 }
 
-fn invoke(script: &str, request: &serde_json::Value) -> Result<String, String> {
+fn powershell_command(script: &str, request: &serde_json::Value) -> Result<Command, String> {
     // Both elevations use encoded *data*, never a pathname interpolated into shell syntax.
     let args = STANDARD.encode(serde_json::to_vec(request).map_err(|e| e.to_string())?);
     let source = powershell_script(script, &args);
-    let output = native::shell()?
-        .args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-EncodedCommand",
-            &encoded_command(&source),
-        ])
+    let mut command = native::shell()?;
+    command.args([
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-EncodedCommand",
+        &encoded_command(&source),
+    ]);
+    Ok(command)
+}
+
+fn invoke(script: &str, request: &serde_json::Value) -> Result<String, String> {
+    let output = powershell_command(script, request)?
         .output()
         .map_err(|e| format!("Cannot start Windows PowerShell: {e}"))?;
+    powershell_result(output)
+}
+
+fn invoke_query(script: &str, request: &serde_json::Value) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        let mut command = powershell_command(script, request)?;
+        let output = probe_command::output(&mut command, std::time::Duration::from_secs(8))?;
+        powershell_result(output)
+    }
+    #[cfg(not(windows))]
+    {
+        invoke(script, request)
+    }
+}
+
+fn powershell_result(output: std::process::Output) -> Result<String, String> {
     if !output.status.success() {
         return Err(deployment_error(&output.stderr));
     }
@@ -479,7 +515,7 @@ ConvertTo-Json -Compress @{root=[string]$p[0].InstallLocation; relative=[string]
         relative: String,
         app_id: String,
     }
-    let record: Entry = serde_json::from_str(&invoke(script, &json!({"family": CODEX}))?)
+    let record: Entry = serde_json::from_str(&invoke_query(script, &json!({"family": CODEX}))?)
         .map_err(|error| error.to_string())?;
     let parts: Vec<_> = record.relative.split(['/', '\\']).collect();
     if !Path::new(&record.root).is_absolute()
