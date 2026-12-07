@@ -57,8 +57,8 @@ impl StartupRules {
             error: issue.detail,
             reason: Some(issue.reason.to_owned()),
             kind: Some("database_recovery".into()),
-            target_path: Some(issue.target_path.display().to_string()),
-            source_path: issue.source_path.map(|p| p.display().to_string()),
+            target_path: Some(issue.location.target.display().to_string()),
+            source_path: issue.location.source.map(|p| p.display().to_string()),
             db_version: issue.db_version,
             supported_version: Some(crate::database::SCHEMA_VERSION),
             rules_unavailable: (self.unavailable && issue.reason == "unsupported_schema")
@@ -86,6 +86,7 @@ pub(crate) fn show_issue(app: &tauri::AppHandle, payload: InitErrorPayload) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::database::admission::DbLocation;
     use std::path::PathBuf;
 
     fn unsupported(reason: &'static str) -> Result<(), StartupDbIssue> {
@@ -93,8 +94,10 @@ mod tests {
             reason,
             detail: "test".into(),
             path: PathBuf::from("/source/db"),
-            source_path: Some(PathBuf::from("/source/db")),
-            target_path: PathBuf::from("/target/db"),
+            location: Box::new(DbLocation {
+                source: Some(PathBuf::from("/source/db")),
+                target: PathBuf::from("/target/db"),
+            }),
             db_version: Some(31),
         })
     }

@@ -348,6 +348,11 @@ describe("App integration with MSW", () => {
   });
 
   it("keeps the provider switch error and offers the author's WeChat ID", async () => {
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
     server.use(
       http.post("http://tauri.local/switch_provider", () =>
         HttpResponse.text("cannot write client config", { status: 500 }),
@@ -355,19 +360,21 @@ describe("App integration with MSW", () => {
     );
     const { default: App } = await import("@/App");
     renderApp(App);
-    fireEvent.click(await screen.findByText("switch", {}, { timeout: 10000 }));
-
-    await waitFor(
-      () => {
-        const [title, options] = toastErrorMock.mock.lastCall ?? [];
-        expect(title).toBe("切换失败");
-        expect(options.description).toContain("cannot write client config");
-        expect(options.description).toContain("wyhh233");
-        expect(options.action.label).toBe("复制");
-      },
-      { timeout: 10000 },
+    await waitFor(() =>
+      expect(screen.getByTestId("current-provider")).toHaveTextContent(
+        /^claude-1$/,
+      ),
     );
-  }, 30000);
+    fireEvent.click(await screen.findByRole("button", { name: "switch" }));
+
+    await waitFor(() => {
+      const [title, options] = toastErrorMock.mock.lastCall ?? [];
+      expect(title).toBe("切换失败");
+      expect(options.description).toContain("cannot write client config");
+      expect(options.description).toContain("wyhh233");
+      expect(options.action.label).toBe("复制");
+    });
+  }, 15_000);
 
   it("covers basic provider flows via real hooks", async () => {
     const { default: App } = await import("@/App");
