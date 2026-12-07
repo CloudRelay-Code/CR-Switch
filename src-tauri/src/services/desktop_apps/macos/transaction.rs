@@ -402,6 +402,7 @@ fn recover_locked(
 }
 
 #[cfg(any(feature = "macos-bundle-helper", test))]
+#[allow(dead_code)]
 pub(super) fn recover_as_admin(id: DesktopAppId) -> Result<Installation> {
     let root = Path::new("/Applications");
     if unsafe { libc::geteuid() } != 0 {
@@ -448,6 +449,7 @@ impl Work {
     }
 
     #[cfg(any(feature = "macos-bundle-helper", test))]
+    #[allow(dead_code)]
     pub(super) fn begin_protected(id: DesktopAppId, name: &str) -> Result<Self> {
         let root = Path::new("/Applications");
         if unsafe { libc::geteuid() } != 0 {
