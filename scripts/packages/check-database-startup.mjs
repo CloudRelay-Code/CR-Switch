@@ -446,7 +446,13 @@ try {
     runFixture("verify-v29", cc);
     console.log("The prior client opened the same v29 database");
   }
-  rmSync(root, { recursive: true, force: true });
+  // WebView2 can keep files open briefly after the desktop process exits.
+  rmSync(root, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
 } catch (error) {
   console.error("Startup fixture retained at " + root);
   throw error;
