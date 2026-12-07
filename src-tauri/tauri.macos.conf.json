@@ -1,6 +1,6 @@
 {
   "build": {
-    "beforeBuildCommand": "python3 scripts/packages/prepare_gateway.py && pnpm run build:renderer && bash scripts/packages/prepare-macos-desktop-helpers.sh"
+    "beforeBuildCommand": "pnpm run build:renderer && bash scripts/packages/prepare-macos-desktop-helpers.sh"
   },
   "bundle": {
     "resources": {

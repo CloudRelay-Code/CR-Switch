@@ -1,0 +1,12 @@
+!define CRS_LICENSE_DIR "${__FILEDIR__}\..\.."
+
+!macro NSIS_HOOK_POSTINSTALL
+  SetOutPath "$INSTDIR"
+  File "${CRS_LICENSE_DIR}\LICENSE"
+  File "${CRS_LICENSE_DIR}\THIRD_PARTY_NOTICES.md"
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
+!macroend

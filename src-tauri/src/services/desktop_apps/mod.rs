@@ -61,3 +61,16 @@ pub(crate) use operations::{
 };
 #[cfg(all(target_os = "macos", feature = "macos-bundle-helper"))]
 pub(crate) use platform::macos_bundle_commit_helper;
+
+/// Re-resolved from the current user's installed applications on every desktop attachment.
+#[derive(Clone, Debug)]
+pub(crate) struct CodexInstallation {
+    pub app_dir: std::path::PathBuf,
+    pub executable: std::path::PathBuf,
+    #[cfg(target_os = "windows")]
+    pub app_user_model_id: String,
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) use platform::codex_socket_owner;
+pub(crate) use platform::{codex_installation, codex_is_running};

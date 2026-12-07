@@ -160,7 +160,7 @@ pub fn same_value(left: &Value, right: &Value) -> bool {
 }
 
 /// 原位替换时沿用旧条目的空白、注释和表的位置，替换后这一行（这张表）不挪动。
-fn keep_layout(old: &Item, new: &mut Item) {
+pub(crate) fn keep_layout(old: &Item, new: &mut Item) {
     match (old, new) {
         (Item::Value(old), Item::Value(new)) => *new.decor_mut() = old.decor().clone(),
         (Item::Table(old), Item::Table(new)) => {

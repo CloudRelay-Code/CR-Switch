@@ -219,6 +219,12 @@ export function useSettings(): UseSettingsResult {
 
         // 保存到配置文件
         await saveMutation.mutateAsync(payload);
+        // 本窗口确认自动保存后，目录输入回到服务端已保存的值。
+        updateSettings(
+          sanitizeDirectoryFields(
+            queryClient.getQueryData<Settings>(["settings"]) ?? payload,
+          ),
+        );
 
         // 如果开机自启状态改变，调用系统 API
         if (
@@ -304,7 +310,15 @@ export function useSettings(): UseSettingsResult {
         throw error;
       }
     },
-    [data, queryClient, saveMutation, settings, syncClaudePluginIfChanged, t],
+    [
+      data,
+      queryClient,
+      saveMutation,
+      settings,
+      syncClaudePluginIfChanged,
+      t,
+      updateSettings,
+    ],
   );
 
   // 完整保存设置（用于 Advanced 标签页的手动保存）

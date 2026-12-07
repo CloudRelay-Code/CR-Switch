@@ -1262,6 +1262,8 @@ async fn handle_responses_for_app(
     let method = parts.method.clone();
     let uri = parts.uri;
     let mut headers = parts.headers;
+    let codex_client = matches!(app_type, AppType::Codex)
+        && crate::codex_desktop::enhancements::proxy::is_codex_client(&headers);
     let extensions = parts.extensions;
     let body_bytes = read_request_body_limited(req_body, MAX_REQUEST_BODY_BYTES).await?;
     let body_bytes = decode_codex_request_body(&mut headers, body_bytes)?;
@@ -1327,78 +1329,92 @@ async fn handle_responses_for_app(
     ctx.provider = result.provider;
     let response = result.response;
 
-    if codex_upstream_format == Some(CodexUpstreamFormat::Anthropic) {
-        return handle_codex_anthropic_to_responses_transform(
-            response,
-            &ctx,
-            &state,
-            is_stream,
-            connection_guard,
-            codex_tool_context,
-        )
-        .await;
-    }
-
-    if codex_upstream_format == Some(CodexUpstreamFormat::ChatCompletions) {
-        return handle_codex_chat_to_responses_transform(
-            response,
-            &ctx,
-            &state,
-            is_stream,
-            connection_guard,
-            codex_tool_context,
-        )
-        .await;
-    }
-
-    // 原生 Responses 第三方的压缩回合：上游只会回普通消息，补上 Codex 要的那个
-    // compaction 条目（请求侧已在 forwarder 改成摘要回合，见 `codex_compaction`）。
-    // 压缩回合不带工具，没有要还原的函数名，所以排在 xAI 改写之前。
-    if compaction_request
-        && matches!(app_type, AppType::Codex)
-        && !super::providers::is_codex_official_provider(&ctx.provider)
-    {
-        return handle_codex_native_compaction_response(response, &ctx, &state, connection_guard)
+    let third_party = !super::providers::is_codex_official_provider(&ctx.provider);
+    let processed = async {
+        if codex_upstream_format == Some(CodexUpstreamFormat::Anthropic) {
+            return handle_codex_anthropic_to_responses_transform(
+                response,
+                &ctx,
+                &state,
+                is_stream,
+                connection_guard,
+                codex_tool_context,
+            )
             .await;
-    }
+        }
 
-    // Native Responses passthrough to a strict gateway (xAI): restore flattened
-    // function-call names *and* rewrite whole-float tool arguments. The integer
-    // rewrite must run even when the request had no namespace tools.
-    if super::providers::provider_needs_responses_namespace_flatten(
-        &ctx.provider,
-        ctx.outbound_model.as_deref(),
-    ) {
-        return handle_codex_xai_native_responses_rewrite(
+        if codex_upstream_format == Some(CodexUpstreamFormat::ChatCompletions) {
+            return handle_codex_chat_to_responses_transform(
+                response,
+                &ctx,
+                &state,
+                is_stream,
+                connection_guard,
+                codex_tool_context,
+            )
+            .await;
+        }
+
+        // 原生 Responses 第三方的压缩回合：上游只会回普通消息，补上 Codex 要的那个
+        // compaction 条目（请求侧已在 forwarder 改成摘要回合，见 `codex_compaction`）。
+        // 压缩回合不带工具，没有要还原的函数名，所以排在 xAI 改写之前。
+        if compaction_request
+            && matches!(app_type, AppType::Codex)
+            && !super::providers::is_codex_official_provider(&ctx.provider)
+        {
+            return handle_codex_native_compaction_response(
+                response,
+                &ctx,
+                &state,
+                connection_guard,
+            )
+            .await;
+        }
+
+        // Native Responses passthrough to a strict gateway (xAI): restore flattened
+        // function-call names *and* rewrite whole-float tool arguments. The integer
+        // rewrite must run even when the request had no namespace tools.
+        if super::providers::provider_needs_responses_namespace_flatten(
+            &ctx.provider,
+            ctx.outbound_model.as_deref(),
+        ) {
+            return handle_codex_xai_native_responses_rewrite(
+                response,
+                &ctx,
+                &state,
+                connection_guard,
+                namespace_restore_map,
+            )
+            .await;
+        }
+
+        if super::providers::provider_needs_responses_late_arguments_repair(&ctx.provider) {
+            return handle_codex_late_arguments_repair(
+                response,
+                &ctx,
+                &state,
+                is_stream,
+                connection_guard,
+            )
+            .await;
+        }
+
+        process_response(
             response,
             &ctx,
             &state,
-            connection_guard,
-            namespace_restore_map,
-        )
-        .await;
-    }
-
-    if super::providers::provider_needs_responses_late_arguments_repair(&ctx.provider) {
-        return handle_codex_late_arguments_repair(
-            response,
-            &ctx,
-            &state,
+            &CODEX_PARSER_CONFIG,
             is_stream,
             connection_guard,
         )
-        .await;
+        .await
     }
-
-    process_response(
-        response,
-        &ctx,
-        &state,
-        &CODEX_PARSER_CONFIG,
-        is_stream,
-        connection_guard,
-    )
-    .await
+    .await?;
+    Ok(crate::codex_desktop::enhancements::proxy::decorate(
+        processed,
+        codex_client,
+        third_party,
+    ))
 }
 
 /// 在上游 SSE 里补发或改写事件的流式响应：响应体和上游的不一样长了，除了逐跳头还要去掉

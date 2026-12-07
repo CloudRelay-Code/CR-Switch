@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="CrsLicenses" Guid="F7F55253-B30B-4D7C-8EAC-106EDF345991">
+        <RegistryValue Root="HKCU" Key="Software\cloudrelay\CR-Switch" Name="Licenses"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <File Id="CrsLicense" Source="$(sys.SOURCEFILEDIR)..\..\LICENSE" />
+        <File Id="CrsThirdPartyNotices" Source="$(sys.SOURCEFILEDIR)..\..\THIRD_PARTY_NOTICES.md" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

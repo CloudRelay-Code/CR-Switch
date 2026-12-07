@@ -8,8 +8,7 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000",
     "beforeDevCommand": "pnpm run dev:renderer",
-    "beforeBuildCommand": "python3 scripts/packages/prepare_gateway.py && pnpm run build:renderer",
-    "beforeBundleCommand": "python3 scripts/packages/prepare_gateway.py --verify"
+    "beforeBuildCommand": "pnpm run build:renderer"
   },
   "app": {
     "macOSPrivateApi": true,
@@ -39,7 +38,8 @@
   },
   "bundle": {
     "active": true,
-    "resources": { "target/cr-code-bundle/": "gateway/" },
+    "license": "AGPL-3.0-only",
+    "resources": { "../LICENSE": "LICENSE", "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md" },
     "targets": "all",
     "createUpdaterArtifacts": false,
     "icon": [

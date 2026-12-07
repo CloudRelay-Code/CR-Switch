@@ -493,6 +493,9 @@ pub(crate) const LANGUAGES: &[&str] = &["zh", "zh-TW", "en", "de", "ja", "ko", "
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    /// Device-local preferences shared by the Codex desktop and CRS. Dedicated field updates own this map.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub codex_desktop_enhancements: std::collections::BTreeMap<String, serde_json::Value>,
     // ===== 设备级 UI 设置 =====
     #[serde(default = "default_show_in_tray")]
     pub show_in_tray: bool,
@@ -801,6 +804,7 @@ impl Default for AppSettings {
             check_tool_updates_on_startup: false,
             auto_update_enabled: false,
             native_tray_menu: false,
+            codex_desktop_enhancements: Default::default(),
             preserve_codex_official_auth_on_switch: false,
             codex_quota_protection: CodexQuotaProtection::default(),
             codex_proxy_without_official_login: false,
@@ -1178,6 +1182,7 @@ pub fn update_settings(mut new_settings: AppSettings) -> Result<(), AppError> {
     new_settings.normalize_paths();
     // 写文件也在写锁内，并发保存时文件和内存的先后顺序一致。
     let mut guard = write_settings();
+    new_settings.codex_desktop_enhancements = guard.codex_desktop_enhancements.clone();
     save_settings_file(&new_settings)?;
     *guard = new_settings;
     Ok(())
@@ -1194,6 +1199,14 @@ where
     save_settings_file(&next)?;
     *guard = next;
     Ok(())
+}
+
+pub(crate) fn set_desktop_enhancement(key: &str, value: serde_json::Value) -> Result<(), AppError> {
+    mutate_settings(|settings| {
+        settings
+            .codex_desktop_enhancements
+            .insert(key.to_owned(), value);
+    })
 }
 
 pub fn is_codex_third_party_history_provider_bucket_migrated() -> bool {

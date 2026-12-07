@@ -33,11 +33,13 @@ check_desktop_helper() {
     codesign --verify --strict "$dir/BinaryDelta"
 }
 check_desktop_helper "$app"
-gateway="$app/Contents/Resources/gateway/cr-code"
-test -x "$gateway"
-lipo "$gateway" -verify_arch x86_64 arm64
-codesign --force --sign - "$gateway"
-"$gateway" --version
+check_licenses() {
+    local resources="$1/Contents/Resources"
+    cmp LICENSE "$resources/LICENSE"
+    cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
+    test ! -e "$resources/gateway"
+}
+check_licenses "$app"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
@@ -80,7 +82,7 @@ verify_coexistence() {
     test "$(get_plist :CFBundleIdentifier "$installed/Contents/Info.plist")" = com.cloudrelay.crswitch
     check_desktop_helper "$installed"
     codesign --verify --deep --strict "$installed"
-    lipo "$installed/Contents/Resources/gateway/cr-code" -verify_arch x86_64 arm64
+    check_licenses "$installed"
     osascript -e 'tell application "System Events" to delete login item "CC Switch"'
     python3 scripts/packages/verify.py verify
     sudo rm -rf "$legacy"
@@ -114,6 +116,7 @@ ditto -x -k "$prefix.zip" "$zip_stage"
 cmp "$installed/Contents/MacOS/$exe" "$zip_stage/$name/Contents/MacOS/$exe"
 check_desktop_helper "$installed"
 check_desktop_helper "$zip_stage/$name"
+check_licenses "$zip_stage/$name"
 codesign --verify --deep --strict "$installed"
 codesign --verify --deep --strict "$zip_stage/$name"
 
