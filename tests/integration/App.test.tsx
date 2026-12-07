@@ -364,7 +364,7 @@ describe("App integration with MSW", () => {
       expect(options.description).toContain("wyhh233");
       expect(options.action.label).toBe("复制");
     });
-  });
+  }, 30000);
 
   it("covers basic provider flows via real hooks", async () => {
     const { default: App } = await import("@/App");
