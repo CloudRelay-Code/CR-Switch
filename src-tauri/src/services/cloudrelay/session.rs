@@ -530,6 +530,21 @@ impl CloudRelayService {
         Ok(access)
     }
 
+    /// 强制换一枚新的 access token，不等它自然过期。
+    ///
+    /// 隧道被 relay 以 401 拒绝时用它：那说明账户服务端已经不认手里这枚令牌了
+    /// （提前吊销、服务器换了签名密钥），继续拿同一枚重试只会一直被拒。
+    /// 没登录返回 SessionExpired；没有 refresh token 的会话也只能报 SessionExpired。
+    pub(crate) async fn force_refresh_access_token(&self) -> Result<String, CloudRelayError> {
+        self.restore().await;
+        let (revision, previous) = {
+            let state = self.state();
+            let session = state.session.as_ref().ok_or(CloudRelayError::SessionExpired)?;
+            (state.revision, session.access.clone())
+        };
+        self.refresh_access(revision, &previous).await
+    }
+
     pub(crate) async fn sync_keys(&self) -> Result<(), CloudRelayError> {
         if self.restore().await && self.state().session.is_some() {
             return Ok(());

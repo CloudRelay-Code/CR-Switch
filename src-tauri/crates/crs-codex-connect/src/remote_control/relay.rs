@@ -35,6 +35,9 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(75);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
+/// 一条隧道维持到这个时长，才认为退避可以清零。比 CONNECT_TIMEOUT 长，
+/// 保证“连上又被立刻关掉”不会被误判成健康连接。
+const STABLE_AFTER: Duration = Duration::from_secs(60);
 /// 单路响应在内存里最多攒这么多帧再断（一帧 64 KiB，128 帧约 8 MiB）。
 const QUEUE_FRAMES: usize = 128;
 const CHUNK: usize = 64 * 1024;
@@ -100,11 +103,23 @@ pub fn tunnel_status() -> TunnelStatus {
 pub fn spawn_supervisor(relay_port: u16, assigned: Arc<RwLock<String>>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut backoff = BACKOFF_MIN;
+        // 宿主机注入凭据和启动公网入口是两条并发路径。取不到凭据不代表这台机器
+        // 永远没有账号，只代表注入还没完成（或宿主正在重启服务），所以这里退避
+        // 重试，而不是直接结束循环——之前 return 掉会让公网访问在本进程里再也起不来。
+        let mut missing = 0u32;
         loop {
             let Some(credentials) = credentials() else {
-                set_tunnel_status(false, Some("请先在 CR-Switch 登录 CloudRelay".into()));
-                return;
+                missing += 1;
+                set_tunnel_status(false, Some("正在等待 CloudRelay 登录…".into()));
+                if missing == 1 {
+                    // 只在第一次说清楚，后面静默退避，别把状态栏刷成日志。
+                    tokio::time::sleep(BACKOFF_MIN).await;
+                } else {
+                    tokio::time::sleep(BACKOFF_MAX).await;
+                }
+                continue;
             };
+            missing = 0;
             let token = {
                 match credentials.access_token().await {
                     Ok(token) => token,
@@ -118,20 +133,24 @@ pub fn spawn_supervisor(relay_port: u16, assigned: Arc<RwLock<String>>) -> tokio
             };
             let url = tunnel_url();
             set_tunnel_status(false, Some("正在连接 CloudRelay…".into()));
+            let started = std::time::Instant::now();
             match run_tunnel(&url, &token, relay_port, &assigned).await {
                 Ok(()) => {
                     // 正常断开也要退避：既不给 relay 造成重连风暴，也保证旧页面在这段时间里确实失效。
                     end_session(&assigned, Some("与 CloudRelay 的连接断开了，正在重连…".into()));
-                    backoff = BACKOFF_MIN;
+                    // 只有维持够久才算“这条链路是健康的”，才值得把退避清零。刚连上
+                    // 就被关掉（relay 侧换主、令牌配额不足等）继续从 1 秒重试，等于把
+                    // 一次持续故障变成每分钟一次的重连。
+                    backoff = if started.elapsed() >= STABLE_AFTER { BACKOFF_MIN } else { (backoff * 2).min(BACKOFF_MAX) };
                     tokio::time::sleep(backoff).await;
                 }
                 Err(rejection) if rejection.rejected => {
-                    // 令牌过期：让宿主机那边刷新一次，立刻重连；刷不出来按普通错误退避。
-                    let refreshed = credentials.refresh().await.is_ok();
+                    // 令牌被拒：让宿主机尝试刷新一次，但**无论如何都要退避**。
+                    // 宿主机拿到的往往就是同一枚令牌（浏览器登录态还要等用户重登），
+                    // 刷新“成功”不代表令牌换了；之前在这里直接 continue 会变成
+                    // 每秒一次的重连风暴，把 relay 的握手限流打满后只剩 429。
+                    let _ = credentials.refresh().await;
                     end_session(&assigned, Some(rejection.message.clone()));
-                    if refreshed {
-                        continue;
-                    }
                     tokio::time::sleep(backoff).await;
                     backoff = (backoff * 2).min(BACKOFF_MAX);
                 }
@@ -213,7 +232,11 @@ async fn run_tunnel(
             let status = response.status().as_u16();
             return Err(TunnelFailure {
                 message: match status {
-                    401 | 403 => "CloudRelay 拒绝了这次连接，登录可能已过期".to_string(),
+                    401 => "CloudRelay 拒绝了这次连接，登录可能已过期".to_string(),
+                    // 403 是 server 侧的拒绝（公网入口未开通、账号被限），重新登录不会好，
+                    // 提示去登录只会把人引到错的方向。
+                    403 => "CloudRelay 不允许这台电脑建立隧道，请在 CloudRelay 后台检查账号状态".to_string(),
+                    429 => "CloudRelay 限流了，稍后自动重试".to_string(),
                     _ => format!("CloudRelay 暂时不可用（HTTP {status}）"),
                 },
                 rejected: matches!(status, 401 | 403),
@@ -599,6 +622,7 @@ async fn read_response_head(
         .collect();
     Ok(Some((status, headers)))
 }
+#[cfg(test)]
 mod tests {
     use super::*;
 

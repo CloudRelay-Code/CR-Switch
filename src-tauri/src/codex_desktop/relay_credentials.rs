@@ -41,8 +41,10 @@ impl RelayCredentials for CloudRelayCredentials {
 
     async fn refresh(&self) -> anyhow::Result<()> {
         let service = self.service().ok_or_else(|| anyhow::anyhow!("CR-Switch 尚未就绪"))?;
+        // 必须真的换一枚：relay 已经拒过一次，再拿同一枚去连只是重复一次 401。
+        // current_access_token() 在令牌尚未临近过期时原样返回，等于什么都没做。
         service
-            .current_access_token()
+            .force_refresh_access_token()
             .await
             .map(|_| ())
             .map_err(|error| anyhow::anyhow!("{}", explain(error)))
