@@ -107,19 +107,23 @@ journalctl -u cloudrelay-download-web -f | grep -i 'certificate obtained'
 
 ## 验收
 
+一条命令跑完所有检查（任何一项不符会打印 FAIL 并以非零码退出）：
+
 ```sh
-curl -fsS https://remote.cloudrelay.cn/healthz                                  # 期待 ok
-# 裸域必须放行 /tunnel：桌面就是拨这里。不带协议头访问，relay 回 400。
-curl -sS -o /dev/null -w '%{http_code}\n' https://remote.cloudrelay.cn/tunnel   # 期待 400
-# 账号子域的形状是 16 位小写 hex（HMAC-SHA256 的前 8 字节）。用合法形状验证两条路径：
+sh deploy/crs-relay/native/acceptance.sh
+```
+
+它覆盖：`/healthz`、`/tunnel` 的 400/405/401 三条鉴权分支、合法标签的 404 与 502、
+非法标签的 404、两张证书的 SAN，以及同一台 Caddy 上的邻居站点仍然 200。
+
+手动核对其中最关键的两条：
+
+```sh
 LEGAL=0123456789abcdef
 # 合法形状 + /tunnel：Caddy 层直接 404，浏览器永远打不开隧道。
 curl -sS -o /dev/null -w '%{http_code}\n' "https://$LEGAL.remote.cloudrelay.cn/tunnel"   # 期待 404
 # 合法形状 + 根路径：进了 relay 的 registry，没有这台电脑的隧道，502。
 curl -sS -o /dev/null -w '%{http_code}\n' "https://$LEGAL.remote.cloudrelay.cn/"         # 期待 502
-
-# 长度或字符不对的标签连 relay 都不进，直接 404。
-curl -sS -o /dev/null -w '%{http_code}\n' https://probe.remote.cloudrelay.cn/            # 期待 404
 ```
 
 `502` 和 `404` 的区别就是「这台电脑不在线」和「这个地址根本不存在」，两者不能混。
