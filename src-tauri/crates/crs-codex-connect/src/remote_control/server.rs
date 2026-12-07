@@ -273,8 +273,6 @@ pub fn required_role(method: &str, segments: &[&str]) -> Role {
     match (method, segments) {
         // 浏览电脑上的文件夹：新建会话选目录用，和新建会话同一档。
         ("GET", ["fs", ..]) => Role::Message,
-        // 桌面镜像能操作 Codex 的一切（设置、审批……），只给完全控制。
-        ("GET", ["mirror"]) => Role::Full,
         ("GET", _) => Role::View,
         // 标记加加的消息已读：只读设备也能看加加。
         ("POST", ["jiajia", "read"]) => Role::View,
@@ -364,21 +362,6 @@ async fn handle_connection<S: Connection>(mut stream: S, peer: SocketAddr, conte
     }
     if segments.as_slice() == ["jiajia", "stream"] && request.header("upgrade").is_some_and(|value| value.eq_ignore_ascii_case("websocket")) {
         return stream_jiajia(stream, &request, context, principal).await;
-    }
-    if segments.as_slice() == ["mirror"] {
-        if !request.header("upgrade").is_some_and(|value| value.eq_ignore_ascii_case("websocket")) {
-            return write_json(&mut stream, 400, &json!({ "ok": false, "error": "桌面镜像要用 WebSocket 连接" })).await;
-        }
-        let socket = upgrade_websocket(stream, &request).await?;
-        let _ = crate::diagnostic_log::append_diagnostic_log("remote_control.mirror_started", json!({ "by": principal.describe() }));
-        let result = super::mirror::run(socket, context.service.debug_port(), || {
-            principal.current_role().is_some_and(|role| role >= Role::Full)
-        }).await;
-        let _ = crate::diagnostic_log::append_diagnostic_log(
-            "remote_control.mirror_stopped",
-            json!({ "by": principal.describe(), "error": result.as_ref().err().map(|error| error.to_string()) }),
-        );
-        return Ok(());
     }
     if !principal.current_role().is_some_and(|role| role >= required_role(&request.method, &segments)) {
         return write_json(&mut stream, 403, &json!({"ok":false,"error":"设备授权已更新"})).await;

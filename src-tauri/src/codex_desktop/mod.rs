@@ -81,11 +81,6 @@ async fn handle_request(
             "weixinDesktopSyncRevision": enhancements::weixin_sync_generation(&crate::settings::get_settings())
                 .and_then(|generation| crs_codex_connect::desktop_sync_revision().map(|revision| format!("{generation:x}/{revision}"))),
         })),
-        "/panel/visibility" if !manager => {
-            let visible = payload["visible"].as_bool().ok_or("管理页状态无效。")?;
-            crs_codex_connect::set_management_visible(visible);
-            Ok(json!({"status": "ok"}))
-        }
         "/weixin-desktop-sync" => {
             // A switch may have been turned off since the previous status reply.
             if enhancements::weixin_sync_generation(&crate::settings::get_settings()).is_some() {

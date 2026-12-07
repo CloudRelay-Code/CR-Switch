@@ -15,7 +15,6 @@ const defaultRequest = async (
   route: string,
   input: Record<string, unknown>,
 ) => {
-  if (route === "/panel/visibility") return { status: "ok" };
   if (route === "/providers/list") {
     return {
       status: "ok",
@@ -110,34 +109,12 @@ it("opens the manager mobile route without reading provider records", async () =
   );
 });
 
-it("requires a fresh mirror-visibility acknowledgement after a failed panel open", async () => {
-  request.mockRejectedValueOnce(new Error("offline"));
+it("opens the panel without asking the backend for a visibility acknowledgement", async () => {
   desktop.__crsDesktopOpenPanel();
-  expect(
-    await screen.findByText("无法连接 CR-Switch 本地后端。"),
-  ).toBeVisible();
+  await screen.findByText("Desktop model");
   expect(request).not.toHaveBeenCalledWith(
-    "/providers/list",
+    "/panel/visibility",
     expect.anything(),
-  );
-  let acknowledge!: () => void;
-  request.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        acknowledge = () => resolve({ status: "ok" });
-      }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "微信连接" }));
-  await waitFor(() => expect(acknowledge).toBeDefined());
-  expect(request).not.toHaveBeenCalledWith(
-    "/weixin-connect",
-    expect.anything(),
-  );
-  acknowledge();
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith("/weixin-connect", {
-      action: "state",
-    }),
   );
 });
 

@@ -8,7 +8,7 @@ RENDERER = Path(__file__).resolve().parents[2] / "src-tauri/src/codex_desktop/re
 
 
 class PanelInput(unittest.TestCase):
-    def test_management_waits_for_local_input_and_visibility(self):
+    def test_management_keeps_native_input_isolated(self):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=playwright.chromium.executable_path)
             page = browser.new_page()
@@ -35,9 +35,6 @@ class PanelInput(unittest.TestCase):
               window.requests = [];
               window.__crsDesktopRequest = async (route, payload) => {
                 requests.push([route, payload]);
-                if (route === '/panel/visibility' && payload.visible) {
-                  await new Promise(resolve => { window.acknowledgeVisibility = resolve; });
-                }
                 return {status:'ok'};
               };
             """)
@@ -57,18 +54,18 @@ class PanelInput(unittest.TestCase):
             entry = page.get_by_role("button", name="CR-Switch", exact=True)
             entry.wait_for()
 
+            # An untrusted script click must not open the controller; a real user click must.
             entry.evaluate("button => button.click()")
-            self.assertEqual(isolated("requests.filter(([r,p]) => r === '/panel/visibility' && p.visible).length"), 0)
-            entry.click()
-            self.assertEqual(isolated("requests.filter(([r,p]) => r === '/panel/visibility' && p.visible).length"), 1)
             self.assertEqual(page.locator("#crs-desktop-panel").count(), 0)
-            page.locator("#plugins").click()
-            isolated("acknowledgeVisibility()")
             self.assertEqual(isolated("opens"), 0)
+            entry.click()
+            page.locator("#crs-desktop-panel").wait_for()
+            self.assertEqual(isolated("opens"), 1)
+            page.locator("#plugins").click()
+            page.locator("#crs-desktop-panel").wait_for(state="detached")
 
             entry.focus()
             page.keyboard.press("Enter")
-            isolated("acknowledgeVisibility()")
             check = page.get_by_role("checkbox", name="Enable")
             check.wait_for()
             check.evaluate("element => element.click()")
@@ -85,8 +82,7 @@ class PanelInput(unittest.TestCase):
             page.locator("#plugins").evaluate("element => element.click()")
             self.assertEqual(page.locator("#crs-desktop-panel").count(), 1)
             page.locator("#plugins").click()
-            page.locator("#crs-desktop-panel").wait_for(state="detached")
-            self.assertFalse(isolated("requests.filter(([r]) => r === '/panel/visibility').at(-1)[1].visible"))
+            self.assertFalse(isolated("requests.some(([r]) => r === '/panel/visibility')"))
             browser.close()
 
 

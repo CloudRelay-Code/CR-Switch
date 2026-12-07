@@ -342,47 +342,15 @@ test("reports only a successful backend round trip, drops the green dot after th
   expect(desktop.__crsDesktopRequest).toHaveBeenCalledTimes(calls);
 });
 
-test("a health response arriving during panel opening cannot unpause the desktop mirror", async () => {
-  document.body.innerHTML = '<aside class="app-shell-left-panel"><nav><button>Plugins</button></nav></aside>';
-  let complete!: (status: { status: string }) => void;
-  let opening = false;
-  const request = vi.fn();
-  desktop.__crsDesktopRequest = request;
-  request.mockImplementation((route) => {
-    if (route === "/backend/status") return new Promise((resolve) => { complete = resolve; });
-    return Promise.resolve({ status: "ok" });
-  });
-  const showNative = vi.fn(async () => {
-    if (!opening) await desktop.__crsDesktopRequest("/panel/visibility", { visible: false });
-  });
-  Object.assign(desktop, { __crsDesktopShowNativeSurface: showNative });
-  desktop.__crsDesktopOpenPanel = vi.fn(() => {
-    opening = true;
-    void desktop.__crsDesktopRequest("/panel/visibility", { visible: true });
-  });
-  try {
-    mount();
-    getEntry().click();
-    complete({ status: "ok" });
-    await scan();
-    expect(showNative).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledWith("/panel/visibility", { visible: true });
-    expect(request).not.toHaveBeenCalledWith("/panel/visibility", { visible: false });
-  } finally {
-    Reflect.deleteProperty(desktop, "__crsDesktopShowNativeSurface");
-  }
-});
-
-test("a native thread click cancels an open waiting for its backend acknowledgement", () => {
+test("a native thread click while the panel is closed leaves navigation alone", () => {
   const h = harness();
   h.install();
   h.setPage(false);
-  Object.assign(h.context.window, { __crsManagementPanel: { isOpening: () => true } });
   const thread = new Element();
   thread.thread = true;
   const event = h.click(thread);
   assert.equal(event.prevented, false);
-  assert.deepEqual(h.counts(), { closes: 1, navigations: 0 });
+  assert.deepEqual(h.counts(), { closes: 0, navigations: 0 });
 });
 
 test("the native back control retains a dirty provider form when its user cancels", () => {

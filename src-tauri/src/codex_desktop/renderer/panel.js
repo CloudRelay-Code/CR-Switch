@@ -10,9 +10,6 @@
   let currentPage;
   let pendingDialog;
   let generation = 0;
-  let visibility = Promise.resolve();
-  let requestedOpen = false;
-  let acknowledged = false;
 
   // The Codex page and the isolated controller share DOM nodes. Only Chromium's
   // native input may open the local controller or activate one of its controls.
@@ -63,14 +60,6 @@
   const mobileManager = !inCodex && document.body.hasAttribute("data-crs-mobile-settings");
   const sidebarSelector = ".app-shell-left-panel, nav[data-app-navigation-rail]";
 
-  function signalVisibility(visible) {
-    if (mobileManager) return Promise.resolve();
-    visibility = visibility.catch(() => {}).then(() =>
-      window.__crsDesktopRequest("/panel/visibility", { visible })
-    );
-    return visibility;
-  }
-
   function escapeHtml(value) {
     return String(value)
       .replaceAll("&", "&amp;")
@@ -111,11 +100,6 @@
     root?.remove();
     root = null;
     currentPage = null;
-    acknowledged = false;
-    if (requestedOpen) {
-      requestedOpen = false;
-      void signalVisibility(false).catch(() => {});
-    }
     if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
   }
 
@@ -218,24 +202,9 @@
     return body;
   }
 
-  async function open(page = "providers") {
+  function open(page = "providers") {
     if (runtime.canLeave && !runtime.canLeave()) return;
-    const opening = ++generation;
-    if (!acknowledged) {
-      requestedOpen = true;
-      try {
-        await signalVisibility(true);
-      } catch {
-        if (opening === generation) {
-          requestedOpen = false;
-          const body = beginPage(page);
-          body.textContent = "无法连接 CR-Switch 本地后端。";
-        }
-        return;
-      }
-      if (opening !== generation) return;
-      acknowledged = true;
-    }
+    ++generation;
     if (page === "enhancements") {
       const content = beginPage(page);
       runtime.cleanup = window.__crsRenderEnhancements?.(content) ?? null;
@@ -247,7 +216,6 @@
   const runtime = {
     register(name, show) { pages.set(name, show); },
     open, beginPage, ask, escapeHtml, allowsInput, editedByUser, syncLayout: positionPanel,
-    isOpening: () => requestedOpen && !acknowledged,
     cleanup: null, canLeave: null,
     postJson(route, args = {}) { return window.__crsDesktopRequest(route, args); },
     sectionGroupHtml(id, html) {
@@ -261,6 +229,4 @@
   window.__crsManagementPanel = runtime;
   window.__crsDesktopOpenPanel = open;
   window.__crsDesktopClosePanel = close;
-  window.__crsDesktopShowNativeSurface = () => requestedOpen || root?.isConnected
-    ? Promise.resolve() : signalVisibility(false);
 })();

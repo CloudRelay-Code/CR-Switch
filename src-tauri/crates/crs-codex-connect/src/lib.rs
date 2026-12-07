@@ -9,9 +9,7 @@ mod model_catalog;
 pub mod remote_control;
 pub mod settings;
 pub mod weixin_connect_bridge;
-pub use host::{
-    HostPaths, bind_desktop_target, configure_host, set_desktop_port, set_management_visible,
-};
+pub use host::{HostPaths, bind_desktop_target, configure_host, set_desktop_port};
 
 use serde_json::Value;
 

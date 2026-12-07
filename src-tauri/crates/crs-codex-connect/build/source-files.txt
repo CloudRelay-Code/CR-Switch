@@ -590,7 +590,6 @@ src-tauri/crates/crs-codex-connect/src/remote_control/jiajia/mod.rs
 src-tauri/crates/crs-codex-connect/src/remote_control/jiajia/prompt.rs
 src-tauri/crates/crs-codex-connect/src/remote_control/jiajia/store.rs
 src-tauri/crates/crs-codex-connect/src/remote_control/jiajia/tools.rs
-src-tauri/crates/crs-codex-connect/src/remote_control/mirror.rs
 src-tauri/crates/crs-codex-connect/src/remote_control/mod.rs
 src-tauri/crates/crs-codex-connect/src/remote_control/patch.rs
 src-tauri/crates/crs-codex-connect/src/remote_control/server.rs
@@ -604,7 +603,6 @@ src-tauri/crates/crs-codex-connect/src/weixin_connect_bridge.rs
 src-tauri/crates/crs-codex-connect/tests/common/host.rs
 src-tauri/crates/crs-codex-connect/tests/common/mod.rs
 src-tauri/crates/crs-codex-connect/tests/jiajia.rs
-src-tauri/crates/crs-codex-connect/tests/mirror_authorization.rs
 src-tauri/crates/crs-codex-connect/tests/model_catalog.rs
 src-tauri/crates/crs-codex-connect/tests/remote_control.rs
 src-tauri/crates/crs-codex-connect/tests/weixin_bridge.rs

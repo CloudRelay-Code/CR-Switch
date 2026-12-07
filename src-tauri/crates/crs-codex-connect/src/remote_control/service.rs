@@ -168,7 +168,7 @@ impl RemoteService {
         Ok(StreamSource::Background(self.ensure_headless(thread_id).await?))
     }
 
-    /// Codex 桌面的调试端口（桌面镜像用）。
+    /// Codex 桌面的调试端口：判断桌面是否已连接，以及「在桌面打开」时经 CDP 派发导航。
     pub fn debug_port(&self) -> Option<u16> {
         self.config.debug_port()
     }

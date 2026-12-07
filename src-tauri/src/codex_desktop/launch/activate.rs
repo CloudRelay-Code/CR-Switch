@@ -10,9 +10,7 @@ pub(super) async fn start(
     let reserved = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .map_err(|e| e.to_string())?;
     let port = reserved.local_addr().map_err(|e| e.to_string())?.port();
-    let args = crs_codex_connect::remote_control::with_mirror_launch_args(vec![format!(
-        "--remote-debugging-port={port}"
-    )]);
+    let args = vec![format!("--remote-debugging-port={port}")];
     drop(reserved);
 
     #[cfg(not(target_os = "windows"))]

@@ -19,6 +19,9 @@ GEMINI.md
 vitest-report.json
 nul
 
+# Standalone crate build artifacts (cargo run inside a crate dir)
+**/target/
+
 # Flatpak build artifacts
 flatpak/cc-switch.deb
 flatpak-build/

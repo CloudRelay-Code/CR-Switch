@@ -18,7 +18,6 @@
   let crsBackendCheckInFlight = false;
   let crsBackendCheckSeq = 0;
   let crsBackendFailureCount = 0;
-  let announcedNativePage = false;
   const CRS_BACKEND_FAILURE_THRESHOLD = 3;
 
   function renderBackendStatus() {
@@ -62,12 +61,6 @@
         crsBackendStatus = nextStatus;
         const { version, weixinDesktopSyncRevision } = nextStatus;
         window.dispatchEvent(new CustomEvent("crs-desktop-heartbeat", { detail: { version, weixinDesktopSyncRevision } }));
-        if (!announcedNativePage && !document.querySelector(crsPageSelector)) {
-          announcedNativePage = true;
-          const showNative = window.__crsDesktopShowNativeSurface;
-          const signal = typeof showNative === "function" ? showNative() : window.__crsDesktopRequest("/panel/visibility", { visible: false });
-          signal.catch(() => { announcedNativePage = false; });
-        }
       } else {
         crsBackendFailureCount += 1;
         if (crsBackendFailureCount >= CRS_BACKEND_FAILURE_THRESHOLD) {
@@ -205,7 +198,7 @@
       const panel = window.__crsManagementPanel;
       if (panel?.allowsInput?.(event) === false) return;
       const pageOpen = Boolean(document.querySelector(crsPageSelector));
-      if (!pageOpen && !panel?.isOpening?.()) return;
+      if (!pageOpen) return;
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
       const backButton = crsNativeBackButton();
       if (backButton && target?.closest("button") === backButton) {

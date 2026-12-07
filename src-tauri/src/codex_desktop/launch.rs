@@ -152,14 +152,14 @@ fn publish(
         let connection = manager
             .update(generation, phase, message, finished)
             .ok_or("The Codex activation was superseded")?;
-        // The mirror observes a port only after a round trip on the attested native document.
+        // CDP observes a port only after a round trip on the attested native document.
         if let Some((installation, instance, target_id)) = binding {
             let (installation, instance) = (installation.clone(), instance.clone());
             crs_codex_connect::bind_desktop_target(
                 instance.port,
                 target_id,
                 std::sync::Arc::new(move |peer| {
-                    identity::owns_mirror_peer(&installation, &instance, peer)
+                    identity::owns_cdp_peer(&installation, &instance, peer)
                 }),
             );
         } else {

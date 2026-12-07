@@ -201,7 +201,6 @@ pub fn set_role(id: &str, role: Role) -> anyhow::Result<()> {
         }
         return Err(error);
     }
-    crate::host::notify_mirror_change();
     Ok(())
 }
 
@@ -213,7 +212,6 @@ pub fn revoke(id: &str) -> anyhow::Result<()> {
         registry.devices.insert(index,removed);
         return Err(error);
     }
-    crate::host::notify_mirror_change();
     Ok(())
 }
 

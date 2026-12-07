@@ -989,6 +989,20 @@ fn uploads_stay_inside_upload_dir_and_dir_listing_shows_folders() {
     assert!(list_dirs(None).unwrap()["path"].is_string(), "不给路径从主目录开始");
 }
 
+/// 桌面镜像已移除：页面不再有镜像入口，接口也不再提供 `/api/mirror`。
+#[test]
+fn desktop_mirror_is_gone() {
+    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/remote-control/index.html")).unwrap();
+    for absent in [r#"id="mirror""#, "mirrorOpen", "mTabMirror", "桌面镜像", "MIRROR_BACK_KEY", r#"data-style="mirror""#] {
+        assert!(!page.contains(absent), "页面仍含 {absent}");
+    }
+    let server = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/remote_control/server.rs")).unwrap();
+    assert!(!server.contains("api/mirror") && !server.contains("\"mirror\""), "服务端仍有镜像路由");
+    use crs_codex_connect::remote_control::devices::Role;
+    use crs_codex_connect::remote_control::server::required_role;
+    assert_eq!(required_role("GET", &["mirror"]), Role::View, "镜像接口已不存在，按普通只读处理也不会放行任何东西");
+}
+
 /// 上传和目录浏览的接口：读请求体前先认证；文件夹浏览要「可发消息」。
 #[test]
 fn upload_and_folder_routes_require_auth_and_role() {
@@ -1002,63 +1016,6 @@ fn upload_and_folder_routes_require_auth_and_role() {
     let auth = server.find("let Some(principal) = authenticate(").unwrap();
     let body = server.find("read_body(&mut stream, &mut request, limit)").unwrap();
     assert!(auth < body, "认证通过后才读请求体，没配对的人不能让我们收大文件");
-}
-
-/// 桌面镜像：网页输入转成 CDP 命令，只放白名单内的事件、命令和合理范围的值。
-#[test]
-fn mirror_input_is_validated_before_reaching_cdp() {
-    use crs_codex_connect::remote_control::mirror::{input_command, screencast_params};
-    let (method, params) = input_command(&json!({ "type": "text", "text": "中文输入 ✅" })).unwrap();
-    assert_eq!(method, "Input.insertText", "输入法拼好的文字整段写进去，不经过 Mac 的输入法");
-    assert_eq!(params["text"], "中文输入 ✅");
-    assert!(input_command(&json!({ "type": "text", "text": "" })).is_err());
-    assert!(input_command(&json!({ "type": "text", "text": "x".repeat(20_001) })).is_err());
-
-    let (method, params) = input_command(&json!({ "type": "mouse", "event": "mousePressed", "x": 10.5, "y": -3, "button": "left", "buttons": 255, "clickCount": 9 })).unwrap();
-    assert_eq!(method, "Input.dispatchMouseEvent");
-    assert_eq!(params["y"], 0.0, "坐标夹到范围内");
-    assert_eq!(params["buttons"], 7);
-    assert_eq!(params["clickCount"], 3);
-    assert!(input_command(&json!({ "type": "mouse", "event": "mouseWheel", "x": 1, "y": 1 })).is_err(), "滚轮走 wheel");
-    assert!(input_command(&json!({ "type": "mouse", "event": "mousePressed", "x": "a", "y": 1 })).is_err());
-    assert!(input_command(&json!({ "type": "mouse", "event": "mousePressed", "x": 1, "y": 1, "button": "back" })).is_err());
-
-    let (_, params) = input_command(&json!({ "type": "wheel", "x": 1, "y": 1, "deltaX": 0, "deltaY": 99_999 })).unwrap();
-    assert_eq!(params["type"], "mouseWheel");
-    assert_eq!(params["deltaY"], 5000.0);
-
-    let (method, params) = input_command(&json!({ "type": "key", "event": "rawKeyDown", "key": "a", "code": "KeyA", "keyCode": 65, "modifiers": 4, "commands": ["selectAll"] })).unwrap();
-    assert_eq!(method, "Input.dispatchKeyEvent");
-    assert_eq!(params["windowsVirtualKeyCode"], 65);
-    assert_eq!(params["commands"], json!(["selectAll"]));
-    assert_eq!(params["modifiers"], 4);
-    assert!(input_command(&json!({ "type": "key", "event": "keyPress", "key": "a" })).is_err());
-    assert!(input_command(&json!({ "type": "key", "event": "keyDown", "key": "a", "commands": ["deleteEverything"] })).is_err(), "编辑命令走白名单");
-    assert!(input_command(&json!({ "type": "key", "event": "keyDown", "key": "x".repeat(40) })).is_err());
-    assert!(input_command(&json!({ "type": "exec", "script": "alert(1)" })).is_err(), "不认识的输入一律拒绝");
-
-    let params = screencast_params(&json!({ "width": 99_999, "height": 10 }));
-    assert_eq!(params["format"], "jpeg");
-    assert_eq!(params["maxWidth"], 2560);
-    assert_eq!(params["maxHeight"], 200);
-    assert_eq!(screencast_params(&json!({}))["maxWidth"], 1600);
-}
-
-/// 桌面镜像能操作 Codex 的一切：只给完全控制；网页上也只有完全控制才看得到入口。
-#[test]
-fn mirror_requires_full_control() {
-    use crs_codex_connect::remote_control::devices::Role;
-    use crs_codex_connect::remote_control::server::required_role;
-    assert_eq!(required_role("GET", &["mirror"]), Role::Full);
-    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/remote-control/index.html")).unwrap();
-    assert!(page.contains(r#"$("mirrorOpen").hidden = !can("full");"#));
-    assert!(page.contains(r#"if (next === "mirror" && !can("full")) return toast("#));
-    // 输入法：隐藏输入框收字，拼完整段发；拼的过程显示浮条；零宽字符兜住手机键盘的退格
-    assert!(page.contains(r#"input.addEventListener("compositionend""#) && page.contains("function showIme(text)"));
-    assert!(page.contains(r#"if (value === "") return pressKey("Backspace");"#));
-    assert!(page.contains(r#"send({ type: "text", text: line })"#));
-    // 粘贴本机剪贴板
-    assert!(page.contains(r#"input.addEventListener("paste""#));
 }
 
 /// 桌面 Codex 没开（连不上 IPC）也能用：查看读历史，发消息走后台。
@@ -1112,65 +1069,4 @@ fn both_styles_accept_pasted_and_dropped_files() {
     for area in [r#"$("compose").addEventListener("drop""#, r#"$("mComposer").addEventListener("drop""#] {
         assert!(page.contains(area), "缺少 {area}");
     }
-}
-
-/// 桌面镜像端到端流控：网页声明 acks 后，路上最多两帧，确认一帧才放下一帧；老页面不声明就不等；
-/// 确认丢了也只卡一小会儿。网页端合并滚轮、画完一帧回确认。
-#[test]
-fn mirror_frames_wait_for_page_acks() {
-    use crs_codex_connect::remote_control::mirror::{FrameFlow, MAX_FRAMES_IN_FLIGHT};
-    use std::sync::Arc;
-    use std::time::Duration;
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
-    runtime.block_on(async {
-        let flow = Arc::new(FrameFlow::default());
-        // 没声明 acks：从不等
-        for _ in 0..5 {
-            tokio::time::timeout(Duration::from_millis(50), flow.wait_for_room()).await.expect("老页面不等确认");
-        }
-        flow.reset(true);
-        for _ in 0..MAX_FRAMES_IN_FLIGHT {
-            tokio::time::timeout(Duration::from_millis(50), flow.wait_for_room()).await.expect("有空位直接发");
-        }
-        assert!(tokio::time::timeout(Duration::from_millis(100), flow.wait_for_room()).await.is_err(), "两帧没确认就要等");
-        let waiter = tokio::spawn({
-            let flow = flow.clone();
-            async move { flow.wait_for_room().await }
-        });
-        tokio::time::sleep(Duration::from_millis(30)).await;
-        flow.acked();
-        tokio::time::timeout(Duration::from_millis(200), waiter).await.expect("确认一帧就放行").unwrap();
-        // 确认丢了：最多等一小会儿也会发，不会一直停住
-        let started = std::time::Instant::now();
-        flow.wait_for_room().await;
-        assert!(started.elapsed() < Duration::from_secs(2));
-    });
-
-    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/remote-control/index.html")).unwrap();
-    assert!(page.contains("acks: true });"), "网页声明会回确认");
-    assert!(page.matches(r#"send({ type: "frameAck" });"#).count() >= 2, "画完、被顶掉的帧都要确认");
-    assert!(page.contains("function queueWheel(") && !page.contains(r#"send({ type: "wheel", x, y, deltaX: event.deltaX"#), "滚轮合并后再发");
-}
-
-/// 远程控制开着时，从 CR-Switch 启动 Codex 带上不降帧的开关（窗口在后台、被挡住时镜像照常出画面）；关着不加；不重复加。
-#[test]
-fn mirror_launch_args_follow_remote_control_switch() {
-    use crs_codex_connect::remote_control::{MIRROR_LAUNCH_ARGS, append_mirror_launch_args, update_state, with_mirror_launch_args};
-    let _guard = crate::common::global_state_lock();
-    let _temp = TempState::new();
-    let user = vec!["--lang=zh-CN".to_string()];
-    update_state(|state| state.enabled = false).unwrap();
-    assert_eq!(with_mirror_launch_args(user.clone()), user, "关着不加");
-    update_state(|state| state.enabled = true).unwrap();
-    let args = with_mirror_launch_args(user.clone());
-    assert_eq!(args[0], "--lang=zh-CN", "用户自己的参数在前");
-    for flag in MIRROR_LAUNCH_ARGS {
-        assert_eq!(args.iter().filter(|arg| arg == flag).count(), 1, "{flag}");
-    }
-    assert!(MIRROR_LAUNCH_ARGS.contains(&"--disable-backgrounding-occluded-windows"));
-    let mut again = args.clone();
-    append_mirror_launch_args(&mut again);
-    assert_eq!(again, args, "已有的不重复加");
-    let launcher = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/codex_desktop/launch/activate.rs")).unwrap();
-    assert!(launcher.contains("crs_codex_connect::remote_control::with_mirror_launch_args("), "启动 Codex 时接上");
 }
