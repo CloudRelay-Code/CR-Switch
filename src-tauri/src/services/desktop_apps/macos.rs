@@ -1,6 +1,9 @@
 //! 安装镜像交付的原厂 bundle。下载、退出等待和同版本全包回退由共用操作层负责。
 #[path = "macos/archive.rs"]
 mod archive;
+#[path = "macos/native.rs"]
+mod native;
+pub(crate) use native::{codex_native_close, codex_native_open, codex_native_probe};
 #[path = "macos/transaction.rs"]
 mod transaction;
 
