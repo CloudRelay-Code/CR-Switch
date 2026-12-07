@@ -1,9 +1,13 @@
 // Package cloudrelay verifies the CloudRelay account behind a tunnel request.
 //
-// The desktop already holds an access token for https://vpsairobot.com. The relay
-// does not trust the token's shape: it asks the account API who it belongs to and
-// only then derives the public hostname. A token that the account API rejects never
-// reaches the tunnel table.
+// The desktop holds a desktop-scoped OAuth access token for
+// https://vpsairobot.com. Those tokens are opaque database credentials — they are
+// not JWTs and the session endpoints never accept them. The only route that
+// knows a desktop token is the scoped key export at
+// /api/v1/desktop/keys, which is also the exact resource the token is bound to.
+// The relay therefore asks that route who the token belongs to, and only then
+// derives the public hostname. A token the account API rejects never reaches the
+// tunnel table.
 package cloudrelay
 
 import (
@@ -13,12 +17,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
 
 // DefaultSite is the CloudRelay account site.
 const DefaultSite = "https://vpsairobot.com"
+
+// DesktopKeysPath is the one route that authenticates a desktop access token.
+// Desktop OAuth binds every token to this exact resource, so it doubles as the
+// token's audience.
+const DesktopKeysPath = "/api/v1/desktop/keys"
 
 // maxProfileBytes caps the account response. The profile is a small JSON object.
 const maxProfileBytes = 64 << 10
@@ -56,9 +66,21 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Account, error) {
 	if token == "" {
 		return Account{}, ErrRejected
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, v.site+"/api/v1/auth/me", nil)
+	endpoint, err := url.Parse(v.site + DesktopKeysPath)
 	if err != nil {
-		return Account{}, fmt.Errorf("build profile request: %w", err)
+		return Account{}, fmt.Errorf("build the key export request: %w", err)
+	}
+	// The audience check happens server-side against the configured public
+	// origin; the query string only narrows the export so a verification call
+	// does not drag down every key the account owns.
+	query := endpoint.Query()
+	query.Set("page", "1")
+	query.Set("page_size", "1")
+	endpoint.RawQuery = query.Encode()
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return Account{}, fmt.Errorf("build the key export request: %w", err)
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", "application/json")
@@ -75,22 +97,32 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Account, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxProfileBytes))
 	if err != nil {
-		return Account{}, fmt.Errorf("read the account profile: %w", err)
+		return Account{}, fmt.Errorf("read the key export: %w", err)
 	}
-	var profile struct {
-		ID json.RawMessage `json:"id"`
+	var envelope struct {
+		Code int `json:"code"`
+		Data struct {
+			Account struct {
+				ID json.RawMessage `json:"id"`
+			} `json:"account"`
+		} `json:"data"`
 	}
-	if err := json.Unmarshal(body, &profile); err != nil {
-		return Account{}, fmt.Errorf("decode the account profile: %w", err)
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return Account{}, fmt.Errorf("decode the key export: %w", err)
 	}
-	id, err := accountID(profile.ID)
+	// The account API wraps every response in {code, message, data}; a non-zero
+	// code with a 200 status still means the call did not produce an account.
+	if envelope.Code != 0 {
+		return Account{}, fmt.Errorf("the key export answered code %d", envelope.Code)
+	}
+	id, err := accountID(envelope.Data.Account.ID)
 	if err != nil {
 		return Account{}, err
 	}
 	return Account{ID: id}, nil
 }
 
-// accountID normalizes the profile identifier. The account API has used both a
+// accountID normalizes the account identifier. The account API has used both a
 // JSON number and a JSON string here, so accept either and reject anything that
 // is not a positive integer.
 func accountID(raw json.RawMessage) (string, error) {
