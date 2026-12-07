@@ -2,6 +2,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(result) = cc_switch_lib::run_registered_desktop_helper() {
+        if let Err(message) = result {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     if std::env::args_os().nth(1).as_deref()
         == Some(std::ffi::OsStr::new(
             crs_codex_connect::remote_control::jiajia::MCP_FLAG,

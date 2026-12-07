@@ -1,10 +1,15 @@
 //! Explicit current-user activation and lifetime of the selected native Codex window.
 mod activate;
+#[cfg(target_os = "windows")]
+pub(crate) use activate::activate_packaged;
 mod catalog;
 mod identity;
 mod protocol;
 
-use crate::services::desktop_apps::{codex_installation, codex_is_running, CodexInstallation};
+use crate::services::desktop_apps::{
+    acquire_codex_action, codex_installation, codex_is_running, validate_installation_id,
+    CodexInstallation,
+};
 use identity::{verified_socket, Instance};
 use serde::Serialize;
 use std::{
@@ -176,12 +181,7 @@ pub(crate) async fn start_codex_desktop(
     app: AppHandle,
     installation_id: String,
 ) -> Result<Connection, String> {
-    if installation_id.is_empty()
-        || installation_id.len() > 4096
-        || installation_id.chars().any(char::is_control)
-    {
-        return Err("Invalid Codex desktop installation ID".into());
-    }
+    validate_installation_id(&installation_id)?;
     Ok(schedule(&app, installation_id, true))
 }
 
@@ -245,6 +245,9 @@ async fn manage(
     generation: u64,
     focus: &mut mpsc::Receiver<()>,
 ) -> Result<(), End> {
+    // Serialize an explicit startup with native restart and package updates. A
+    // connected desktop releases the guard so the user can restart it normally.
+    let mut launch_guard = explicit.then(acquire_codex_action).transpose()?;
     let selected = id.to_owned();
     let installation = tokio::task::spawn_blocking(move || codex_installation(&selected))
         .await
@@ -308,6 +311,7 @@ async fn manage(
                             Some((&installation, &instance, target_id.clone())),
                             false,
                         )?;
+                        launch_guard.take();
                         accepted = true;
                         Ok(())
                     },

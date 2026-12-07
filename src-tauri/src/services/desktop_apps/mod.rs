@@ -1,6 +1,7 @@
 //! Installation of desktop clients from the CloudRelay download sites.
 mod catalog;
 mod download;
+mod lifecycle;
 mod operations;
 
 #[cfg(target_os = "linux")]
@@ -56,8 +57,13 @@ struct Release {
     deltas: Vec<(String, Artifact)>,
 }
 
+pub(crate) use lifecycle::{
+    native_action, native_status, validate_installation_id, DesktopProcessKey, NativeDesktopAction,
+    NativeDesktopProbe, NativeDesktopStatus,
+};
 pub(crate) use operations::{
-    continue_action, get_status, start_action, DesktopAction, DesktopStatus, Operation,
+    acquire_codex_action, continue_action, get_status, start_action, DesktopAction, DesktopStatus,
+    Operation,
 };
 #[cfg(all(target_os = "macos", feature = "macos-bundle-helper"))]
 pub(crate) use platform::macos_bundle_commit_helper;
@@ -72,5 +78,7 @@ pub(crate) struct CodexInstallation {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use platform::codex_socket_owner;
+pub(crate) use platform::{
+    activate_registered_desktop, codex_socket_owner, ACTIVATE_REGISTERED_DESKTOP,
+};
 pub(crate) use platform::{codex_installation, codex_is_running};

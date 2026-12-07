@@ -63,6 +63,8 @@ Copyright © 2026 BigPizzaV3 and contributors. Licensed under AGPL-3.0-only. The
 - `src-tauri/crates/crs-codex-connect/` adapts `crates/codex-plus-core/src/connect/`, `crates/codex-plus-core/src/remote_control/`, `assets/remote-control/index.html` and the Weixin and remote-control commands from `apps/codex-plus-manager/src-tauri/src/`. The associated tests exercise device pairing, browser access, Weixin and Codex session controls.
 - `src-tauri/src/codex_desktop/` adapts navigation, provider cards, the Weixin and remote-control pages, desktop thread sync and enhancement behaviors from `assets/inject/renderer-inject/`, the settings catalog from `crates/codex-plus-core/assets/enhancement-settings.json` and desktop launch discovery from `crates/codex-plus-core/src/`. The CRS host supplies its own provider service, settings and instance verification.
 
+- The ChatGPT Desktop controls in `src/components/apps/CodexDesktopLaunch.tsx` and `src-tauri/src/services/desktop_apps/` adapt the launch and restart behavior of the manager home screen and watcher. The Windows activation observer and its six tests derive from `crates/codex-plus-core/src/packaged_launch.rs`. CRS verifies the selected ordinary desktop main process and opens its registered Windows shell entry after a confirmed early exit.
+
 ```text
                     GNU AFFERO GENERAL PUBLIC LICENSE
                        Version 3, 19 November 2007
