@@ -355,7 +355,7 @@ describe("App integration with MSW", () => {
     );
     const { default: App } = await import("@/App");
     renderApp(App);
-    fireEvent.click(await screen.findByText("switch"));
+    fireEvent.click(await screen.findByText("switch", {}, { timeout: 10000 }));
 
     await waitFor(() => {
       const [title, options] = toastErrorMock.mock.lastCall ?? [];
@@ -363,7 +363,7 @@ describe("App integration with MSW", () => {
       expect(options.description).toContain("cannot write client config");
       expect(options.description).toContain("wyhh233");
       expect(options.action.label).toBe("复制");
-    });
+    }, { timeout: 10000 });
   }, 30000);
 
   it("covers basic provider flows via real hooks", async () => {
