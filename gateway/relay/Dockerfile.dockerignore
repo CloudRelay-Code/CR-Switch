@@ -1,0 +1,10 @@
+**
+!gateway
+!gateway/relay
+!gateway/relay/go.mod
+!gateway/relay/go.sum
+!gateway/relay/cmd
+!gateway/relay/cmd/**
+!gateway/relay/internal
+!gateway/relay/internal/**
+!THIRD_PARTY_NOTICES.md

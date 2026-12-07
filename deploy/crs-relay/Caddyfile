@@ -1,0 +1,37 @@
+# The public entry is two names:
+#   <label>.remote.cloudrelay.cn  — one per account, derived at runtime
+#   remote.cloudrelay.cn          — where desktops dial in for /tunnel
+# A per-account name does not exist until an account connects, so HTTP-01 can
+# never answer its challenge. The wildcard certificate needs DNS-01, which is
+# why this Caddy is built with caddy-dns/cloudflare.
+{
+	email {$CRS_ACME_EMAIL}
+}
+
+{$CRS_RELAY_DOMAIN} {
+	tls {
+		dns cloudflare {$CF_DNS_API_TOKEN}
+		resolvers 1.1.1.1 8.8.8.8
+	}
+	reverse_proxy relay:8080 {
+		flush_interval -1
+	}
+}
+
+*.{$CRS_RELAY_DOMAIN} {
+	tls {
+		dns cloudflare {$CF_DNS_API_TOKEN}
+		resolvers 1.1.1.1 8.8.8.8
+	}
+
+	# A browser must never open a tunnel. The relay's upgrader already refuses
+	# any request carrying Origin (browsers always send it), but stopping it at
+	# the edge means stray traffic never reaches the account API either.
+	@tunnel path /tunnel
+	respond @tunnel 404
+
+	reverse_proxy relay:8080 {
+		# WebSocket upgrades and streamed responses both need buffering off.
+		flush_interval -1
+	}
+}

@@ -481,6 +481,9 @@ async fn relay_upgraded(
             read = stream.read(&mut buffer) => {
                 let read = read?;
                 if read == 0 {
+                    // 本机把这条连接关了。relay 收不到任何帧就无从收尾，公网那头会一直挂着，
+                    // 所以这里补一个 `done`；relay 据此收掉自己的一路，并回 `close` 清掉本端记录。
+                    frames.send(control(json!({ "type": "done", "connId": id }))).await.context("隧道已关闭")?;
                     return Ok(());
                 }
                 frames.send(data(id, buffer[..read].to_vec())).await.context("隧道已关闭")?;
@@ -488,6 +491,7 @@ async fn relay_upgraded(
             event = events.recv() => {
                 match event {
                     Some(Event::Body(bytes)) => stream.write_all(&bytes).await?,
+                    // relay 已经收掉这一路了，不必再回报。
                     Some(Event::Close) | None => return Ok(()),
                     _ => {}
                 }
