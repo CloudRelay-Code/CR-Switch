@@ -40,6 +40,9 @@ const QUEUE_FRAMES: usize = 128;
 const CHUNK: usize = 64 * 1024;
 /// 请求体上限，与 `server::MAX_UPLOAD_BYTES` 对齐；超过就回 413，不把内存吃穿。
 const MAX_REQUEST_BODY: usize = 32 * 1024 * 1024;
+/// 等本机服务给出响应头的上限，与 relay 的 headTimeout 一致。超时就收掉这一路，
+/// 免得本机 handler 永不响应时任务和 loopback 连接一直挂着。
+const HEAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// 隧道的登录凭据。宿主（CR-Switch）注入：用 CloudRelay 账号的 access token 换隧道。
 #[async_trait::async_trait]
@@ -412,7 +415,11 @@ async fn serve_connection(
     stream.write_all(head.as_bytes()).await?;
     stream.write_all(&body).await?;
 
-    let (status, response_headers) = read_response_head(&mut stream).await?;
+    let (status, response_headers) = match read_response_head(&mut stream, &mut events).await? {
+        Some(head) => head,
+        // relay 已经收掉这一路了（超时或公网客户端走了），不必再回报。
+        None => return Ok(()),
+    };
     frames
         .send(control(json!({
             "type": "res",
@@ -537,19 +544,45 @@ async fn stream_response(
     Ok(())
 }
 
-async fn read_response_head(stream: &mut TcpStream) -> anyhow::Result<(u16, Vec<(String, String)>)> {
+/// 读本机服务的响应头。返回 `None` 表示 relay 已经收掉这一路，调用方直接退出。
+///
+/// 逐字节读到 `\r\n\r\n` 是为了不吞掉响应体，所以这里必须自己设上限：
+/// - 本机 handler 一直不响应时，超时后放弃，不占着任务和 loopback 连接；
+/// - 等的同时继续收 relay 的事件，`close` 一到就立刻退出。
+async fn read_response_head(
+    stream: &mut TcpStream,
+    events: &mut mpsc::Receiver<Event>,
+) -> anyhow::Result<Option<(u16, Vec<(String, String)>)>> {
+    let deadline = tokio::time::sleep(HEAD_TIMEOUT);
+    tokio::pin!(deadline);
     let mut head = Vec::with_capacity(2048);
     let mut byte = [0u8; 1];
     while head.len() < 64 * 1024 {
-        let read = stream.read(&mut byte).await?;
-        if read == 0 {
-            anyhow::bail!("本机服务没有响应");
-        }
-        head.push(byte[0]);
-        if head.ends_with(b"\r\n\r\n") {
-            break;
+        tokio::select! {
+            read = stream.read(&mut byte) => {
+                let read = read?;
+                if read == 0 {
+                    anyhow::bail!("本机服务没有响应");
+                }
+                head.push(byte[0]);
+                if head.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            event = events.recv() => {
+                match event {
+                    Some(Event::Close) | None => return Ok(None),
+                    // 请求体早已发完，头还没到手：pause/resume/body 都没意义。
+                    _ => {}
+                }
+            }
+            _ = &mut deadline => {
+                anyhow::bail!("本机服务 {HEAD_TIMEOUT:?} 内没有响应");
+            }
         }
     }
+    // 一直读到上限都没见到空行：这不是能用的响应。
+    anyhow::ensure!(head.ends_with(b"\r\n\r\n"), "响应头过长或没有结束");
     let text = String::from_utf8_lossy(&head);
     let mut lines = text.split("\r\n");
     let status = lines
@@ -564,10 +597,8 @@ async fn read_response_head(stream: &mut TcpStream) -> anyhow::Result<(u16, Vec<
             Some((name.trim().to_string(), value.trim().to_string()))
         })
         .collect();
-    Ok((status, headers))
+    Ok(Some((status, headers)))
 }
-
-#[cfg(test)]
 mod tests {
     use super::*;
 

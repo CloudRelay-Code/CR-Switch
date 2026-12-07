@@ -78,6 +78,70 @@ it("opens the CRS providers in Codex and switches to the actual Weixin and remot
   expect(document.getElementById("crs-desktop-panel")).toBeNull();
 });
 
+it("shows the CloudRelay public entry and pairs over it from the remote page", async () => {
+  const relayStatus = {
+    status: "ok",
+    enabled: true,
+    running: true,
+    lan: { enabled: false, running: false, addresses: [] },
+    relay: {
+      enabled: true,
+      running: true,
+      connected: true,
+      host: "abc.remote.cloudrelay.cn",
+      url: "https://abc.remote.cloudrelay.cn/",
+    },
+    devices: [],
+    pairing: {
+      code: "ABCD2345",
+      role: "message",
+      expiresAt: Math.floor(Date.now() / 1000) + 300,
+      links: [
+        {
+          address: "abc.remote.cloudrelay.cn",
+          kind: "relay",
+          url: "https://abc.remote.cloudrelay.cn/#pair=ABCD2345",
+          qrSvg: "<svg xmlns='http://www.w3.org/2000/svg'></svg>",
+        },
+      ],
+    },
+  };
+  const backend = vi.fn(
+    async (route: string, input: Record<string, unknown>) => {
+      if (route === "/remote-control") return relayStatus;
+      return defaultRequest(route, input);
+    },
+  );
+  desktop.__crsDesktopRequest = backend;
+  desktop.__crsDesktopOpenPanel("remote");
+  const panel = await waitFor(() => {
+    const element = document.querySelector("[data-crs-remote-panel]");
+    if (!element || !element.textContent?.includes("通过CloudRelay公网访问"))
+      throw new Error("remote page not rendered yet");
+    return element as HTMLElement;
+  });
+  // 公网入口显示已连接，并给出分配到的 HTTPS 地址。
+  expect(within(panel).getByText("已连接")).toBeTruthy();
+  expect(
+    within(panel).getByText("https://abc.remote.cloudrelay.cn/"),
+  ).toBeTruthy();
+  // 配对二维码标注为 CloudRelay 公网入口，局域网关掉时也能加设备。
+  expect(
+    within(panel).getByText(/^CloudRelay 公网/, { selector: "figcaption" }),
+  ).toBeTruthy();
+  expect(
+    within(panel).getByRole("button", { name: "重新生成" }),
+  ).toBeTruthy();
+  fireEvent.click(
+    within(panel).getByRole("switch", { name: "通过CloudRelay公网访问" }),
+  );
+  await waitFor(() =>
+    expect(backend).toHaveBeenCalledWith("/remote-control", {
+      action: "disableRelay",
+    }),
+  );
+});
+
 it("keeps the whole expanded Codex sidebar visible when its icon rail also has a width", async () => {
   document.body.innerHTML =
     '<div class="app-shell-left-panel"><nav data-app-navigation-rail></nav></div><main></main>';
