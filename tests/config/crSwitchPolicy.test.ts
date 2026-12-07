@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -156,5 +157,24 @@ describe("CR-Switch distribution", () => {
         );
       }
     }
+  });
+
+  it("uses local CloudRelay branding in the renderer, desktop icons and Deep Link tool", () => {
+    const asset = (file: string) => readFileSync(path.join(root, file));
+    const source = asset("assets/branding/cloudrelay-site-logo.png");
+    expect(createHash("sha256").update(source).digest("hex")).toBe(
+      "716e1e4717c7c2ea1ce17adf812eda6c3a1c04cd4d1949df6b2eab5f059c6191",
+    );
+    expect(asset("src/assets/icons/cloudrelay-logo.png")).toEqual(
+      asset("src-tauri/icons/128x128@2x.png"),
+    );
+
+    const favicon = read("deplink.html").match(
+      /<link rel="icon" href="data:image\/png;base64,([^"\s]+)">/,
+    );
+    expect(favicon).not.toBeNull();
+    expect(Buffer.from(favicon![1], "base64")).toEqual(
+      asset("src-tauri/icons/32x32.png"),
+    );
   });
 });

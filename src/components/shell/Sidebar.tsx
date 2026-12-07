@@ -59,7 +59,7 @@ import {
 import { HoverTip } from "@/components/ui/hover-tip";
 import { DRAG_REGION_ATTR, DRAG_REGION_STYLE, isMac } from "@/lib/platform";
 import { cn } from "@/lib/utils";
-import ccswitchLogo from "@/assets/icons/logo.svg";
+import crsLogo from "@/assets/icons/cloudrelay-logo.png";
 import { APP_DISPLAY_NAME, AppGlyph } from "./AppGlyph";
 
 const NO_DRAG = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
@@ -158,7 +158,7 @@ function SidebarTopBar({
           style={DRAG_REGION_STYLE as React.CSSProperties}
         >
           <img
-            src={ccswitchLogo}
+            src={crsLogo}
             alt=""
             draggable={false}
             className="pointer-events-none h-5 w-5 shrink-0"
@@ -203,7 +203,7 @@ function SidebarTopBar({
         // 图片不接收指针事件，拖它也是在拖窗口
         <span className="pointer-events-none me-auto flex min-w-0 items-center gap-2 ps-1.5">
           <img
-            src={ccswitchLogo}
+            src={crsLogo}
             alt=""
             draggable={false}
             className="h-[22px] w-[22px] shrink-0"
