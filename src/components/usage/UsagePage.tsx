@@ -1,10 +1,15 @@
 import { useSettings } from "@/hooks/useSettings";
+import { useEffect, useState } from "react";
+import { CursorUsageSource } from "@/components/cursor/CursorUsageSource";
+import { fieldClass } from "@/components/ui/input";
+import { useCursorUsageText } from "@/i18n/cursorUsage";
 import { useAutoExchangeRates } from "@/hooks/useAutoExchangeRates";
 import type { SettingsFormState } from "@/hooks/useSettings";
 import type { AppTypeFilter } from "@/types/usage";
 import { UsageDashboard } from "./UsageDashboard";
 
 interface UsagePageProps {
+  initialSource?: "local" | "cursor";
   /** 从应用页「查看此应用的用量」进入时带上的应用筛选 */
   initialAppType?: AppTypeFilter;
   /** 打开设置 → 本地路由（「记录请求用量」开关在那里） */
@@ -13,10 +18,14 @@ interface UsagePageProps {
 
 /** 侧栏「用量统计」全局页（v7 S6）：不开路由也有数据（读会话日志）。 */
 export function UsagePage({
+  initialSource = "local",
   initialAppType,
   onOpenRoutingSettings,
 }: UsagePageProps = {}) {
   const { settings, autoSaveSettings } = useSettings();
+  const [source, setSource] = useState(initialSource);
+  const { text } = useCursorUsageText();
+  useEffect(() => setSource(initialSource), [initialSource]);
 
   const save = async (updates: Partial<SettingsFormState>) => {
     try {
@@ -35,20 +44,39 @@ export function UsagePage({
   );
 
   return (
-    <UsageDashboard
-      refreshIntervalMs={settings?.usageDashboardRefreshIntervalMs}
-      onRefreshIntervalChange={(usageDashboardRefreshIntervalMs) =>
-        save({ usageDashboardRefreshIntervalMs })
-      }
-      sessionAutoSyncEnabled={settings?.sessionAutoSyncEnabled ?? true}
-      settingsReady={settings != null}
-      onSessionAutoSyncEnabledChange={(sessionAutoSyncEnabled) =>
-        save({ sessionAutoSyncEnabled })
-      }
-      initialAppType={initialAppType}
-      onOpenRoutingSettings={onOpenRoutingSettings}
-      usageDisplay={settings?.usageDisplay}
-      onUsageDisplayChange={(usageDisplay) => save({ usageDisplay })}
-    />
+    <div className="space-y-3">
+      <label className="flex flex-wrap items-center gap-2 text-body">
+        {text.source}
+        <select
+          className={fieldClass + " h-control w-auto"}
+          value={source}
+          onChange={(e) =>
+            setSource(e.target.value === "cursor" ? "cursor" : "local")
+          }
+        >
+          <option value="local">{text.local}</option>
+          <option value="cursor">{text.cursor}</option>
+        </select>
+      </label>
+      {source === "cursor" ? (
+        <CursorUsageSource />
+      ) : (
+        <UsageDashboard
+          refreshIntervalMs={settings?.usageDashboardRefreshIntervalMs}
+          onRefreshIntervalChange={(usageDashboardRefreshIntervalMs) =>
+            save({ usageDashboardRefreshIntervalMs })
+          }
+          sessionAutoSyncEnabled={settings?.sessionAutoSyncEnabled ?? true}
+          settingsReady={settings != null}
+          onSessionAutoSyncEnabledChange={(sessionAutoSyncEnabled) =>
+            save({ sessionAutoSyncEnabled })
+          }
+          initialAppType={initialAppType}
+          onOpenRoutingSettings={onOpenRoutingSettings}
+          usageDisplay={settings?.usageDisplay}
+          onUsageDisplayChange={(usageDisplay) => save({ usageDisplay })}
+        />
+      )}
+    </div>
   );
 }

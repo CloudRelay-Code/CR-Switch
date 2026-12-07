@@ -55,8 +55,10 @@ function Assert-Shortcut([string] $Path, [string] $ExpectedHash) {
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
 $suffix = ''
 $target = 'src-tauri/target/release'
+$cursorTarget = 'x86_64-pc-windows-msvc'
 if ($env:PACKAGE_ARCH -eq 'arm64') {
     $suffix = '-arm64'
+    $cursorTarget = 'aarch64-pc-windows-msvc'
     $llvm = 'C:\Program Files\LLVM\bin'
     $env:LIBCLANG_PATH = $llvm
     $env:CLANG_PATH = Join-Path $llvm 'clang.exe'
@@ -81,6 +83,9 @@ Copy-Item $msiFiles[0].FullName $msi
 $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'portable-stage')
 Copy-Item $exe $stage.FullName
 Copy-Item LICENSE,THIRD_PARTY_NOTICES.md -Destination $stage.FullName
+$cursorHelper = Join-Path $target 'cursor-byok'
+Copy-Item -LiteralPath $cursorHelper -Destination $stage.FullName -Recurse
+$cursorHash = (Get-FileHash -LiteralPath "$cursorHelper/crs-cursor.exe").Hash
 $noticeHash = (Get-FileHash -LiteralPath THIRD_PARTY_NOTICES.md).Hash
 $licenseHash = (Get-FileHash -LiteralPath LICENSE).Hash
 function Test-CrsResources([string]$path, [switch]$Fresh) {
@@ -88,7 +93,16 @@ function Test-CrsResources([string]$path, [switch]$Fresh) {
     if ((Get-FileHash "$path/THIRD_PARTY_NOTICES.md").Hash -ne $noticeHash) { throw 'Installed third-party notices mismatch' }
     if ($Fresh -and (Test-Path "$path/gateway")) { throw 'Obsolete gateway shipped in a CR-Switch package' }
 }
+function Assert-CursorHelper([string] $InstallDirectory) {
+    $directory = Join-Path $InstallDirectory 'cursor-byok'
+    if ((Get-FileHash -LiteralPath "$directory/crs-cursor.exe").Hash -ne $cursorHash) {
+        throw "Cursor helper mismatch in $directory"
+    }
+    python scripts/packages/prepare_cursor_byok.py --target $cursorTarget --check-installed "$directory"
+    if ($LASTEXITCODE -ne 0) { throw "Cursor helper verification failed in $directory" }
+}
 Test-CrsResources $stage.FullName -Fresh
+Assert-CursorHelper $stage.FullName
 $marker = @('portable=true')
 if ($suffix) { $marker += 'arch=arm64' }
 $marker | Set-Content "$stage/portable.ini" -Encoding utf8
@@ -111,6 +125,7 @@ Invoke-Msi 'extract-msi' '/a' $msi ('TARGETDIR="{0}"' -f $imageDir)
 $payloads = @(Get-ChildItem -Path $imageDir -Recurse -File -Filter 'cr-switch.exe')
 if ($payloads.Count -ne 1) { throw "Unexpected MSI executable count: $($payloads.Count)" }
 Test-CrsResources $payloads[0].DirectoryName -Fresh
+Assert-CursorHelper $payloads[0].DirectoryName
 $msiExeHash = (Get-FileHash $payloads[0].FullName).Hash
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $programs = [Environment]::GetFolderPath('Programs')
@@ -123,6 +138,7 @@ if (Test-Path -LiteralPath $defaultDir) { throw "Existing files at $defaultDir" 
 
 Invoke-Msi 'fresh-install' '/i' $msi
 Test-CrsResources $defaultDir -Fresh
+Assert-CursorHelper $defaultDir
 Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
 node scripts/packages/check-database-startup.mjs "$defaultDir/cr-switch.exe"
 Invoke-Msi 'remove-fresh' '/x' $msi
@@ -146,6 +162,7 @@ foreach ($baseline in @(
     Expand-Archive $zip -DestinationPath $portable -Force
     if ((Get-FileHash "$portable/cr-switch.exe").Hash -ne $exeHash) { throw 'Portable executable mismatch' }
     Test-CrsResources $portable
+    Assert-CursorHelper $portable
     if ((Get-FileHash -LiteralPath $legacyFile).Hash -ne $legacyHash) { throw 'Portable upgrade changed existing gateway data' }
     if (Compare-Object $marker @(Get-Content "$portable/portable.ini")) { throw 'Invalid portable marker' }
     if ($ref -eq 'r1') {
@@ -191,6 +208,7 @@ foreach ($baseline in @(
         $oldHandler = (Get-Item $oldProtocol).GetValue('')
         Invoke-Msi "$ref-$scenario-parallel" '/i' $msi
         Test-CrsResources $defaultDir -Fresh
+        Assert-CursorHelper $defaultDir
         if (@(Get-InstalledEntries).Count -ne 2) { throw 'Expected both installations' }
         if ((Get-ItemPropertyValue $installKey 'InstallDir').TrimEnd('\') -ne $defaultDir -or
             (Get-FileHash "$defaultDir/cr-switch.exe").Hash -ne $msiExeHash) { throw 'Unexpected CR-Switch installation' }

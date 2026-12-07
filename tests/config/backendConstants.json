@@ -139,7 +139,8 @@
     "copilot": null,
     "workbuddy": null,
     "codebuddy": null,
-    "zcode": null
+    "zcode": null,
+    "cursor": null
   },
   "userAgentValid": {
     "": true,

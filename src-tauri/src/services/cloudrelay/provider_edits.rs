@@ -97,7 +97,9 @@ pub(crate) fn editable_provider_value(
         });
     value["settingsConfig"] = semantic_settings(app, &provider.settings_config)?;
     super::save::strip_managed_connection(app, &mut value["settingsConfig"]);
-    if !value.get("meta").is_some_and(Value::is_object) {
+    if app.spec().manual_setup || !value.get("meta").is_some_and(Value::is_object) {
+        // Manual CloudRelay cards only expose their display fields and model.
+        // Protocol, account metadata, credentials and live flags come from the catalog.
         value["meta"] = Value::Object(Map::new());
     }
     if let Some(meta) = value.get_mut("meta").and_then(Value::as_object_mut) {

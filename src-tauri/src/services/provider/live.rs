@@ -47,6 +47,7 @@ pub(crate) fn provider_exists_in_live_config(
             .map(|providers| providers.contains_key(provider_id)),
         // 切换式应用的 live 只有当前那一家，没有按标识存的条目。
         AppType::Claude
+        | AppType::Cursor
         | AppType::ClaudeDesktop
         | AppType::Codex
         | AppType::Gemini
@@ -72,6 +73,7 @@ pub(crate) fn remove_provider_from_live(
         AppType::WorkBuddy => crate::workbuddy_config::remove_provider(provider_id),
         AppType::ZCode => crate::zcode_config::remove_provider(provider_id),
         AppType::Claude
+        | AppType::Cursor
         | AppType::ClaudeDesktop
         | AppType::Codex
         | AppType::Gemini
@@ -361,6 +363,7 @@ fn settings_contain_common_config(app_type: &AppType, settings: &Value, snippet:
         | AppType::WorkBuddy
         | AppType::Codebuddy
         | AppType::ZCode
+        | AppType::Cursor
         | AppType::ClaudeDesktop => false,
     }
 }
@@ -439,6 +442,7 @@ pub(crate) fn remove_common_config_from_settings(
         | AppType::Mcode
         | AppType::Kimi
         | AppType::Dsh
+        | AppType::Cursor
         | AppType::ClaudeDesktop
         | AppType::Agy
         | AppType::Omp
@@ -456,6 +460,9 @@ pub(crate) fn write_live_for_state(
     app_type: &AppType,
     provider: &Provider,
 ) -> Result<(), AppError> {
+    if app_type.spec().manual_setup {
+        return Err(super::cursor_manual_setup_error());
+    }
     let managed = cloudrelay::live_provider(state, app_type, provider)?;
     if let Some(managed) = &managed {
         let editor_plan = super::CloudRelayEditorPlan::persisted(
@@ -648,6 +655,7 @@ pub(crate) fn codex_managed_oauth_live_auth(
 /// Write live configuration snapshot for a provider
 pub(crate) fn write_live_snapshot(app_type: &AppType, provider: &Provider) -> Result<(), AppError> {
     match app_type {
+        AppType::Cursor => return Err(super::cursor_manual_setup_error()),
         AppType::Claude => {
             return Err(AppError::localized(
                 "claude.live.requires_engine",
@@ -998,6 +1006,9 @@ pub(crate) fn sync_current_provider_for_app_respecting_mode(
     state: &AppState,
     app_type: &AppType,
 ) -> Result<Option<LiveSyncOutcome>, AppError> {
+    if app_type.spec().manual_setup {
+        return Ok(None);
+    }
     let Some(_switch_guard) =
         futures::executor::block_on(crate::mode::controller::lock_owned_route(state, app_type))?
     else {
@@ -1145,6 +1156,7 @@ pub fn read_live_settings(app_type: AppType) -> Result<Value, AppError> {
 
 fn read_live_settings_raw(app_type: &AppType) -> Result<Value, AppError> {
     match app_type {
+        AppType::Cursor => Err(super::cursor_manual_setup_error()),
         AppType::Codex => {
             let mut result = crate::codex_config::read_codex_live_settings()?;
             // `modelCatalog` is a cc-switch private field that lives only in
@@ -1418,8 +1430,9 @@ pub fn import_default_config(state: &AppState, app_type: AppType) -> Result<bool
         | AppType::Omp
         | AppType::WorkBuddy
         | AppType::Codebuddy
-        | AppType::ZCode => {
-            unreachable!("additive mode apps are handled by early return")
+        | AppType::ZCode
+        | AppType::Cursor => {
+            unreachable!("clients without a default live import are handled above")
         }
     };
 
@@ -1500,7 +1513,8 @@ pub fn import_default_config(state: &AppState, app_type: AppType) -> Result<bool
 /// 这个应用是否从 live 导入 `default` 供应商：切换式应用都导入；累加式应用里只有 Copilot
 /// （它的官方登录卡是启动式，从 settings.json 的模型导入，自带模型卡才是累加式）。
 pub(crate) fn imports_default_config(app_type: &AppType) -> bool {
-    !app_type.spec().additive || matches!(app_type, AppType::Copilot)
+    !app_type.spec().manual_setup
+        && (!app_type.spec().additive || matches!(app_type, AppType::Copilot))
 }
 
 /// Decide whether startup should auto-import the current live config as `default`.

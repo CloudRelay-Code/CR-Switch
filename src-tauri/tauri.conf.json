@@ -7,8 +7,9 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000",
-    "beforeDevCommand": "pnpm run dev:renderer",
-    "beforeBuildCommand": "pnpm run build:renderer"
+    "beforeDevCommand": "python3 scripts/packages/prepare_cursor_byok.py && pnpm run dev:renderer",
+    "beforeBuildCommand": "python3 scripts/packages/prepare_cursor_byok.py && pnpm run build:renderer",
+    "beforeBundleCommand": "python3 scripts/packages/prepare_cursor_byok.py --verify"
   },
   "app": {
     "macOSPrivateApi": true,
@@ -39,7 +40,11 @@
   "bundle": {
     "active": true,
     "license": "AGPL-3.0-only",
-    "resources": { "../LICENSE": "LICENSE", "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md" },
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "target/cursor-byok/": "cursor-byok/"
+    },
     "targets": "all",
     "createUpdaterArtifacts": false,
     "icon": [

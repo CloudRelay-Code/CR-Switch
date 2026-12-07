@@ -17,6 +17,7 @@ interface ApiKeySectionProps {
     thirdParty: string;
   };
   disabled?: boolean;
+  allowCopy?: boolean;
   /** 保存时会校验 Key 非空的表单才传；官方 / 云厂商 / 禁用时不标星 */
   required?: boolean;
   /** 输入框下方的说明 */
@@ -33,6 +34,7 @@ export function ApiKeySection({
   websiteUrl,
   placeholder,
   disabled,
+  allowCopy,
   required = false,
   hint,
 }: ApiKeySectionProps) {
@@ -69,6 +71,7 @@ export function ApiKeySection({
           : finalPlaceholder.thirdParty
       }
       disabled={isDisabled}
+      allowCopy={allowCopy}
       required={isRequired}
       labelAside={
         link ? (

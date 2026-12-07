@@ -266,7 +266,12 @@ fn parse_mcp_deeplink_and_apps_stay_in_sync_for_all_mcp_clients() {
         checked += 1;
     }
     let expected_mcp_count = AppType::all()
-        .filter(|app| !matches!(app, AppType::OpenClaw | AppType::ClaudeDesktop))
+        .filter(|app| {
+            !matches!(
+                app,
+                AppType::OpenClaw | AppType::ClaudeDesktop | AppType::Cursor
+            )
+        })
         .count();
     assert_eq!(checked, expected_mcp_count);
 
@@ -280,6 +285,7 @@ fn parse_mcp_deeplink_and_apps_stay_in_sync_for_all_mcp_clients() {
 
     // OpenClaw 不支持 MCP：解析放行但单独使用时无有效目标
     assert!(parse_mcp_apps("openclaw").is_err());
+    assert!(parse_mcp_apps("cursor").is_err());
 
     for bad in ["invalid", "agy,invalid"] {
         assert!(

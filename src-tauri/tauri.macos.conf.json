@@ -1,6 +1,6 @@
 {
   "build": {
-    "beforeBuildCommand": "pnpm run build:renderer && bash scripts/packages/prepare-macos-desktop-helpers.sh"
+    "beforeBuildCommand": "python3 scripts/packages/prepare_cursor_byok.py && pnpm run build:renderer && bash scripts/packages/prepare-macos-desktop-helpers.sh"
   },
   "bundle": {
     "resources": {

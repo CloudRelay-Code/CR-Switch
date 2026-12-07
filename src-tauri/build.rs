@@ -4,6 +4,7 @@ fn main() {
     {
         desktop_helper_hashes();
     }
+    cursor_helper_resources();
     tauri_build::build();
 
     // Windows: Embed Common Controls v6 manifest for test binaries
@@ -29,6 +30,35 @@ fn main() {
         // Avoid duplicate manifest resources in binary builds.
         println!("cargo:rustc-link-arg-bins=/MANIFEST:NO");
         println!("cargo:rerun-if-changed={}", manifest_path.display());
+    }
+}
+
+// Tauri's beforeBuildCommand stages the Cursor helper in a private resource
+// directory. Plain cargo check/test and tauri dev run without it, so copy the
+// helper beside the executable only when the package hook already produced it.
+fn cursor_helper_resources() {
+    use std::path::{Path, PathBuf};
+
+    let staged = Path::new("target/cursor-byok");
+    println!("cargo:rerun-if-changed={}", staged.display());
+    let names = ["crs-cursor.exe", "THIRD_PARTY_NOTICES.md", "build.json"];
+    if !staged.join(names[0]).is_file() {
+        return;
+    }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    // WiX and NSIS install these resources explicitly for per-user installs.
+    // Keep the same layout beside the raw executable for local and portable builds.
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("missing OUT_DIR"));
+    let helper = out
+        .ancestors()
+        .nth(3)
+        .expect("Cargo profile directory")
+        .join("cursor-byok");
+    std::fs::create_dir_all(&helper).expect("create Cursor helper directory by executable");
+    for name in names {
+        std::fs::copy(staged.join(name), helper.join(name)).expect("copy Cursor helper resource");
     }
 }
 

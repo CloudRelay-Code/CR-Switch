@@ -14,6 +14,7 @@ on:
       - 'THIRD_PARTY_NOTICES.md'
       - 'src-tauri/src/codex_desktop/**'
       - 'src-tauri/crates/crs-codex-connect/**'
+      - 'gateway/cursor/**'
       - 'src-tauri/build/**'
       - 'src/codex-mobile.*'
       - 'vite.config.ts'

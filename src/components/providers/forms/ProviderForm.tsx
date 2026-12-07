@@ -199,6 +199,7 @@ import { useProvidersQuery } from "@/lib/query/queries";
 import { resolveCodexOfficialIdentity } from "@/utils/providerCapabilities";
 import { normalizeEnabledCodexChatEffortParam } from "./helpers/codexChatReasoning";
 import { appHas } from "@/config/appSpecs";
+import { CursorProviderForm } from "./CursorProviderForm";
 
 type PresetEntry = {
   id: string;
@@ -342,7 +343,10 @@ export interface ProviderFormProps {
   appId: AppId;
   providerId?: string;
   submitLabel: string;
-  onSubmit: (values: ProviderFormValues) => Promise<void> | void;
+  onSubmit: (
+    values: ProviderFormValues,
+    cursorApiKey?: string | null,
+  ) => Promise<void> | void;
   onCancel: () => void;
   onUniversalPresetSelect?: (preset: UniversalProviderPreset) => void;
   onManageUniversalProviders?: () => void;
@@ -421,6 +425,7 @@ export function ProviderForm(props: ProviderFormProps) {
 }
 
 function ProviderFormForApp(props: ProviderFormProps) {
+  if (props.appId === "cursor") return <CursorProviderForm {...props} />;
   if (props.appId === "kimi") return <KimiProviderForm {...props} />;
   if (props.appId === "copilot") return <CopilotProviderForm {...props} />;
   if (props.appId === "mcode" || props.appId === "dsh")

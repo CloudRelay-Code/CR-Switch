@@ -309,6 +309,10 @@ fn compatible_models_for_provider(
         Err(reason @ (Reason::NoCompatibleModel | Reason::ModelCatalogUnavailable)) => reason,
         Err(reason) => return Err(reason),
     };
+    // An edited model name cannot establish a protocol for a Cursor endpoint.
+    if app.spec().manual_setup {
+        return Err(reason);
+    }
     let Some(saved) =
         saved.filter(|saved| managed_meta(saved).is_some_and(|meta| meta.local_edits.is_some()))
     else {
@@ -1039,6 +1043,9 @@ fn prepare(
     provider: &Provider,
     kind: PlacementKind,
 ) -> Result<Option<Activation>, AppError> {
+    if app.spec().manual_setup {
+        return Err(crate::services::provider::cursor_manual_setup_error());
+    }
     let Some(meta) = managed_meta(provider) else {
         return if reserved_id(&provider.id) {
             Err(CloudRelayError::StaleSession.into())
@@ -1302,7 +1309,8 @@ fn publish_catalog(
 ) -> Result<(), AppError> {
     let mut updates = Vec::new();
     let mut removals = Vec::new();
-    let placements = placements()?;
+    let mut placements = placements()?;
+    placements.retain(|_, row| row.app_id != AppType::Cursor.as_str());
     let current_references = {
         let session = state.cloudrelay.state();
         catalog
@@ -1361,8 +1369,8 @@ fn publish_catalog(
                 let effective_protocol = managed_meta(&provider)
                     .and_then(|meta| meta.protocol)
                     .unwrap_or(selected.protocol);
-                let requires_routing =
-                    !compatibility::native_protocols(&app).contains(&effective_protocol);
+                let requires_routing = !app.spec().manual_setup
+                    && !compatibility::native_protocols(&app).contains(&effective_protocol);
                 if requires_routing {
                     if let Some(meta) = provider
                         .meta
@@ -1426,6 +1434,22 @@ fn publish_catalog(
         for (id, previous) in saved {
             if managed_meta(&previous).is_none() {
                 continue;
+            }
+            if app.spec().manual_setup
+                && managed_meta(&previous).is_some_and(|meta| meta.local_edits.is_some())
+            {
+                if let Some((
+                    key,
+                    Err(reason @ (Reason::ModelCatalogUnavailable | Reason::NoCompatibleModel)),
+                )) = candidates.get(&id)
+                {
+                    // Keep the user's edits available for the next successful sync.
+                    let mut pending =
+                        retain_projection(&previous, Some(key), &reason_code(*reason));
+                    pending.name = previous.name;
+                    updates.push((app.clone(), pending));
+                    continue;
+                }
             }
             if let Some(placement) = active_placement(&placements, &app, &id) {
                 let key = candidates.get(&id).map(|(key, _)| *key);
@@ -1536,6 +1560,12 @@ fn project(
         ..Default::default()
     };
     let settings = match app {
+        AppType::Cursor => json!({
+            "connectionMode": "openai-compatible",
+            "upstreamProtocol": if protocol == Protocol::Responses { "responses" } else { "chat_completions" },
+            "baseUrl": versioned,
+            "model": primary.id,
+        }),
         AppType::Claude | AppType::ClaudeDesktop => {
             if app == &AppType::ClaudeDesktop {
                 let direct = protocol == Protocol::Messages;
@@ -1721,6 +1751,9 @@ pub(crate) fn hydrate(
     let mut provider = projection.clone();
     let config = &mut provider.settings_config;
     match app {
+        // The manual editor only needs the public settings. Copying a CloudRelay Key
+        // uses the account generation and Key ID at the user's request.
+        AppType::Cursor => {}
         AppType::Claude | AppType::ClaudeDesktop => {
             config["env"]["ANTHROPIC_AUTH_TOKEN"] = json!(secret)
         }

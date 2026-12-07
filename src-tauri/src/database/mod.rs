@@ -28,6 +28,7 @@ pub(crate) mod backup;
 pub(crate) mod compat_catalog;
 pub(crate) mod compatibility;
 mod dao;
+pub(crate) use dao::cursor_profiles;
 mod migration;
 mod read_cache;
 mod schema;

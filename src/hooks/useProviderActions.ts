@@ -38,6 +38,8 @@ import { getRoutingReason } from "@/utils/routingReason";
 import { logFrontendInfo } from "@/lib/frontendLogger";
 import { codexHistorySplitToastExtras } from "@/utils/codexHistorySplitHint";
 import { appHas } from "@/config/appSpecs";
+import { cursorApi } from "@/lib/api/cursor";
+import { generateUUID } from "@/utils/uuid";
 
 /**
  * Hook for managing provider actions (add, update, delete, switch)
@@ -54,6 +56,18 @@ export function useProviderActions(
   const updateProviderMutation = useUpdateProviderMutation(activeApp);
   const deleteProviderMutation = useDeleteProviderMutation(activeApp);
   const switchProviderMutation = useSwitchProviderMutation(activeApp);
+
+  // A native key must never become a React Query mutation variable or result.
+  const saveCursorCard = useCallback(
+    async (provider: Provider, apiKey: string | null) => {
+      await cursorApi.saveProvider(provider, apiKey);
+      await queryClient.invalidateQueries({
+        queryKey: ["providers", "cursor"],
+      });
+      toast.success(t("cursor.cardSaved"));
+    },
+    [queryClient, t],
+  );
 
   // Claude 插件同步逻辑
   const syncClaudePlugin = useCallback(
@@ -93,7 +107,15 @@ export function useProviderActions(
         ensureGrokBuildOfficialSeed?: boolean;
         editorSave?: ProviderEditorSave;
       },
+      cursorApiKey?: string | null,
     ) => {
+      if (appHas(activeApp, "manualSetup")) {
+        const { providerKey, ...card } = provider;
+        return saveCursorCard(
+          { ...card, id: providerKey ?? generateUUID(), createdAt: Date.now() },
+          cursorApiKey ?? null,
+        );
+      }
       const enhanced = injectCodingPlanUsageScript(activeApp, provider);
       await addProviderMutation.mutateAsync(enhanced);
 
@@ -149,7 +171,7 @@ export function useProviderActions(
         }
       }
     },
-    [addProviderMutation, activeApp, queryClient, t],
+    [addProviderMutation, activeApp, queryClient, saveCursorCard, t],
   );
 
   // 更新供应商
@@ -158,7 +180,11 @@ export function useProviderActions(
       provider: Provider,
       originalId?: string,
       editorSave?: ProviderEditorSave,
+      cursorApiKey?: string | null,
     ) => {
+      if (appHas(activeApp, "manualSetup") && !provider.meta?.cloudrelay) {
+        return saveCursorCard(provider, cursorApiKey ?? null);
+      }
       await updateProviderMutation.mutateAsync({
         provider,
         originalId,
@@ -175,7 +201,7 @@ export function useProviderActions(
         );
       }
     },
-    [updateProviderMutation],
+    [activeApp, updateProviderMutation, saveCursorCard],
   );
 
   // 切换供应商

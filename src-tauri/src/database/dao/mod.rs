@@ -117,3 +117,5 @@ impl ToSql for AppType {
         self.as_str().to_sql()
     }
 }
+
+pub(crate) mod cursor_profiles;
