@@ -418,7 +418,7 @@ async fn lan_https_entry_pairs_devices_and_enforces_roles() {
     let certificate = tls::ensure_certificate_at(&tls::tls_path(), &[]).unwrap();
     let lan = LanOptions { port: lan_port, tls: tls::server_config(&certificate).unwrap(), fingerprint: certificate.fingerprint() };
     tokio::task::block_in_place(|| {
-        crs_codex_connect::remote_control::start_with(ListenOptions { port, token: token.clone(), lan: Some(lan) }).unwrap()
+        crs_codex_connect::remote_control::start_with(ListenOptions { port, token: token.clone(), lan: Some(lan), relay: None }).unwrap()
     });
     assert_eq!(crs_codex_connect::remote_control::running_lan_port(), Some(lan_port));
 

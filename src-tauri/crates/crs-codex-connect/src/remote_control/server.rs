@@ -1,8 +1,10 @@
 //! 远程控制的 HTTP / WebSocket 入口。
 //!
-//! 两个入口共用这里的路由：
+//! 三个入口共用这里的路由：
 //! - 本机回环（HTTP）：Host 只认 127.0.0.1 / localhost / [::1]（防 DNS 重绑定），主令牌与设备令牌都认；
-//! - 局域网（自签 HTTPS）：Host 只认 IP 字面量、`*.local`、`*.ts.net`，只认配对过的设备令牌。
+//! - 局域网（自签 HTTPS）：Host 只认 IP 字面量、`*.local`、`*.ts.net`，只认配对过的设备令牌；
+//! - CloudRelay 公网（隧道里的明文 HTTP，TLS 在 relay 的边缘终止）：Host 只认握手时分配到的那个域名，
+//!   只认配对过的设备令牌。域名由隧道写入，断开即清空，旧页面随即失效。
 //!
 //! 所有 `/api/*` 都要带令牌（`Authorization: Bearer`，WebSocket 用 `?token=`），只有配对接口例外；
 //! 带 Origin 的请求必须与自身同源（防跨站请求）。网页本身（`/`）不含任何数据。
@@ -44,14 +46,18 @@ const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 pub enum Scope {
     Loopback,
     Lan,
+    /// CloudRelay 公网入口：relay 从隧道转回本机，只认分配到的那个域名。
+    Relay,
 }
 
 pub struct ServerContext {
     pub service: Arc<RemoteService>,
-    /// 主令牌；局域网入口不认它，留空。
+    /// 主令牌；局域网与公网入口不认它，留空。
     pub token: String,
     pub port: u16,
     pub scope: Scope,
+    /// 公网入口分配到的域名（`abc123.remote.cloudrelay.cn`），由隧道握手写入；其它入口为空。
+    pub relay_host: Arc<std::sync::RwLock<String>>,
 }
 
 trait Connection: AsyncRead + AsyncWrite + Unpin + Send + 'static {}
@@ -236,6 +242,13 @@ pub fn lan_host_allowed(host: Option<&str>, port: u16) -> bool {
     (name.ends_with(".local") || name.ends_with(".ts.net") || name == "localhost") && name.split('.').all(valid_label)
 }
 
+/// 公网入口的 Host：只认 relay 分配到的那个域名（不带端口，TLS 在 Caddy 终止）。
+/// 域名变了说明 relay 换了会话，旧页面不能继续用。
+pub fn relay_host_allowed(host: Option<&str>, assigned: &str) -> bool {
+    let Some(host) = host else { return false };
+    !assigned.is_empty() && host.eq_ignore_ascii_case(assigned)
+}
+
 /// 带 Origin 时必须与自身同源。
 pub fn origin_allowed(origin: Option<&str>, host: &str, scheme: &str) -> bool {
     match origin {
@@ -265,7 +278,18 @@ fn authenticate(request: &HttpRequest, context: &ServerContext, peer: &SocketAdd
     if context.scope == Scope::Loopback && token_matches(&context.token, &token) {
         return Some(Principal::Master);
     }
-    devices::authorize_device(&token, Some(&peer.ip().to_string()))
+    // 公网入口的 TCP 对端是本机的 relay 隧道（127.0.0.1），记真实来源要读 relay 写进来的
+    // `X-Forwarded-For`（relay 负责覆盖而不是追加客户端自带的头）。解析不了就不记地址。
+    let address = match context.scope {
+        Scope::Relay => request
+            .header("x-forwarded-for")
+            .and_then(|value| value.split(',').next())
+            .map(str::trim)
+            .and_then(|value| value.parse::<IpAddr>().ok())
+            .map(|ip| ip.to_string()),
+        _ => Some(peer.ip().to_string()),
+    };
+    devices::authorize_device(&token, address.as_deref())
 }
 
 /// 每个接口需要的最低权限。
@@ -290,6 +314,13 @@ async fn handle_connection<S: Connection>(mut stream: S, peer: SocketAddr, conte
     let (host_ok, scheme) = match context.scope {
         Scope::Loopback => (host_allowed(host.as_deref(), context.port), "http"),
         Scope::Lan => (lan_host_allowed(host.as_deref(), context.port), "https"),
+        Scope::Relay => (
+            relay_host_allowed(
+                host.as_deref(),
+                &context.relay_host.read().unwrap_or_else(|e| e.into_inner()),
+            ),
+            "https",
+        ),
     };
     if !host_ok {
         return write_json(&mut stream, 421, &json!({ "ok": false, "error": "Host 不被允许" })).await;
@@ -325,6 +356,7 @@ async fn handle_connection<S: Connection>(mut stream: S, peer: SocketAddr, conte
         let error = match context.scope {
             Scope::Loopback => "令牌无效，请从 CR-Switch 重新打开远程控制页面",
             Scope::Lan => "这台设备未配对或已被移除，请在 CR-Switch 里重新扫码配对",
+            Scope::Relay => "这台设备未配对或已被移除，请在 CR-Switch 里重新扫码配对",
         };
         return write_json(&mut stream, 401, &json!({ "ok": false, "error": error })).await;
     };
