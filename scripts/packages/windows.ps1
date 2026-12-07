@@ -52,6 +52,17 @@ function Assert-Shortcut([string] $Path, [string] $ExpectedHash) {
     }
 }
 
+function Test-DatabaseStartup([string[]] $Executables) {
+    $nodeArgs = @('scripts/packages/check-database-startup.mjs') + $Executables
+    if ($env:PACKAGE_ARCH -eq 'arm64') {
+        # WebView2 drops remote debugging arguments when launched elevated on this runner.
+        $node = (Get-Command node -CommandType Application | Select-Object -First 1).Source
+        & $arm64TestLauncher --direct --wait --integrity Medium $node @nodeArgs
+    } else {
+        node @nodeArgs
+    }
+}
+
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
 $suffix = ''
 $target = 'src-tauri/target/release'
@@ -59,6 +70,14 @@ $cursorTarget = 'x86_64-pc-windows-msvc'
 if ($env:PACKAGE_ARCH -eq 'arm64') {
     $suffix = '-arm64'
     $cursorTarget = 'aarch64-pc-windows-msvc'
+    $launcherZip = Join-Path $env:RUNNER_TEMP 'gsudo.portable.zip'
+    $launcherDir = Join-Path $env:RUNNER_TEMP 'crs-gsudo'
+    gh release download v2.6.1 --repo gerardog/gsudo --pattern gsudo.portable.zip --dir $env:RUNNER_TEMP
+    if ((Get-FileHash -LiteralPath $launcherZip -Algorithm SHA256).Hash -ne '21130BF178D7B9891207F00BFF56F05B6B363CE9CEC7B2D084E45FB12EE51F44') {
+        throw 'gsudo portable archive checksum mismatch'
+    }
+    Expand-Archive -LiteralPath $launcherZip -DestinationPath $launcherDir
+    $arm64TestLauncher = Join-Path $launcherDir 'arm64\gsudo.exe'
     $llvm = 'C:\Program Files\LLVM\bin'
     $env:LIBCLANG_PATH = $llvm
     $env:CLANG_PATH = Join-Path $llvm 'clang.exe'
@@ -140,7 +159,7 @@ Invoke-Msi 'fresh-install' '/i' $msi
 Test-CrsResources $defaultDir -Fresh
 Assert-CursorHelper $defaultDir
 Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
-node scripts/packages/check-database-startup.mjs "$defaultDir/cr-switch.exe"
+Test-DatabaseStartup @("$defaultDir/cr-switch.exe")
 Invoke-Msi 'remove-fresh' '/x' $msi
 
 foreach ($baseline in @(
@@ -166,7 +185,7 @@ foreach ($baseline in @(
     if ((Get-FileHash -LiteralPath $legacyFile).Hash -ne $legacyHash) { throw 'Portable upgrade changed existing gateway data' }
     if (Compare-Object $marker @(Get-Content "$portable/portable.ini")) { throw 'Invalid portable marker' }
     if ($ref -eq 'r1') {
-        node scripts/packages/check-database-startup.mjs "$portable/cr-switch.exe" "$portable/cc-switch.exe"
+        Test-DatabaseStartup @("$portable/cr-switch.exe", "$portable/cc-switch.exe")
     }
     python scripts/packages/verify.py verify
 
