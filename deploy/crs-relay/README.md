@@ -27,9 +27,11 @@ relay 按账号派生 `<label>.remote.cloudrelay.cn`，把公网 HTTPS 请求沿
 ## 前置
 
 1. `remote.cloudrelay.cn` 的 A/AAAA 指向这台 KR 服务器。
-2. `cloudrelay.cn` 的 NS 已经在 Cloudflare。
-3. 一个能改 `cloudrelay.cn` DNS 的 Cloudflare API Token（Zone:DNS:Edit，范围只给这一个域）。
-4. 一个 32 字节以上的随机 secret，用来派生账号子域：
+2. `*.remote.cloudrelay.cn`（`remote` 下的 `*`）的 A/AAAA 同样指向这台 KR 服务器，代理关闭（灰云）。
+   DNS 通配不覆盖裸域本身，两条记录缺一不可——账号子域就靠这条解析。
+3. `cloudrelay.cn` 的 NS 已经在 Cloudflare。
+4. 一个能改 `cloudrelay.cn` DNS 的 Cloudflare API Token（Zone:DNS:Edit，范围只给这一个域）。
+5. 一个 32 字节以上的随机 secret，用来派生账号子域：
 
    ```sh
    head -c 32 /dev/urandom | base64 > /etc/crs-relay/relay-secret
