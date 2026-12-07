@@ -284,13 +284,15 @@ impl Candidate {
         if FileState::read(&temporary)? != self.verified_state {
             return Ok(None);
         }
+        #[cfg(windows)]
         if let Err(err) = platform::replace(&self.temporary, path) {
-            #[cfg(windows)]
             if matches!(err.raw_os_error(), Some(32 | 33)) {
                 return Ok(None);
             }
             return Err(err);
         }
+        #[cfg(not(windows))]
+        platform::replace(&self.temporary, path)?;
         self.temporary.disable_cleanup(true);
         Ok(Some(self.verified_state.len))
     }
