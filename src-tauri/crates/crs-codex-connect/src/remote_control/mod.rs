@@ -19,6 +19,7 @@ pub mod headless;
 pub mod ipc;
 pub mod jiajia;
 pub mod patch;
+pub mod relay;
 pub mod server;
 pub mod service;
 pub mod sidecar;
@@ -229,6 +230,8 @@ struct Running {
     /// 公网入口的内部监听端口，以及握手后拿到的域名。
     relay: Option<u16>,
     relay_host: Arc<std::sync::RwLock<String>>,
+    /// 隧道重连循环；停机时一起收掉，免得旧端口的连接一直重试。
+    relay_tunnel: Option<tokio::task::JoinHandle<()>>,
     stop: tokio::sync::oneshot::Sender<()>,
     thread: std::thread::JoinHandle<()>,
 }
@@ -404,6 +407,10 @@ fn lan_error_slot() -> &'static Mutex<Option<String>> {
 }
 
 fn set_last_error(error: Option<String>) {
+    // 停服时顺手放下隧道上的「当前域名」，旧页面立刻失效。
+    if error.is_some() {
+        relay::set_tunnel_status(false, None);
+    }
     *last_error_slot().lock().unwrap_or_else(|e| e.into_inner()) = error;
 }
 
@@ -443,6 +450,7 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
     hosts.stop_web();
     hosts.stop_focus();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<anyhow::Result<(u16, bool, Option<u16>)>>();
+    let (tunnel_tx, tunnel_rx) = std::sync::mpsc::channel::<Option<tokio::task::JoinHandle<()>>>();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let thread_options = options.clone();
     let focus_calls = hosts.focus_calls.clone();
@@ -518,8 +526,12 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
                     token: options.token.clone(),
                     port,
                     scope: server::Scope::Loopback,
-                    relay_host: Arc::new(std::sync::RwLock::new(String::new())),
+                    relay_host: relay_host.clone(),
                 });
+                let relay_tunnel = relay_listener
+                    .as_ref()
+                    .map(|(_, relay_port)| relay::spawn_supervisor(*relay_port, relay_host.clone()));
+                let _ = tunnel_tx.send(relay_tunnel);
                 let _ = ready_tx.send(Ok((port, lan_listener.is_some(), relay_listener.as_ref().map(|(_, port)| *port))));
                 let mut local_connections = tokio::task::JoinSet::new();
                 let mut lan_connections = tokio::task::JoinSet::new();
@@ -547,7 +559,7 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
                                 token: String::new(),
                                 port: lan_port,
                                 scope: server::Scope::Lan,
-                                relay_host: Arc::new(std::sync::RwLock::new(String::new())),
+                                relay_host: relay_host.clone(),
                             });
                             server::serve_tls_with_connections(listener, acceptor, context, &mut lan_connections).await
                         }
@@ -578,7 +590,10 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
             }
         })
         .context("无法创建远程控制线程")?;
-    match ready_rx.recv_timeout(Duration::from_secs(10)) {
+    let ready = ready_rx.recv_timeout(Duration::from_secs(10));
+    // 隧道句柄可能比 ready 稍晚到（同一个线程里 send 顺序固定，这里只是别把 recv 卡死）。
+    let relay_tunnel = tunnel_rx.recv_timeout(Duration::from_secs(1)).ok().flatten();
+    match ready {
         Ok(Ok((port, lan_listening, relay_port))) => {
             let lan_port = options.lan.as_ref().filter(|_| lan_listening).map(|lan| lan.port);
             let _ = crate::diagnostic_log::append_diagnostic_log(
@@ -591,6 +606,7 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
                 lan_listening,
                 relay: relay_port,
                 relay_host,
+                relay_tunnel,
                 stop: stop_tx,
                 thread,
             });
@@ -612,6 +628,9 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
 }
 
 fn stop_running(running: Running) {
+    if let Some(tunnel) = running.relay_tunnel.as_ref() {
+        tunnel.abort();
+    }
     let _ = running.stop.send(());
     let _ = running.thread.join();
     let _ = crate::diagnostic_log::append_diagnostic_log("remote_control.stopped", json!({ "port": running.port }));
@@ -946,9 +965,14 @@ pub fn status() -> Value {
         "relay": {
             "enabled": state.relay_enabled,
             "running": relay_port.is_some(),
+            "connected": relay_port.is_some() && relay::tunnel_status().connected,
             "host": relay_host,
             "url": relay_host.as_ref().map(|host| format!("https://{host}/")),
-            "error": if state.relay_enabled && state.enabled { relay_error } else { None },
+            "error": if state.relay_enabled && state.enabled {
+                relay_error.or_else(|| relay_port.map(|_| relay::tunnel_status().error).flatten())
+            } else {
+                None
+            },
         },
         "pairing": pairing,
         "devices": devices::list().iter().map(devices::Device::public).collect::<Vec<_>>(),

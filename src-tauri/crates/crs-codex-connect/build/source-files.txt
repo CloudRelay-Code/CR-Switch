@@ -605,6 +605,7 @@ src-tauri/crates/crs-codex-connect/tests/common/mod.rs
 src-tauri/crates/crs-codex-connect/tests/jiajia.rs
 src-tauri/crates/crs-codex-connect/tests/model_catalog.rs
 src-tauri/crates/crs-codex-connect/tests/relay.rs
+src-tauri/crates/crs-codex-connect/tests/relay_tunnel.rs
 src-tauri/crates/crs-codex-connect/tests/remote_control.rs
 src-tauri/crates/crs-codex-connect/tests/weixin_bridge.rs
 src-tauri/crates/crs-codex-connect/tests/weixin_connect_page.rs
@@ -700,6 +701,7 @@ src-tauri/src/codex_desktop/launch/identity.rs
 src-tauri/src/codex_desktop/launch/protocol.rs
 src-tauri/src/codex_desktop/mod.rs
 src-tauri/src/codex_desktop/providers.rs
+src-tauri/src/codex_desktop/relay_credentials.rs
 src-tauri/src/codex_desktop/renderer/enhancements/00-prelude.js
 src-tauri/src/codex_desktop/renderer/enhancements/10-style.js
 src-tauri/src/codex_desktop/renderer/enhancements/60-plugin-marketplace.js

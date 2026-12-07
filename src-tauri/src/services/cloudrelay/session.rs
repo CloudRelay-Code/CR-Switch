@@ -513,6 +513,23 @@ impl CloudRelayService {
         }
     }
 
+    /// 当前登录账号的 access token；快过期就先刷新，没登录返回 SessionExpired。
+    /// 远程控制的 CloudRelay 隧道拿它当登录凭证。
+    pub(crate) async fn current_access_token(&self) -> Result<String, CloudRelayError> {
+        self.restore().await;
+        let refresh_gate = self.refresh_gate.lock().await;
+        let (revision, access, expires_soon) = {
+            let state = self.state();
+            let session = state.session.as_ref().ok_or(CloudRelayError::SessionExpired)?;
+            (state.revision, session.access.clone(), session.expires_soon())
+        };
+        drop(refresh_gate);
+        if expires_soon {
+            return self.refresh_access(revision, &access).await;
+        }
+        Ok(access)
+    }
+
     pub(crate) async fn sync_keys(&self) -> Result<(), CloudRelayError> {
         if self.restore().await && self.state().session.is_some() {
             return Ok(());

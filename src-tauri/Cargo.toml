@@ -41,6 +41,7 @@ sha2 = "0.10"
 
 [dependencies]
 crs-codex-connect = { path = "crates/crs-codex-connect" }
+async-trait = "0.1"
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
