@@ -44,7 +44,10 @@ docker compose -f deploy/crs-relay/compose.yaml logs -f caddy   # 等证书签�
 
 ```sh
 curl -fsS https://remote.cloudrelay.cn/healthz                                  # 期待 ok
-curl -sS -o /dev/null -w '%{http_code}\n' https://remote.cloudrelay.cn/tunnel   # 期待 404
+# 裸域必须放行 /tunnel：桌面就是拨这里。不带协议头访问，relay 回 400。
+curl -sS -o /dev/null -w '%{http_code}\n' https://remote.cloudrelay.cn/tunnel   # 期待 400
+# 账号子域上的 /tunnel 在 Caddy 层直接 404，浏览器永远打不开隧道。
+curl -sS -o /dev/null -w '%{http_code}\n' https://probe.remote.cloudrelay.cn/tunnel  # 期待 404
 ```
 
 然后在一台已登录 CloudRelay 的桌面上打开「通过CloudRelay公网访问」，用手机蜂窝网络扫二维码。
@@ -54,5 +57,5 @@ relay 日志里应出现 `tunnel for <label>.remote.cloudrelay.cn is up`。
 
 - `relay` 不做任何落盘；重启只影响在线隧道，桌面会按指数退避自动重连。
 - 不要给 `relay` 发布端口：它只该从 `caddy` 的网络里被访问。
-- `/tunnel` 在 Caddy 层已直接 404，浏览器侧永远打不开隧道。
+- 账号子域上的 `/tunnel` 在 Caddy 层已直接 404，浏览器侧永远打不开隧道；裸域上的 `/tunnel` 只给桌面用，且要求 `X-CRS-Relay-Protocol: 1`。
 - 账号 API 不可达时 relay 返回 502，不会把上游错误原文透给客户端。
