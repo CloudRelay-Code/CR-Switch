@@ -3053,6 +3053,9 @@
     "tip3": "• Die gesamte Konfiguration muss in () eingeschlossen sein, damit sie einen Objektliteral-Ausdruck bildet"
   },
   "dbUpgrade": {
+    "fallbackTitle": "Ursprüngliche Datenbank ist inkompatibel",
+    "fallbackDescription": "Sie können CR-Switch weiter nutzen. Die ursprüngliche Datenbank bleibt erhalten. Neue Änderungen werden separat gespeichert. Sobald die ursprüngliche Datenbank kompatibel ist, öffnet ein Neustart sie wieder.",
+    "openOriginal": "Ordner der ursprünglichen Datenbank öffnen",
     "title": "Datenbankversion ist zu neu",
     "description": "Sichern Sie den Konfigurationsordner und suchen Sie auf der Release-Seite von CR-Switch nach einer Version, die diese Datenbank unterstützt.",
     "versionInfo": "Datenbank v{{db}} · App unterstützt v{{supported}}",
@@ -3068,7 +3071,7 @@
     "disk_full": "Geben Sie Speicherplatz auf dem Laufwerk der Datenbank oder Sicherung frei.",
     "damaged_database": "Die Integritätsprüfung ist fehlgeschlagen. Bewahren Sie die Datei und Sicherungen auf und kontaktieren Sie den Support.",
     "open_failed": "CRS konnte die Datenbank nicht öffnen. Prüfen Sie die angezeigte Datei und den Ordner.",
-    "formatInfo": "Datenbank v{{db}} · Neue Datenbanken verwenden v{{supported}} · Geprüfte v30-Formate werden unterstützt",
+    "formatInfo": "Datenbank v{{db}} · Neue Datenbanken verwenden v{{supported}}",
     "sourceFile": "Quelldatenbank",
     "targetFile": "CRS-Datenbank",
     "openSource": "Quellordner öffnen",

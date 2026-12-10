@@ -3053,6 +3053,9 @@
     "tip3": "• 整個設定必須用 () 包覆，形成物件實字運算式"
   },
   "dbUpgrade": {
+    "fallbackTitle": "原資料庫暫不相容",
+    "fallbackDescription": "你可以繼續使用。原資料庫已保留，新變更會儲存在備用資料庫。原資料庫相容後，重新啟動便會切回。",
+    "openOriginal": "開啟原資料庫目錄",
     "title": "資料庫版本過新",
     "description": "請先備份整個設定目錄，再開啟 CR-Switch 發布頁尋找支援此資料庫版本的安裝套件。",
     "versionInfo": "資料庫版本 v{{db}} · 應用支援 v{{supported}}",
@@ -3068,7 +3071,7 @@
     "disk_full": "請釋放資料庫或備份所在磁碟的空間，再重試。",
     "damaged_database": "資料庫完整性檢查失敗。請保留原始檔案與現有備份，並聯絡作者。",
     "open_failed": "CRS 無法開啟資料庫。請檢查下方的檔案和資料夾。",
-    "formatInfo": "資料庫 v{{db}} · 新資料庫使用 v{{supported}} · 支援已驗證的 v30 格式",
+    "formatInfo": "資料庫 v{{db}} · 新資料庫使用 v{{supported}}",
     "sourceFile": "來源資料庫",
     "targetFile": "CRS 資料庫",
     "openSource": "開啟來源資料夾",

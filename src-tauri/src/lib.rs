@@ -610,10 +610,16 @@ pub fn run() {
             // 预先刷新 Store 覆盖配置，确保后续路径读取正确（日志/数据库等）
             app_store::refresh_app_config_dir_override(app.handle());
             let mut database_rules = database_startup::StartupRules::new();
-            if let Err(payload) = database_rules.run(cc_profile::prepare_with_rules) {
-                database_startup::show_issue(app.handle(), *payload);
-                return Ok(());
-            }
+            let import_warning = match database_rules.run(cc_profile::prepare_with_rules) {
+                Ok(()) => None,
+                Err(payload) if payload.reason.as_deref() == Some("unsupported_schema") => {
+                    Some(payload)
+                }
+                Err(payload) => {
+                    database_startup::show_issue(app.handle(), *payload);
+                    return Ok(());
+                }
+            };
             panic_hook::init_app_config_dir(crate::config::get_app_config_dir());
 
             // 初始化日志（输出到 <app_config_dir>/logs/cc-switch.log）
@@ -674,7 +680,7 @@ pub fn run() {
 
             // 初始化数据库
             let app_config_dir = crate::config::get_app_config_dir();
-            let db_path = app_config_dir.join("cc-switch.db");
+            let db_path = app_config_dir.join(cc_profile::DB);
             let json_path = app_config_dir.join("config.json");
 
             // 检查是否需要从 config.json 迁移到 SQLite
@@ -683,7 +689,7 @@ pub fn run() {
 
             // 如果需要迁移，先验证 config.json 是否可以加载（在创建数据库之前）
             // 这样如果加载失败用户选择退出，数据库文件还没被创建，下次可以正常重试
-            let migration_config = if !has_db && has_json {
+            let migration_config = if import_warning.is_none() && !has_db && has_json {
                 log::info!("检测到旧版配置文件，验证配置文件...");
 
                 // 循环：支持用户重试加载配置文件
@@ -710,13 +716,18 @@ pub fn run() {
                 None
             };
 
-            let db = match database_rules.run(database::Database::init_for_startup_with_rules) {
-                Ok(db) => Arc::new(db),
+            let (db, warning) = match database_rules.open_database(import_warning) {
+                Ok(result) => result,
                 Err(payload) => {
                     database_startup::show_issue(app.handle(), *payload);
                     return Ok(());
                 }
             };
+            let using_fallback = warning.is_some();
+            if let Some(warning) = warning {
+                database_startup::show_warning(warning);
+            }
+            let db = Arc::new(db);
 
             // 数据库可用后立即应用持久化日志级别，避免后续服务初始化
             // 继续使用启动阶段的 Info 回退。损坏配置显式 fail-closed 到 Info。
@@ -736,7 +747,7 @@ pub fn run() {
             }
 
             // 如果有预加载的配置，执行迁移
-            if let Some(config) = migration_config {
+            if let Some(config) = migration_config.filter(|_| !using_fallback) {
                 log::info!("开始执行数据迁移...");
 
                 match db.migrate_from_json(&config) {
@@ -763,7 +774,10 @@ pub fn run() {
             match crate::mode::ownership::prepare(&app_state) {
                 Ok(deferred) => init_status::set_deferred_routes(deferred),
                 Err(error) => {
-                    let path = db_path.display().to_string();
+                    let path = crate::config::get_app_config_dir()
+                        .join(cc_profile::DB)
+                        .display()
+                        .to_string();
                     database_startup::show_issue(app.handle(), init_status::InitErrorPayload {
                         path: path.clone(),
                         target_path: Some(path),
@@ -904,11 +918,12 @@ pub fn run() {
                 Err(e) => log::warn!("✗ Failed to seed official providers: {e}"),
             }
 
-            if let Err(err) = crate::services::codex_session_compression::ensure_default(&app_state.db) {
-                log::warn!("初始化 Codex 会话压缩设置失败: {err}");
-            }
-
-            {
+            if !using_fallback {
+                if let Err(err) =
+                    crate::services::codex_session_compression::ensure_default(&app_state.db)
+                {
+                    log::warn!("初始化 Codex 会话压缩设置失败: {err}");
+                }
                 let db_for_codex_history_migration = app_state.db.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     match crate::codex_history_migration::maybe_migrate_codex_third_party_history_provider_bucket(
@@ -1416,7 +1431,8 @@ pub fn run() {
 
                 // 必须排在 auto-extract 之前：先把历史泄漏进 Gemini 共享片段的凭据
                 // 清干净，否则紧接着的提取会基于被污染的 live 再写一遍。
-                if crate::mode::ownership::allows_automatic_route_writes(&state.db, &AppType::Gemini)
+                if !using_fallback
+                    && crate::mode::ownership::allows_automatic_route_writes(&state.db, &AppType::Gemini)
                     .unwrap_or(false) {
                     if let Err(e) = crate::services::provider::ProviderService::scrub_leaked_gemini_common_config(&state).await {
                         log::warn!("清理 Gemini 通用配置泄漏凭据失败: {e}");
@@ -1429,10 +1445,12 @@ pub fn run() {
                 // 应用接上。要排在通用配置片段的自动提取之后：它读的是直连的 live。
                 crate::mode::controller::startup(&state).await;
                 // #8268 测试版给 agy 装过包装脚本、改过 shell 启动文件，撤掉带标记的部分。
-                if let Err(e) =
-                    crate::services::provider::agy_direct::migrate_legacy_launcher(&state.db)
-                {
-                    log::warn!("清理旧版 agy 启动器失败: {e}");
+                if !using_fallback {
+                    if let Err(e) =
+                        crate::services::provider::agy_direct::migrate_legacy_launcher(&state.db)
+                    {
+                        log::warn!("清理旧版 agy 启动器失败: {e}");
+                    }
                 }
                 // 启动流程走完：托盘这时才开始报「路由服务没在运行」，并记下退回直连的应用。
                 crate::tray::mark_startup_settled(&app_handle);

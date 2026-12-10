@@ -68,7 +68,9 @@ describe("manual database recovery", () => {
         }}
       />,
     );
-    expect(screen.getByText(/verified v30/i)).toBeVisible();
+    expect(
+      screen.getByText(/Database v30 · New databases use v29/i),
+    ).toBeVisible();
     expect(screen.getByText("/legacy/cc-switch.db")).toBeVisible();
     expect(screen.getByText("/crs/cc-switch.db")).toBeVisible();
     expect(invoke).not.toHaveBeenCalled();

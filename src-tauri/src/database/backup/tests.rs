@@ -2909,7 +2909,7 @@ fn schema_admission_rejects_file_swap_without_checkpointing_future_wal() -> anyh
         rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
         true,
     )?;
-    future_db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version=31; INSERT INTO settings VALUES ('marker','committed WAL');")?;
+    future_db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version=31; ALTER TABLE settings ADD COLUMN future TEXT; INSERT INTO settings(key,value) VALUES ('marker','committed WAL');")?;
     drop(future_db);
     let before = (
         std::fs::read(&future)?,

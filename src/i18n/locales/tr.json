@@ -2982,6 +2982,9 @@
     "tip3": "• Nesne değişmez ifadesini oluşturmak için tüm yapılandırmanın () içine sarılması gerekir"
   },
   "dbUpgrade": {
+    "fallbackTitle": "Asıl veritabanı uyumlu değil",
+    "fallbackDescription": "CR-Switch’i kullanmaya devam edebilirsiniz. Asıl veritabanı korunur ve yeni değişiklikler ayrı kaydedilir. Asıl veritabanı uyumlu olduğunda yeniden başlatmanız onu tekrar açar.",
+    "openOriginal": "Asıl veritabanının klasörünü aç",
     "title": "Veritabanı sürümü çok yeni",
     "description": "Yapılandırma klasörünü yedekleyin, ardından bu veritabanını destekleyen bir sürüm bulmak için CR-Switch sürümlerini açın.",
     "versionInfo": "Veritabanı v{{db}} · Uygulama v{{supported}}'yi destekliyor",
@@ -2997,7 +3000,7 @@
     "disk_full": "Veritabanını veya yedeği içeren diskte yer açın.",
     "damaged_database": "Bütünlük denetimi başarısız oldu. Özgün dosyayı ve yedekleri saklayıp destekle iletişime geçin.",
     "open_failed": "CRS veritabanını açamadı. Aşağıdaki dosyayı ve klasörü kontrol edin.",
-    "formatInfo": "Veritabanı v{{db}} · Yeni veritabanları v{{supported}} kullanır · Doğrulanmış v30 biçimleri desteklenir",
+    "formatInfo": "Veritabanı v{{db}} · Yeni veritabanları v{{supported}} kullanır",
     "sourceFile": "Kaynak veritabanı",
     "targetFile": "CRS veritabanı",
     "openSource": "Kaynak klasörü aç",

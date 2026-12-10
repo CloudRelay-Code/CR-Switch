@@ -2159,12 +2159,12 @@ async fn startup_app(state: &AppState, app: &AppType) -> Result<(), String> {
     }
     let had_backup = drain_legacy_backup(state, app).await;
     let mut mode = current::mode_state(app);
-    // CC Switch and CR-Switch operate the same clients. Only recover an attachment
-    // that belongs to this profile; the other app may still be serving its proxy.
+    // A coexisting CC Switch or an inactive profile may own the live proxy.
     if !had_backup
         && !mode.attached
         && mode.mode != Some(Mode::Proxy)
-        && crate::cc_profile::alongside_cc_switch()
+        && (crate::cc_profile::alongside_cc_switch()
+            || crate::config::database_fallback_dir().is_some())
     {
         if mode.mode.is_none() {
             mode.mode = Some(Mode::Direct);

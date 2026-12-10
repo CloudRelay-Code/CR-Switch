@@ -95,11 +95,25 @@ impl Database {
     pub fn save_skill(&self, skill: &InstalledSkill) -> Result<(), AppError> {
         let conn = lock_conn!(self.conn);
         conn.execute(
-            "INSERT OR REPLACE INTO skills
+            "INSERT INTO skills
              (id, name, description, directory, repo_owner, repo_name, repo_branch,
               readme_url, enabled_claude, enabled_codex, enabled_gemini, enabled_grokbuild, enabled_opencode, enabled_hermes,
               installed_at, content_hash, updated_at, enabled_mcode, enabled_agy, enabled_kimi, enabled_dsh, enabled_copilot, enabled_workbuddy, repo_host, enabled_codebuddy, enabled_zcode)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)
+             ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name, description = excluded.description,
+                 directory = excluded.directory, repo_owner = excluded.repo_owner,
+                 repo_name = excluded.repo_name, repo_branch = excluded.repo_branch,
+                 readme_url = excluded.readme_url, enabled_claude = excluded.enabled_claude,
+                 enabled_codex = excluded.enabled_codex, enabled_gemini = excluded.enabled_gemini,
+                 enabled_grokbuild = excluded.enabled_grokbuild, enabled_opencode = excluded.enabled_opencode,
+                 enabled_hermes = excluded.enabled_hermes, installed_at = excluded.installed_at,
+                 content_hash = excluded.content_hash, updated_at = excluded.updated_at,
+                 enabled_mcode = excluded.enabled_mcode, enabled_agy = excluded.enabled_agy,
+                 enabled_kimi = excluded.enabled_kimi, enabled_dsh = excluded.enabled_dsh,
+                 enabled_copilot = excluded.enabled_copilot, enabled_workbuddy = excluded.enabled_workbuddy,
+                 repo_host = excluded.repo_host, enabled_codebuddy = excluded.enabled_codebuddy,
+                 enabled_zcode = excluded.enabled_zcode",
             params![
                 skill.id,
                 skill.name,

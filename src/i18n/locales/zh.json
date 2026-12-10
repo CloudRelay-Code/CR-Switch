@@ -3053,6 +3053,9 @@
     "tip3": "• 整个配置必须用 () 包裹，形成对象字面量表达式"
   },
   "dbUpgrade": {
+    "fallbackTitle": "原数据库暂不兼容",
+    "fallbackDescription": "你可以继续使用。原数据库已保留，新改动保存在备用库。原库兼容后，重启会切回原库。",
+    "openOriginal": "打开原库目录",
     "title": "数据库版本过新",
     "description": "请先备份整个配置目录，再打开 CR-Switch 发布页查找支持此数据库版本的安装包。",
     "versionInfo": "数据库版本 v{{db}} · 应用支持 v{{supported}}",
@@ -3068,7 +3071,7 @@
     "disk_full": "请释放数据库或备份所在磁盘的空间，然后重试。",
     "damaged_database": "数据库完整性检查失败。请保留原文件和已有备份，并联系作者。",
     "open_failed": "CRS 无法打开数据库。请检查下方显示的文件和目录。",
-    "formatInfo": "数据库 v{{db}} · 新库使用 v{{supported}} · 兼容已验证的 v30 格式",
+    "formatInfo": "数据库 v{{db}} · 新库使用 v{{supported}}",
     "sourceFile": "来源数据库",
     "targetFile": "CRS 数据库",
     "openSource": "打开来源目录",

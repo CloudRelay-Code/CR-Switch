@@ -3,6 +3,7 @@ use serde_json::{Map, Value};
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
+use std::sync::RwLock;
 
 use crate::error::AppError;
 
@@ -310,13 +311,34 @@ pub fn get_claude_settings_path() -> PathBuf {
     settings
 }
 
-/// Device-local state always stays on this computer, even when the database is relocated.
-pub fn device_dir() -> PathBuf {
+static DATABASE_FALLBACK_DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+pub(crate) fn database_fallback_dir() -> Option<PathBuf> {
+    DATABASE_FALLBACK_DIR
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+pub(crate) fn set_database_fallback_dir(path: Option<PathBuf>) {
+    *DATABASE_FALLBACK_DIR
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = path;
+}
+
+pub(crate) fn default_device_dir() -> PathBuf {
     get_home_dir().join(".cr-switch")
 }
 
+/// Device-local state stays with the active profile, including during database fallback.
+pub fn device_dir() -> PathBuf {
+    database_fallback_dir().unwrap_or_else(default_device_dir)
+}
+
 pub fn get_app_config_dir() -> PathBuf {
-    crate::app_store::get_app_config_dir_override().unwrap_or_else(device_dir)
+    database_fallback_dir()
+        .or_else(crate::app_store::get_app_config_dir_override)
+        .unwrap_or_else(default_device_dir)
 }
 
 /// 获取应用配置文件路径

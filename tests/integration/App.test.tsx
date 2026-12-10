@@ -301,6 +301,24 @@ describe("App integration with MSW", () => {
     );
   }, 15000);
 
+  it("shows a dismissible database warning while the provider page stays usable", async () => {
+    const { default: App } = await import("@/App");
+    const path = "/profiles/old/cc-switch.db";
+    renderApp(() => (
+      <App databaseWarning={{ kind: "database_warning", path }} />
+    ));
+
+    expect(await screen.findByTestId("provider-list")).toBeVisible();
+    const originalFolder = screen.getByTitle(path);
+    expect(originalFolder).toBeVisible();
+    const notice = originalFolder.closest('[role="status"]') as HTMLElement;
+    fireEvent.click(
+      within(notice).getByRole("button", { name: /关闭|close/i }),
+    );
+    expect(screen.queryByTitle(path)).toBeNull();
+    expect(screen.getByTestId("provider-list")).toBeVisible();
+  }, 15000);
+
   it("opens Help without leaving the provider page and copies the author's WeChat ID", async () => {
     setSettings({
       firstRunNoticeConfirmed: true,

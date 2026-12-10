@@ -3053,6 +3053,9 @@
     "tip3": "• Entire config must be wrapped in () to form object literal expression"
   },
   "dbUpgrade": {
+    "fallbackTitle": "Original database is incompatible",
+    "fallbackDescription": "You can keep using CR-Switch. The original database is preserved and new changes are saved separately. Once the original is compatible, a restart will reopen it.",
+    "openOriginal": "Open original folder",
     "title": "Database version is too new",
     "description": "Back up the configuration folder, then open CR-Switch releases to look for a version that supports this database.",
     "versionInfo": "Database v{{db}} · App supports v{{supported}}",
@@ -3068,7 +3071,7 @@
     "disk_full": "Free space on the volume containing the database or its backup, then try again.",
     "damaged_database": "The database failed its integrity check. Keep the file and your backups and contact support.",
     "open_failed": "CRS could not open the database. Check the file and folder shown below.",
-    "formatInfo": "Database v{{db}} · New databases use v{{supported}} · Verified v30 formats are supported",
+    "formatInfo": "Database v{{db}} · New databases use v{{supported}}",
     "sourceFile": "Source database",
     "targetFile": "CRS database",
     "openSource": "Open source folder",

@@ -96,7 +96,8 @@ describe("CR-Switch distribution", () => {
     expect(config.identifier).toBe("com.cloudrelay.crswitch");
     expect(config.plugins["deep-link"].desktop.schemes).toEqual(["crswitch"]);
     expect(config.plugins.updater.endpoints).toEqual([
-      "https://cr-switch-download.cloudrelay.cn/latest.json",
+      "https://cr-switch-download.cloudrelay.cn/cr-switch/latest/latest.json",
+      "https://downloads.vpsairobot.com/cr-switch/latest/latest.json",
     ]);
     expect(RELEASES_URL).toBe("https://cr-switch-download.cloudrelay.cn/");
     expect(config.plugins.updater.requireSignedVersion).toBe(true);
