@@ -97,6 +97,9 @@ export function changelogUrl(
   const docs = `${REPOSITORY_URL}/blob/main`;
   if (!version) return `${RELEASES_URL}releases/`;
   const locale = language === "zh-TW" ? "zh" : language;
+  if (compareVersions(version, "4.0.51") >= 0) {
+    return `${REPOSITORY_URL}/blob/cr-v${version}/docs/release-notes/v${version}-${locale}.md`;
+  }
   if (compareVersions(version, "4.0.49") >= 0) {
     return `${RELEASES_URL}releases/${encodeURIComponent(version)}/#release-notes-${locale}`;
   }
