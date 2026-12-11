@@ -177,7 +177,12 @@ impl CloudRelayService {
         let nonce = random_string()?;
         let verifier = random_string()?;
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let url = self.api.browser_url(&redirect_uri, &nonce, &challenge);
+        let url = self.api.browser_url(
+            &redirect_uri,
+            &nonce,
+            &challenge,
+            self.state().capabilities.browser_group_edit,
+        );
         let (sender, result) = oneshot::channel();
         let (cancel_sender, cancel) = watch::channel(false);
         {

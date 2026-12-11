@@ -20,6 +20,7 @@ export function isCloudRelayReenableReason(
 
 export interface CloudRelayKey extends CloudRelayKeyMetadata {
   id: string;
+  groupId?: string | null;
   providerId?: string;
   name: string;
   maskedKey: string;
@@ -30,6 +31,14 @@ export interface CloudRelayKey extends CloudRelayKeyMetadata {
     compatible: boolean;
     reason?: string | null;
   }[];
+}
+
+export interface CloudRelayGroup {
+  id: string;
+  name: string;
+  platform: string;
+  rateMultiplier: string;
+  description?: string | null;
 }
 
 export interface CloudRelayStatus {
@@ -45,6 +54,7 @@ export interface CloudRelayStatus {
   browserAvailable: boolean;
   passwordAvailable: boolean;
   capabilitiesKnown?: boolean;
+  canChangeGroup?: boolean;
   noticePending: boolean;
   generation: number;
   persistent: boolean;
@@ -90,6 +100,16 @@ export const cloudRelayApi = {
   browser: () => invoke<CloudRelayStatus>("cloudrelay_start_browser_login"),
   cancel: () => invoke<CloudRelayStatus>("cloudrelay_cancel_login"),
   sync: () => invoke<CloudRelayStatus>("cloudrelay_sync_keys"),
+  listKeyGroups: (generation: number, keyId: string) =>
+    invoke<CloudRelayGroup[]>("cloudrelay_list_key_groups", {
+      generation,
+      keyId,
+    }),
+  changeKeyGroup: (generation: number, keyId: string, groupId: string) =>
+    invoke<{ status: CloudRelayStatus; synchronized: boolean }>(
+      "cloudrelay_change_key_group",
+      { generation, keyId, groupId },
+    ),
   logout: () => invoke<CloudRelayStatus>("cloudrelay_logout"),
   copy: (generation: number, keyId: string, cursorProviderId?: string) =>
     invoke<void>("cloudrelay_copy_key", {

@@ -523,7 +523,7 @@ pub(crate) async fn reconcile(state: &AppState) -> Result<(), AppError> {
             if pending.is_empty() {
                 publish_catalog(state, &catalog, &models)?;
                 *state.cloudrelay.model_cache.entries.lock_recover() = models;
-                return Ok(());
+                break;
             }
             pending
         };
@@ -532,6 +532,10 @@ pub(crate) async fn reconcile(state: &AppState) -> Result<(), AppError> {
             let _switch = crate::mode::controller::lock_settled(state, &app.parse()?).await?;
         }
     }
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || refresh_group_placements(&state, &catalog))
+        .await
+        .map_err(|error| AppError::Message(error.to_string()))?
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -551,6 +555,163 @@ pub(crate) struct Placement {
 
 type Placements = BTreeMap<String, Placement>;
 static PLACEMENTS_LOCK: Mutex<()> = Mutex::new(());
+
+fn placement_needs_group_refresh(row: &Placement, key: &CloudRelayKey) -> bool {
+    let Some(previous) = managed_meta(&row.projection) else {
+        return false;
+    };
+    key.group_id.is_some()
+        && previous.key_id.as_deref() == Some(key.id.as_str())
+        && match &previous.group_id {
+            Some(id) => Some(id) != key.group_id.as_ref(),
+            None => previous.group_name != key.group_name || previous.platform != key.platform,
+        }
+}
+
+// Use the same recoverable writer as a managed provider edit. The key and
+// trusted base still have to match the installed placement. Incompatible
+// groups keep the existing placement and the reason set by publish_catalog.
+fn refresh_group_placements(state: &AppState, catalog: &CloudRelayCatalog) -> Result<(), AppError> {
+    let (Some(account), Some(base)) = (&catalog.account, &catalog.model_base_url) else {
+        return Ok(());
+    };
+    if !catalog.persistent {
+        return Ok(());
+    }
+    let keys: HashMap<_, _> = catalog
+        .keys
+        .iter()
+        .map(|key| {
+            (
+                card_id(state.cloudrelay.account_origin(), &account.id, &key.id),
+                key,
+            )
+        })
+        .collect();
+    let candidates: std::collections::BTreeSet<_> = placements()?
+        .into_values()
+        .filter(|row| {
+            keys.get(&row.projection.id)
+                .is_some_and(|key| placement_needs_group_refresh(row, key))
+        })
+        .map(|row| (row.app_id, row.projection.id))
+        .collect();
+    for (app, id) in candidates {
+        let app: AppType = app.parse()?;
+        if app.spec().manual_setup {
+            continue;
+        }
+        let Some(_switch) =
+            futures::executor::block_on(crate::mode::controller::lock_owned_route(state, &app))?
+        else {
+            continue;
+        };
+        let _publication = lock_publication(state);
+        if state.cloudrelay.catalog().generation != catalog.generation {
+            return Ok(());
+        }
+        let Some(saved) = state.db.get_provider_by_id(&id, &app)? else {
+            continue;
+        };
+        let key = keys[&id];
+        let reference = {
+            let session = state.cloudrelay.state();
+            state
+                .cloudrelay
+                .validate_active_key(&session, catalog.generation, &key.id)
+                .ok()
+                .map(|entry| entry.reference.clone())
+        };
+        let Some(reference) = reference else {
+            continue;
+        };
+        let models = state
+            .cloudrelay
+            .model_cache
+            .entries
+            .lock_recover()
+            .get(&id)
+            .cloned();
+        let rows = placements()?;
+        let direct = rows
+            .get(&placement_slot(&app, &id, PlacementKind::Direct))
+            .cloned();
+        let has_route = rows.contains_key(&placement_slot(&app, &id, PlacementKind::Route));
+        let mut updated = Vec::new();
+        for mut row in rows
+            .into_values()
+            .filter(|row| row.app_id == app.as_str() && row.projection.id == id)
+        {
+            if !placement_needs_group_refresh(&row, key)
+                || row.model_base_url != *base
+                || state.cloudrelay.placement_reference(&row.pin_id).as_deref()
+                    != Some(reference.as_str())
+            {
+                continue;
+            }
+            let routing = row.kind == PlacementKind::Route;
+            let Ok(selected) = compatible_models_for_provider(
+                &app,
+                catalog,
+                key,
+                models.as_ref().map(|cached| &cached.models),
+                routing,
+                Some(&saved),
+            ) else {
+                continue;
+            };
+            let scope = if routing {
+                crate::provider::CloudRelayEditScope::Route
+            } else {
+                crate::provider::CloudRelayEditScope::Direct
+            };
+            let projection = save::apply_projection(
+                &app,
+                selected.project(&app, &id, key, base, Some(&saved)),
+                &saved,
+                scope,
+                Some(base),
+            )?;
+            let protocol = managed_meta(&projection).and_then(|meta| meta.protocol);
+            if !key_protocols(&app, catalog, key, routing)
+                .is_ok_and(|allowed| protocol.is_some_and(|protocol| allowed.contains(&protocol)))
+            {
+                continue;
+            }
+            crate::services::provider::ProviderService::validate_provider_settings(
+                &app,
+                &hydrate(&app, &projection, save::EDITOR_PLACEHOLDER_KEY)?,
+            )?;
+            row.projection = projection;
+            updated.push(row);
+        }
+        if updated.is_empty() {
+            continue;
+        }
+        let provider = updated
+            .iter()
+            .find(|row| row.kind == PlacementKind::Route)
+            .or_else(|| (!has_route).then(|| &updated[0]))
+            .map_or_else(|| saved.clone(), |row| row.projection.clone());
+        if !updated.iter().any(|row| row.kind == PlacementKind::Direct) {
+            updated.extend(direct);
+        }
+        let target = save::EditTarget {
+            provider,
+            placements: updated,
+        };
+        crate::services::provider::apply_cloudrelay_edit_live(
+            state,
+            &app,
+            &saved,
+            &target.provider,
+            &target,
+            None,
+            None,
+        )?;
+    }
+    Ok(())
+}
 
 fn placements_path() -> PathBuf {
     DeviceStore::for_device().file("cloudrelay-placements.json")
@@ -1505,12 +1666,14 @@ fn retain_projection(previous: &Provider, key: Option<&CloudRelayKey>, reason: &
     let cloudrelay = meta.cloudrelay.get_or_insert_with(Default::default);
     if let Some(key) = key {
         cloudrelay.name = Some(key.name.clone());
+        cloudrelay.group_id = key.group_id.clone();
         cloudrelay.group_name = key.group_name.clone();
         cloudrelay.group_rate_multiplier = key.group_rate_multiplier.clone();
         provider.name = key.name.clone();
     } else {
         provider.name = "CloudRelay".into();
         cloudrelay.name = None;
+        cloudrelay.group_id = None;
         cloudrelay.group_name = None;
         cloudrelay.platform = None;
         cloudrelay.group_rate_multiplier = None;
@@ -1549,6 +1712,7 @@ fn project(
         live_config_managed: app.spec().additive.then_some(false),
         cloudrelay: Some(CloudRelayProviderMeta {
             name: Some(key.name.clone()),
+            group_id: key.group_id.clone(),
             group_name: key.group_name.clone(),
             platform: key.platform.clone(),
             group_rate_multiplier: key.group_rate_multiplier.clone(),

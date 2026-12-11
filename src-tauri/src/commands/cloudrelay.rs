@@ -1,7 +1,7 @@
 use tauri::{AppHandle, Emitter, State};
 
 use crate::app_config::AppType;
-use crate::services::cloudrelay::{providers, CloudRelayError, CloudRelayStatus};
+use crate::services::cloudrelay::{providers, CloudRelayError, CloudRelayGroup, CloudRelayStatus};
 use crate::store::AppState;
 
 #[tauri::command]
@@ -139,6 +139,55 @@ pub async fn cloudrelay_sync_keys(state: State<'_, AppState>) -> Result<CloudRel
     } else {
         Ok(public_status(state.inner()))
     }
+}
+
+#[tauri::command]
+pub async fn cloudrelay_list_key_groups(
+    state: State<'_, AppState>,
+    generation: u64,
+    key_id: String,
+) -> Result<Vec<CloudRelayGroup>, String> {
+    state
+        .cloudrelay
+        .available_groups(generation, &key_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupChangeResult {
+    status: CloudRelayStatus,
+    synchronized: bool,
+}
+
+#[tauri::command]
+pub async fn cloudrelay_change_key_group(
+    state: State<'_, AppState>,
+    generation: u64,
+    key_id: String,
+    group_id: String,
+) -> Result<GroupChangeResult, String> {
+    let refreshed = state
+        .cloudrelay
+        .change_group(generation, &key_id, &group_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = if refreshed {
+        reconcile(state.inner()).await
+    } else {
+        public_status(state.inner())
+    };
+    let synchronized = refreshed
+        && status.error.is_none()
+        && status
+            .keys
+            .iter()
+            .any(|key| key.id == key_id && key.group_id.as_deref() == Some(group_id.as_str()));
+    Ok(GroupChangeResult {
+        status,
+        synchronized,
+    })
 }
 
 #[tauri::command]

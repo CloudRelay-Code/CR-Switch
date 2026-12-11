@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::api::{PasswordResponse, Tokens};
+use super::catalog::CloudRelayGroup;
 use super::{
     CloudRelayAccount, CloudRelayError, CloudRelayPhase, CloudRelayService, LoginKind, State,
 };
@@ -23,10 +24,12 @@ pub(super) struct ActiveSession {
     access: String,
     refresh: Option<String>,
     expires_at: Option<Instant>,
+    pub(super) can_change_group: bool,
 }
 
 impl ActiveSession {
     fn new(account: CloudRelayAccount, kind: LoginKind, tokens: Tokens) -> Self {
+        let can_change_group = tokens.can_change_group(kind);
         Self {
             account,
             kind,
@@ -35,6 +38,7 @@ impl ActiveSession {
             expires_at: tokens
                 .expires_in
                 .and_then(|seconds| Instant::now().checked_add(Duration::from_secs(seconds))),
+            can_change_group,
         }
     }
 
@@ -486,6 +490,21 @@ impl CloudRelayService {
         kind: LoginKind,
         page: usize,
     ) -> Result<super::catalog::KeyPage, CloudRelayError> {
+        self.authorized(revision, kind, |access| async move {
+            self.api.list(kind, &access, page).await
+        })
+        .await
+    }
+
+    async fn authorized<T, Fut>(
+        &self,
+        revision: u64,
+        kind: LoginKind,
+        request: impl Fn(String) -> Fut,
+    ) -> Result<T, CloudRelayError>
+    where
+        Fut: std::future::Future<Output = Result<T, CloudRelayError>>,
+    {
         let (mut access, expires) = {
             let state = self.state();
             let session = state
@@ -498,10 +517,10 @@ impl CloudRelayService {
         if expires {
             access = self.refresh_access(revision, &access).await?;
         }
-        match self.api.list(kind, &access, page).await {
+        match request(access.clone()).await {
             Err(CloudRelayError::SessionExpired) => {
                 let access = self.refresh_access(revision, &access).await?;
-                self.api.list(kind, &access, page).await.map_err(|error| {
+                request(access).await.map_err(|error| {
                     if error == CloudRelayError::SessionExpired {
                         self.authentication_failure(revision, error)
                     } else {
@@ -511,6 +530,69 @@ impl CloudRelayService {
             }
             other => other,
         }
+    }
+
+    fn group_edit_session(
+        &self,
+        generation: u64,
+        key_id: &str,
+    ) -> Result<(u64, LoginKind), CloudRelayError> {
+        let state = self.state();
+        let session = state
+            .session
+            .as_ref()
+            .ok_or(CloudRelayError::StaleSession)?;
+        if state.generation != generation
+            || !state
+                .visible_snapshot()
+                .is_some_and(|snapshot| snapshot.keys.iter().any(|key| key.metadata.id == key_id))
+        {
+            return Err(CloudRelayError::StaleSession);
+        }
+        if !session.can_change_group {
+            return Err(CloudRelayError::GroupEditUnavailable);
+        }
+        Ok((state.revision, session.kind))
+    }
+
+    pub(crate) async fn available_groups(
+        &self,
+        generation: u64,
+        key_id: &str,
+    ) -> Result<Vec<CloudRelayGroup>, CloudRelayError> {
+        let (revision, kind) = self.group_edit_session(generation, key_id)?;
+        let groups = self
+            .authorized(revision, kind, |access| async move {
+                self.api.list_groups(kind, &access).await
+            })
+            .await?;
+        self.group_edit_session(generation, key_id)?;
+        Ok(groups.into_iter().map(Into::into).collect())
+    }
+
+    pub(crate) async fn change_group(
+        &self,
+        generation: u64,
+        key_id: &str,
+        group_id: &str,
+    ) -> Result<bool, CloudRelayError> {
+        let _gate = self.sync_gate.lock().await;
+        let (revision, kind) = self.group_edit_session(generation, key_id)?;
+        let positive_id = |value: &str| {
+            value
+                .parse::<i64>()
+                .ok()
+                .filter(|id| *id > 0)
+                .ok_or(CloudRelayError::InvalidResponse)
+        };
+        let key_id = positive_id(key_id)?;
+        let group_id = positive_id(group_id)?;
+        self.authorized(revision, kind, |access| async move {
+            self.api.set_group(kind, &access, key_id, group_id).await
+        })
+        .await?;
+        // Retry the catalog sync independently if the site saved the group.
+        Ok(self.sync_session(Some(revision)).await.is_ok())
     }
 
     pub(crate) async fn sync_keys(&self) -> Result<(), CloudRelayError> {
@@ -537,8 +619,15 @@ impl CloudRelayService {
 
     async fn sync_current(&self) -> Result<(), CloudRelayError> {
         let _gate = self.sync_gate.lock().await;
+        self.sync_session(None).await
+    }
+
+    async fn sync_session(&self, expected_revision: Option<u64>) -> Result<(), CloudRelayError> {
         let (revision, kind, account) = {
             let mut state = self.state();
+            if expected_revision.is_some_and(|revision| revision != state.revision) {
+                return Err(CloudRelayError::StaleSession);
+            }
             let session = state
                 .session
                 .as_ref()

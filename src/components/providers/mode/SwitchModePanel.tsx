@@ -63,6 +63,7 @@ type ListCallbacks = Pick<
   | "onDuplicate"
   | "onConfigureUsage"
   | "onOpenWebsite"
+  | "cloudRelayGroupEditor"
   | "onOpenTerminal"
   | "onCreate"
   | "searchOpen"

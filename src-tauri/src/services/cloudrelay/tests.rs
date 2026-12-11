@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Form, Query, State};
+use axum::extract::{Form, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -49,6 +49,8 @@ struct Mock {
     alternate_model_base: AtomicBool,
     profile_unavailable: AtomicBool,
     browser_revocations: AtomicUsize,
+    first_key_group: AtomicUsize,
+    group_updates: AtomicUsize,
 }
 
 struct Fixture {
@@ -77,6 +79,8 @@ impl Fixture {
             .route("/api/v1/auth/refresh", post(refresh))
             .route("/api/v1/auth/logout", post(|| async { ok(json!({})) }))
             .route("/api/v1/keys", get(keys))
+            .route("/api/v1/keys/:id", put(set_group))
+            .route("/api/v1/groups/available", get(available_groups))
             .route("/api/v1/desktop/keys", get(desktop_keys))
             .route("/api/v1/desktop/oauth/token", post(browser_token))
             .route("/api/v1/desktop/oauth/revoke", post(browser_revoke))
@@ -221,11 +225,59 @@ fn key_page(mock: &Mock, page: usize, desktop: bool) -> Json<Value> {
     let items: Vec<_> = ((page-1)*100+1..=(page*100).min(205)).map(|id| json!({
         "id": id, "user_id": owner, "name": format!("Key {id}"), "key": format!("fixture-unredacted-key-{owner}-{id}"),
         "status": if id == 3 { "inactive" } else { "active" },
-        "group": (id != 2).then(|| json!({"name": "Fixture group", "platform": "openai", "rate_multiplier": 0})),
+        "group": (id != 2).then(|| {
+            let changed = id == 1 && mock.first_key_group.load(Ordering::SeqCst) == 2;
+            json!({"id": if changed { 2 } else { 1 }, "name": if changed { "New group" } else { "Fixture group" }, "platform": "openai", "rate_multiplier": 0})
+        }),
     })).collect();
     ok(
         json!({"page":page,"page_size":100,"pages":3,"total":205,"items":items,"account":desktop.then(|| account(mock))}),
     )
+}
+
+async fn available_groups() -> Json<Value> {
+    ok(json!([{"id": 2, "name": "New group", "platform": "openai", "rate_multiplier": 0}]))
+}
+
+async fn set_group(
+    State(mock): State<Arc<Mock>>,
+    Path(id): Path<u64>,
+    Json(data): Json<Value>,
+) -> Json<Value> {
+    assert_eq!(id, 1);
+    assert_eq!(data, json!({"group_id": 2}));
+    mock.first_key_group.store(2, Ordering::SeqCst);
+    mock.group_updates.fetch_add(1, Ordering::SeqCst);
+    ok(json!({"group_id": 2}))
+}
+
+#[tokio::test]
+async fn cloudrelay_group_update_can_retry_catalog_sync_without_another_write() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service
+        .login_password("fixture@example.test", "fixture-password")
+        .await
+        .unwrap();
+    let generation = service.status().generation;
+    assert!(service.status().can_change_group);
+    let groups = service.available_groups(generation, "1").await.unwrap();
+    assert_eq!(groups[0].id, "2");
+    assert_eq!(groups[0].rate_multiplier, "0");
+    fixture.mock.bad_second_page.store(true, Ordering::SeqCst);
+    assert!(!service.change_group(generation, "1", "2").await.unwrap());
+    assert_eq!(service.catalog().keys[0].group_id.as_deref(), Some("1"));
+    fixture.mock.bad_second_page.store(false, Ordering::SeqCst);
+    service.sync_keys().await.unwrap();
+    assert_eq!(service.catalog().keys[0].group_id.as_deref(), Some("2"));
+    assert_eq!(fixture.mock.group_updates.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        service
+            .change_group(generation, "1", "2")
+            .await
+            .unwrap_err(),
+        CloudRelayError::StaleSession
+    );
 }
 
 async fn browser_token(Form(form): Form<HashMap<String, String>>) -> Response {

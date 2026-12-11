@@ -103,6 +103,7 @@ import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
 import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
 import { CloudRelayLoginDialog } from "@/components/cloudrelay/CloudRelayLoginDialog";
+import { CloudRelayGroupDialog } from "@/components/cloudrelay/CloudRelayGroupDialog";
 import {
   hasOpencodeDefinition,
   isNativeOpencodeConfig,
@@ -256,6 +257,15 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
   const [currentView, setCurrentView] = useState<View>(readStoredView);
   const cloudRelay = useCloudRelay();
+  const [groupEditor, setGroupEditor] = useState<{ accountId: string; keyId: string }>();
+  const cloudRelayStatus = cloudRelay.status;
+  const cloudRelayAccountId = cloudRelayStatus?.account?.id;
+  const groupEditorKey = groupEditor && groupEditor.accountId === cloudRelayAccountId
+    ? cloudRelayStatus?.keys.find((key) => key.id === groupEditor.keyId)
+    : undefined;
+  const openCloudRelayGroup = (keyId: string) => {
+    if (cloudRelayAccountId) setGroupEditor({ accountId: cloudRelayAccountId, keyId });
+  };
   const refreshCloudRelayStatus = cloudRelay.refreshStatus;
   const cloudRelayKeys =
     currentView === "providers" ? (cloudRelay.status?.keys ?? []) : [];
@@ -1763,6 +1773,10 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
       setConfirmAction({ provider, action: "delete" }),
     onDuplicate: handleDuplicateProvider,
     onConfigureUsage: setUsageProvider,
+    cloudRelayGroupEditor: cloudRelayAccountId ? {
+      keyByProvider: new Map(cloudRelayKeys.flatMap((key) => key.providerId ? [[key.providerId, key.id] as const] : [])),
+      open: openCloudRelayGroup,
+    } : undefined,
     onOpenWebsite: handleOpenWebsite,
     onOpenTerminal:
       activeApp === "claude" ||
@@ -1945,6 +1959,7 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
             onLogin={() => setCloudRelayLoginOpen(true)}
             onSync={() => void cloudRelay.synchronize().catch(showError)}
             onLogout={() => void cloudRelay.logout().catch(showError)}
+            onChangeGroup={openCloudRelayGroup}
             onCopy={(id) => {
               if (!cloudRelay.status) return;
               void cloudRelay
@@ -2260,6 +2275,19 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
       {!databaseWarning && <FirstRunNoticeDialog />}
       <NewLayoutDialog />
       <WhatsNewNotice onBlockingChange={setStartupNoticeBlocking} />
+      {groupEditorKey && cloudRelayStatus && groupEditor && (
+        <CloudRelayGroupDialog
+          key={`${groupEditor.accountId}/${groupEditor.keyId}`}
+          item={groupEditorKey}
+          accountId={groupEditor.accountId}
+          generation={cloudRelayStatus.generation}
+          canChangeGroup={cloudRelayStatus.canChangeGroup === true}
+          onChange={cloudRelay.changeKeyGroup}
+          onSync={cloudRelay.synchronize}
+          onOpenWebsite={() => settingsApi.openExternal("https://vpsairobot.com/keys")}
+          onClose={() => setGroupEditor(undefined)}
+        />
+      )}
       <CloudRelayLoginDialog
         open={cloudRelayLoginOpen && !deepLinkBlocking}
         status={cloudRelay.status}

@@ -1283,6 +1283,31 @@ async fn check_cloudrelay_activation_and_edits() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 
+    // A site group change updates a compatible installed placement while
+    // keeping its original credential pin and the current-provider pointer.
+    let claude = AppType::Claude;
+    let claude_id = card_id(&origin, "1", "3");
+    let slot = placement_slot(&claude, &claude_id, PlacementKind::Direct);
+    let old_pin = placements().unwrap()[&slot].pin_id.clone();
+    let mut changed = state.cloudrelay.catalog();
+    let key = changed.keys.iter_mut().find(|key| key.id == "3").unwrap();
+    key.group_id = Some("42".into());
+    key.group_name = Some("New Claude Group".into());
+    let state_for_refresh = state.clone();
+    tokio::task::spawn_blocking(move || refresh_group_placements(&state_for_refresh, &changed))
+        .await
+        .unwrap()
+        .unwrap();
+    let refreshed = &placements().unwrap()[&slot];
+    assert_eq!(refreshed.pin_id, old_pin);
+    assert_eq!(
+        managed_meta(&refreshed.projection)
+            .unwrap()
+            .group_id
+            .as_deref(),
+        Some("42")
+    );
+
     check_direct_parameter_edit_recovery(&state, &origin).await;
     check_additive_parameter_edits(&state, &origin).await;
 

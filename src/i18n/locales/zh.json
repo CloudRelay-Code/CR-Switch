@@ -57,6 +57,18 @@
     "reenable": "重新启用 CloudRelay Key",
     "managed": "由 CloudRelay 管理",
     "ungrouped": "未分组",
+    "groupEditor": {
+      "title": "修改分组",
+      "action": "修改 {{name}} 的分组",
+      "search": "搜索可用分组",
+      "empty": "没有匹配的分组",
+      "changed": "分组已更新，配置已同步",
+      "synced": "配置已同步",
+      "syncFailed": "站点已保存分组。请重试同步配置。",
+      "stale": "密钥列表刚刚更新，请重新选择分组。",
+      "websiteHint": "请在站点选择分组。回到此窗口后会自动同步。",
+      "openWebsite": "去站点换分组"
+    },
     "badges": {
       "name": "名称",
       "group": "分组",

@@ -13,7 +13,7 @@ import type { AppId } from "@/lib/api";
 import { isCloudRelayReenableReason } from "@/lib/api/cloudrelay";
 import { cn } from "@/lib/utils";
 import { ProviderIconBox } from "@/components/ProviderIconBox";
-import { CloudRelayKeyBadges } from "@/components/cloudrelay/CloudRelayKeyBadges";
+import { CloudRelayGroupBadge } from "@/components/cloudrelay/CloudRelayKeyBadges";
 import { HoverTip } from "@/components/ui/hover-tip";
 import UsageFooter from "@/components/UsageFooter";
 import SubscriptionQuotaFooter from "@/components/SubscriptionQuotaFooter";
@@ -96,6 +96,7 @@ interface ProviderCardProps {
   onDelete: (provider: Provider) => void;
   onConfigureUsage: (provider: Provider) => void;
   onOpenWebsite: (url: string) => void;
+  onSelectGroup?: () => void;
   onDuplicate?: (provider: Provider) => void;
   onTest?: (provider: Provider) => void;
   onOpenTerminal?: (provider: Provider) => void;
@@ -103,11 +104,11 @@ interface ProviderCardProps {
   dragHandleProps?: DragHandleProps;
 }
 
-/** 当前那张：模式色边框 + 淡底；共存式应用的默认那家同直连色。 */
+/** 当前供应商用淡底标记，共存式应用的默认项同直连色。 */
 const TONE_CLASS: Record<CardTone, string> = {
-  direct: "border-direct-border bg-direct-soft",
-  route: "border-route-border bg-route-soft",
-  stack: "border-stack-border bg-stack-soft",
+  direct: "bg-direct-soft",
+  route: "bg-route-soft",
+  stack: "bg-stack-soft",
 };
 
 const CHIP_CLASS: Record<CardChip["tone"], string> = {
@@ -256,6 +257,7 @@ export function ProviderCard({
   onDelete,
   onConfigureUsage,
   onOpenWebsite,
+  onSelectGroup,
   onDuplicate,
   onTest,
   onOpenTerminal,
@@ -264,22 +266,25 @@ export function ProviderCard({
 }: ProviderCardProps) {
   const { t } = useTranslation();
   const cloudRelay = provider.meta?.cloudrelay;
+  const attachedCloudRelay = cloudRelay?.detached ? undefined : cloudRelay;
   const providerName = cloudRelay?.detached
     ? t("cloudrelay.detached")
-    : provider.name;
+    : attachedCloudRelay?.name?.trim() || provider.name;
+  const cloudRelayReason = cloudRelay?.activationDisabledReason;
+  const cloudRelayNotice = cloudRelayReason
+    ? t(`cloudrelay.reasons.${cloudRelayReason}`, {
+        defaultValue: t("cloudrelay.reasons.unsupportedProtocol"),
+      })
+    : undefined;
   if (cloudRelay) {
     const canRemove = (key: string) =>
       ["remove", "disable", "queueRemove", "stackRemove"].includes(key);
     const disabledReason = cloudRelay.detached
       ? t("cloudrelay.detached")
-      : isCloudRelayReenableReason(cloudRelay.activationDisabledReason) ||
-          cloudRelay.activationDisabledReason === "requiresRouting"
+      : isCloudRelayReenableReason(cloudRelayReason) ||
+          cloudRelayReason === "requiresRouting"
         ? undefined
-        : cloudRelay.activationDisabledReason
-          ? t(`cloudrelay.reasons.${cloudRelay.activationDisabledReason}`, {
-              defaultValue: t("cloudrelay.reasons.unsupportedProtocol"),
-            })
-          : undefined;
+        : cloudRelayNotice;
     presentation = {
       ...presentation,
       buttons: disabledReason
@@ -572,157 +577,176 @@ export function ProviderCard({
   return (
     <div
       className={cn(
-        "group relative rounded-panel border transition-[border-color,box-shadow,background-color] duration-150",
-        presentation.tone
-          ? TONE_CLASS[presentation.tone]
-          : "border-border bg-surface hover:border-border-strong hover:shadow-v7-sm",
-        recommended && "ring-2 ring-action",
-        dragHandleProps?.isDragging && "cursor-grabbing shadow-v7-md",
+        "group relative motion-safe:transition-colors",
+        presentation.tone ? TONE_CLASS[presentation.tone] : "hover:bg-subtle",
+        dragHandleProps?.isDragging &&
+          "cursor-grabbing bg-surface shadow-v7-md",
       )}
     >
-      <div className="flex min-h-card items-center gap-3 py-card-y pe-3 ps-2">
-        {dragHandleProps ? (
-          <button
-            type="button"
-            className={cn(
-              "flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing",
-              dragHandleProps.isDragging && "cursor-grabbing opacity-100",
-            )}
-            aria-label={t("provider.dragHandle")}
-            {...dragHandleProps.attributes}
-            {...dragHandleProps.listeners}
-          >
-            <GripVertical className="h-4 w-4" />
-          </button>
-        ) : (
-          <span className="w-4 shrink-0" />
-        )}
-
-        <ProviderIconBox
-          icon={resolveProviderIcon(appId, provider.icon, provider.iconColor)}
-          name={providerName}
-          color={provider.iconColor}
-          className={cn(
-            // 不再垫白底：单色 / 近黑笔画的图标跟随文字色（ProviderIcon 里换成 currentColor），
-            // 自带底色的 tile 图标铺满整框
-            "bg-transparent text-fg-1",
-            presentation.dim && "opacity-60",
-          )}
-          fallbackClassName="bg-transparent text-fg-2"
-        />
-
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <h3
+      <div
+        className="provider-list-grid provider-list-row min-h-[calc(var(--h-card)-10px)] px-3 py-1.5"
+        data-provider-group={attachedCloudRelay ? true : undefined}
+      >
+        <div className="provider-list-name flex min-w-0 items-center gap-2">
+          {dragHandleProps ? (
+            <button
+              type="button"
               className={cn(
-                "m-0 min-w-0 truncate text-strong",
-                presentation.dim ? "text-fg-2" : "text-fg-1",
+                "provider-list-drag-handle flex h-6 w-4 shrink-0 cursor-grab items-center justify-center rounded text-fg-3 opacity-0 outline-ring motion-safe:transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline active:cursor-grabbing",
+                dragHandleProps.isDragging && "cursor-grabbing opacity-100",
               )}
-              title={providerName}
+              aria-label={t("provider.dragHandle")}
+              {...dragHandleProps.attributes}
+              {...dragHandleProps.listeners}
             >
-              {cloudRelay && !cloudRelay.detached ? "CloudRelay" : providerName}
-            </h3>
-            {recommended && (
-              <span className="inline-flex shrink-0 items-center gap-1 text-caption font-semibold text-action-text">
-                <Star aria-hidden="true" className="size-3" />
-                {t("cloudrelay.recommended")}
-              </span>
+              <GripVertical className="size-4" />
+            </button>
+          ) : (
+            <span className="w-4 shrink-0" />
+          )}
+
+          <ProviderIconBox
+            icon={resolveProviderIcon(appId, provider.icon, provider.iconColor)}
+            name={providerName}
+            color={provider.iconColor}
+            className={cn(
+              "bg-transparent text-fg-1",
+              presentation.dim && "opacity-60",
             )}
-            {presentation.chips.map((chip) => (
-              <CardChipBadge key={chip.key} chip={chip} />
-            ))}
-            {presentation.showHealth && health && (
-              <HealthChip
-                consecutiveFailures={health.consecutive_failures}
-                isHealthy={health.is_healthy}
+            fallbackClassName="bg-transparent text-fg-2"
+          />
+
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h3
+                className={cn(
+                  "m-0 min-w-0 truncate text-strong",
+                  presentation.dim ? "text-fg-2" : "text-fg-1",
+                )}
+                title={providerName}
+              >
+                {providerName}
+              </h3>
+              {recommended && (
+                <span
+                  className="shrink-0 text-fg-3"
+                  title={t("cloudrelay.recommended")}
+                >
+                  <Star aria-hidden="true" className="size-3.5" />
+                  <span className="sr-only">{t("cloudrelay.recommended")}</span>
+                </span>
+              )}
+              {presentation.chips.map((chip) => (
+                <CardChipBadge key={chip.key} chip={chip} />
+              ))}
+              {presentation.showHealth && health && (
+                <HealthChip
+                  consecutiveFailures={health.consecutive_failures}
+                  isHealthy={health.is_healthy}
+                />
+              )}
+            </div>
+
+            {cloudRelay ? (
+              attachedCloudRelay && (
+                <p
+                  className={cn(
+                    "break-words text-caption",
+                    cloudRelayNotice ? "text-warning-text" : "text-fg-3",
+                  )}
+                >
+                  {cloudRelayNotice ?? "CloudRelay"}
+                </p>
+              )
+            ) : isCodebuddyOfficial ? (
+              <CodebuddyOfficialAccountLine
+                provider={provider}
+                accountId={codebuddyAccountId}
+                manualNote={manualNote}
+                onEdit={onEdit}
               />
+            ) : appId === "workbuddy" && isWorkBuddyOfficial(provider) ? (
+              <WorkBuddyOfficialAccountLine
+                provider={provider}
+                onEdit={onEdit}
+              />
+            ) : codexOfficialIdentity === "native_login" ? (
+              <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
+                <span className="min-w-0 truncate" title={manualNote}>
+                  {manualNote ??
+                    t("codex.followCodexLoginDescription", {
+                      defaultValue: "账号会随 Codex CLI 当前登录变化",
+                    })}
+                </span>
+                {planSuffix()}
+              </div>
+            ) : isCodexOauth ? (
+              <CodexOauthAccountLine
+                provider={provider}
+                accountId={managedCodexAccountId}
+                manualNote={manualNote}
+                planSuffix={planSuffix()}
+                onEdit={onEdit}
+              />
+            ) : grokBoundAccountId ? (
+              <GrokBoundAccountLine
+                accountId={grokBoundAccountId}
+                providerName={provider.name}
+                note={manualNote}
+                plan={subtitlePlan}
+              />
+            ) : claudeBoundAccountId ? (
+              <ClaudeBoundAccountLine
+                accountId={claudeBoundAccountId}
+                providerName={provider.name}
+                note={manualNote}
+                showPlan={usageEnabled}
+              />
+            ) : canShowAgyAccount ? (
+              <AgyOfficialSubtitle
+                boundAccountId={agyBoundAccountId}
+                agyModel={agyModel}
+                planSuffix={planSuffix("-ms-0.5")}
+                fallback={oauthSubtitle}
+              />
+            ) : agyModel ? (
+              <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-fg-2">
+                <span className="min-w-0 truncate" title={agyModel}>
+                  {agyModel}
+                </span>
+                {planSuffix("-ms-0.5")}
+              </div>
+            ) : (
+              oauthSubtitle
             )}
           </div>
-
-          {cloudRelay ? (
-            !cloudRelay.detached && (
-              <div className="mt-1.5">
-                <CloudRelayKeyBadges
-                  metadata={{
-                    ...cloudRelay,
-                    name: cloudRelay.name ?? provider.name,
-                  }}
-                />
-                {cloudRelay.activationDisabledReason && (
-                  <div className="mt-1 text-caption text-fg-2">
-                    {t(
-                      `cloudrelay.reasons.${cloudRelay.activationDisabledReason}`,
-                      {
-                        defaultValue: t(
-                          "cloudrelay.reasons.unsupportedProtocol",
-                        ),
-                      },
-                    )}
-                  </div>
-                )}
-              </div>
-            )
-          ) : isCodebuddyOfficial ? (
-            <CodebuddyOfficialAccountLine
-              provider={provider}
-              accountId={codebuddyAccountId}
-              manualNote={manualNote}
-              onEdit={onEdit}
-            />
-          ) : appId === "workbuddy" && isWorkBuddyOfficial(provider) ? (
-            <WorkBuddyOfficialAccountLine provider={provider} onEdit={onEdit} />
-          ) : codexOfficialIdentity === "native_login" ? (
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
-              <span className="min-w-0 truncate" title={manualNote}>
-                {manualNote ??
-                  t("codex.followCodexLoginDescription", {
-                    defaultValue: "账号会随 Codex CLI 当前登录变化",
-                  })}
-              </span>
-              {planSuffix()}
-            </div>
-          ) : isCodexOauth ? (
-            <CodexOauthAccountLine
-              provider={provider}
-              accountId={managedCodexAccountId}
-              manualNote={manualNote}
-              planSuffix={planSuffix()}
-              onEdit={onEdit}
-            />
-          ) : grokBoundAccountId ? (
-            <GrokBoundAccountLine
-              accountId={grokBoundAccountId}
-              providerName={provider.name}
-              note={manualNote}
-              plan={subtitlePlan}
-            />
-          ) : claudeBoundAccountId ? (
-            <ClaudeBoundAccountLine
-              accountId={claudeBoundAccountId}
-              providerName={provider.name}
-              note={manualNote}
-              showPlan={usageEnabled}
-            />
-          ) : canShowAgyAccount ? (
-            <AgyOfficialSubtitle
-              boundAccountId={agyBoundAccountId}
-              agyModel={agyModel}
-              planSuffix={planSuffix("-ms-0.5")}
-              fallback={oauthSubtitle}
-            />
-          ) : agyModel ? (
-            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-fg-2">
-              <span className="min-w-0 truncate" title={agyModel}>
-                {agyModel}
-              </span>
-              {planSuffix("-ms-0.5")}
-            </div>
-          ) : (
-            oauthSubtitle
-          )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-3">
+        {attachedCloudRelay && (
+          <div className="provider-list-group min-w-0">
+            {onSelectGroup ? (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-label={t("cloudrelay.groupEditor.action", {
+                  name: providerName,
+                })}
+                onClick={onSelectGroup}
+                className="inline-flex max-w-full items-center gap-1 rounded-control text-fg-3 outline-ring hover:bg-subtle hover:text-fg-1 focus-visible:outline"
+              >
+                <CloudRelayGroupBadge metadata={attachedCloudRelay} />
+                <ChevronDown
+                  aria-hidden="true"
+                  className="me-1 size-3.5 shrink-0"
+                />
+              </button>
+            ) : (
+              <CloudRelayGroupBadge metadata={attachedCloudRelay} />
+            )}
+          </div>
+        )}
+
+        <div className="provider-list-actions flex items-center justify-end gap-2">
           {/* 额度列 136 宽，带重置倒计时时 194 宽（见 QuotaLines） */}
           <div className="max-w-[208px] text-end">
             <div className="flex items-center justify-end gap-1">

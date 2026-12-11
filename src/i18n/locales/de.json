@@ -57,6 +57,18 @@
     "reenable": "CloudRelay-Schlüssel erneut aktivieren",
     "managed": "In CloudRelay verwaltet",
     "ungrouped": "Ohne Gruppe",
+    "groupEditor": {
+      "title": "Gruppe ändern",
+      "action": "Gruppe für {{name}} ändern",
+      "search": "Verfügbare Gruppen suchen",
+      "empty": "Keine passenden Gruppen",
+      "changed": "Gruppe geändert und Konfiguration synchronisiert",
+      "synced": "Konfiguration synchronisiert",
+      "syncFailed": "Die Gruppe wurde auf der Website gespeichert. Synchronisieren Sie die Konfiguration erneut.",
+      "stale": "Die Schlüsselliste wurde aktualisiert. Wählen Sie erneut eine Gruppe.",
+      "websiteHint": "Wählen Sie eine Gruppe auf der Website. Die App synchronisiert beim Zurückkehren.",
+      "openWebsite": "Gruppe auf der Website ändern"
+    },
     "badges": {
       "name": "Schlüssel",
       "group": "Gruppe",

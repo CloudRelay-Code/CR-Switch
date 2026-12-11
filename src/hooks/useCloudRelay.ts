@@ -321,6 +321,25 @@ export function useCloudRelay() {
     },
     cancelLogin: () => run(cloudRelayApi.cancel),
     synchronize: () => sync.mutateAsync(beginCommand()),
+    changeKeyGroup: async (
+      generation: number,
+      keyId: string,
+      groupId: string,
+    ) => {
+      const started = beginCommand();
+      try {
+        const next = await cloudRelayApi.changeKeyGroup(
+          generation,
+          keyId,
+          groupId,
+        );
+        await publish(next.status, started, true);
+        return next.synchronized;
+      } catch (error) {
+        void refreshStatus().catch(() => {});
+        throw error;
+      }
+    },
     logout: () => run(cloudRelayApi.logout, () => true),
     copy: cloudRelayApi.copy,
   };

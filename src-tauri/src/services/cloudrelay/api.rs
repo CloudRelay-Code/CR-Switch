@@ -4,12 +4,13 @@ use reqwest::{Client, RequestBuilder, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
 use url::Url;
 
-use super::catalog::{CloudRelayAccount, KeyPage};
+use super::catalog::{CloudRelayAccount, KeyPage, WireAvailableGroup};
 use super::{CloudRelayError, LoginKind};
 
 pub(super) const SITE: &str = "https://vpsairobot.com";
 pub(super) const CLIENT_ID: &str = "cr-switch-desktop";
 pub(super) const SCOPE: &str = "keys:export";
+const GROUP_SCOPE: &str = "keys:export keys:group";
 pub(super) const CALLBACK_PATH: &str = "/oauth/cloudrelay/callback";
 const RESOURCE_PATH: &str = "/api/v1/desktop/keys";
 const TOKEN_PATH: &str = "/api/v1/desktop/oauth/token";
@@ -25,6 +26,7 @@ pub(super) struct CloudRelayApi {
 pub(super) struct PublicCapabilities {
     pub(super) password: bool,
     pub(super) browser: bool,
+    pub(super) browser_group_edit: bool,
     pub(super) model_base_url: Option<String>,
 }
 
@@ -33,6 +35,7 @@ impl Default for PublicCapabilities {
         Self {
             password: true,
             browser: false,
+            browser_group_edit: false,
             model_base_url: None,
         }
     }
@@ -43,6 +46,7 @@ impl Default for PublicCapabilities {
 struct PublicSettings {
     api_base_url: String,
     desktop_keys_export_enabled: bool,
+    desktop_key_group_edit_enabled: bool,
     turnstile_enabled: bool,
     tencent_captcha_enabled: bool,
     aliyun_captcha_enabled: bool,
@@ -75,6 +79,10 @@ pub(super) struct Tokens {
 }
 
 impl Tokens {
+    pub(super) fn can_change_group(&self, kind: LoginKind) -> bool {
+        kind == LoginKind::Password || self.scope.as_deref() == Some(GROUP_SCOPE)
+    }
+
     fn validate(mut self, kind: LoginKind, rotating: bool) -> Result<Self, CloudRelayError> {
         if self.access_token.is_empty() {
             return Err(CloudRelayError::InvalidResponse);
@@ -84,7 +92,7 @@ impl Tokens {
             return Err(CloudRelayError::InvalidResponse);
         }
         if kind == LoginKind::Browser
-            && (self.scope.as_deref() != Some(SCOPE)
+            && (!matches!(self.scope.as_deref(), Some(SCOPE | GROUP_SCOPE))
                 || self
                     .expires_in
                     .is_none_or(|seconds| seconds == 0 || seconds > 600)
@@ -157,12 +165,18 @@ impl CloudRelayApi {
         self.endpoint(RESOURCE_PATH)
     }
 
-    pub(super) fn browser_url(&self, redirect_uri: &str, state: &str, challenge: &str) -> Url {
+    pub(super) fn browser_url(
+        &self,
+        redirect_uri: &str,
+        state: &str,
+        challenge: &str,
+        edit_groups: bool,
+    ) -> Url {
         let mut url = self.endpoint("/oauth/desktop/authorize");
         url.query_pairs_mut()
             .append_pair("response_type", "code")
             .append_pair("client_id", CLIENT_ID)
-            .append_pair("scope", SCOPE)
+            .append_pair("scope", if edit_groups { GROUP_SCOPE } else { SCOPE })
             .append_pair("resource", self.resource().as_str())
             .append_pair("redirect_uri", redirect_uri)
             .append_pair("state", state)
@@ -221,6 +235,7 @@ impl CloudRelayApi {
                 && !settings.tencent_captcha_enabled
                 && !settings.aliyun_captcha_enabled,
             browser: settings.desktop_keys_export_enabled,
+            browser_group_edit: settings.desktop_key_group_edit_enabled,
             model_base_url: self.model_base_url(&settings.api_base_url).ok(),
         })
     }
@@ -359,6 +374,45 @@ impl CloudRelayApi {
             RequestKind::Authorized,
         )
         .await
+    }
+
+    pub(super) async fn list_groups(
+        &self,
+        kind: LoginKind,
+        access: &str,
+    ) -> Result<Vec<WireAvailableGroup>, CloudRelayError> {
+        let path = match kind {
+            LoginKind::Password => "/api/v1/groups/available",
+            LoginKind::Browser => "/api/v1/desktop/groups/available",
+        };
+        self.rest(
+            self.client.get(self.endpoint(path)).bearer_auth(access),
+            RequestKind::Authorized,
+        )
+        .await
+    }
+
+    pub(super) async fn set_group(
+        &self,
+        kind: LoginKind,
+        access: &str,
+        key_id: i64,
+        group_id: i64,
+    ) -> Result<(), CloudRelayError> {
+        let path = match kind {
+            LoginKind::Password => format!("/api/v1/keys/{key_id}"),
+            LoginKind::Browser => format!("/api/v1/desktop/keys/{key_id}/group"),
+        };
+        let _: serde::de::IgnoredAny = self
+            .rest(
+                self.client
+                    .put(self.endpoint(&path))
+                    .bearer_auth(access)
+                    .json(&serde_json::json!({"group_id": group_id})),
+                RequestKind::Authorized,
+            )
+            .await?;
+        Ok(())
     }
 
     async fn send(

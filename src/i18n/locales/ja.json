@@ -57,6 +57,18 @@
     "reenable": "CloudRelay キーを再度有効にする",
     "managed": "CloudRelay で管理",
     "ungrouped": "グループなし",
+    "groupEditor": {
+      "title": "グループを変更",
+      "action": "{{name}} のグループを変更",
+      "search": "利用可能なグループを検索",
+      "empty": "一致するグループがありません",
+      "changed": "グループを変更し、設定を同期しました",
+      "synced": "設定を同期しました",
+      "syncFailed": "サイトにグループを保存しました。設定の同期を再試行してください。",
+      "stale": "キー一覧が更新されました。グループを選び直してください。",
+      "websiteHint": "サイトでグループを選択してください。この画面に戻ると自動で同期します。",
+      "openWebsite": "サイトでグループを変更"
+    },
     "badges": {
       "name": "名前",
       "group": "グループ",

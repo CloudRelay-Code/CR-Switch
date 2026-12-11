@@ -37,6 +37,7 @@ interface CloudRelayPageProps {
   onSync: () => void;
   onLogout: () => void;
   onCopy: (id: string) => void;
+  onChangeGroup?: (id: string) => void;
   onOpenClient: (app: AppId) => void;
   onManageKeys: () => void;
 }
@@ -49,6 +50,7 @@ export function CloudRelayPage({
   onSync,
   onLogout,
   onCopy,
+  onChangeGroup,
   onOpenClient,
   onManageKeys,
 }: CloudRelayPageProps) {
@@ -226,6 +228,7 @@ export function CloudRelayPage({
                   item={key}
                   now={now}
                   onCopy={onCopy}
+                  onChangeGroup={onChangeGroup}
                   onOpenClient={onOpenClient}
                 />
               ))}
@@ -241,11 +244,13 @@ function KeyRow({
   item,
   now,
   onCopy,
+  onChangeGroup,
   onOpenClient,
 }: {
   item: CloudRelayKey;
   now: number;
   onCopy: (id: string) => void;
+  onChangeGroup?: (id: string) => void;
   onOpenClient: (app: AppId) => void;
 }) {
   const { t } = useTranslation();
@@ -282,10 +287,21 @@ function KeyRow({
             <span>{t(`cloudrelay.keyStatus.${state}`)}</span>
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => onCopy(item.id)}>
-          <Copy aria-hidden="true" className="size-3.5" />
-          {t("cloudrelay.copyKey")}
-        </Button>
+        <div className="flex flex-wrap gap-1">
+          {onChangeGroup && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onChangeGroup(item.id)}
+            >
+              {t("cloudrelay.groupEditor.title")}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => onCopy(item.id)}>
+            <Copy aria-hidden="true" className="size-3.5" />
+            {t("cloudrelay.copyKey")}
+          </Button>
+        </div>
       </div>
       {available.length > 0 && (
         <div

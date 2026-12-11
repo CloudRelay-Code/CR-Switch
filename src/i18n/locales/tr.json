@@ -57,6 +57,18 @@
     "reenable": "CloudRelay anahtarını yeniden etkinleştir",
     "managed": "CloudRelay üzerinden yönetilir",
     "ungrouped": "Grupsuz",
+    "groupEditor": {
+      "title": "Grubu değiştir",
+      "action": "{{name}} için grubu değiştir",
+      "search": "Kullanılabilir grupları ara",
+      "empty": "Eşleşen grup yok",
+      "changed": "Grup değiştirildi ve yapılandırma eşitlendi",
+      "synced": "Yapılandırma eşitlendi",
+      "syncFailed": "Grup sitede kaydedildi. Yapılandırmayı tekrar eşitleyin.",
+      "stale": "Anahtar listesi güncellendi. Yeniden bir grup seçin.",
+      "websiteHint": "Sitede bir grup seçin. Bu pencereye dönünce otomatik eşitleme yapılır.",
+      "openWebsite": "Sitede grubu değiştir"
+    },
     "badges": {
       "name": "Anahtar",
       "group": "Grup",

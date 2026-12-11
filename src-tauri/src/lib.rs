@@ -1615,6 +1615,8 @@ pub fn run() {
             commands::cloudrelay_start_browser_login,
             commands::cloudrelay_cancel_login,
             commands::cloudrelay_sync_keys,
+            commands::cloudrelay_list_key_groups,
+            commands::cloudrelay_change_key_group,
             commands::cloudrelay_logout,
             commands::cloudrelay_copy_key,
             commands::cursor_save_provider,

@@ -57,6 +57,18 @@
     "reenable": "Re-enable CloudRelay key",
     "managed": "Managed in CloudRelay",
     "ungrouped": "Ungrouped",
+    "groupEditor": {
+      "title": "Change group",
+      "action": "Change group for {{name}}",
+      "search": "Search available groups",
+      "empty": "No matching groups",
+      "changed": "Group updated and configuration synced",
+      "synced": "Configuration synced",
+      "syncFailed": "The group was saved on the site. Retry syncing the configuration.",
+      "stale": "The key list changed. Select a group again.",
+      "websiteHint": "Choose a group on the website. The app will sync when you return.",
+      "openWebsite": "Change group on the website"
+    },
     "badges": {
       "name": "Key",
       "group": "Group",
