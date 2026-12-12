@@ -1,0 +1,26 @@
+{
+  "version": "4.0.53",
+  "items": [
+    {
+      "type": "new",
+      "zh": "在供应商配置里直接选择或新建 CloudRelay 密钥。",
+      "zh-TW": "在供應商設定中直接選擇或建立 CloudRelay 金鑰。",
+      "en": "Choose or create a CloudRelay key in provider settings.",
+      "ja": "プロバイダー設定で CloudRelay キーを選択、作成できます。"
+    },
+    {
+      "type": "improve",
+      "zh": "分组显示近 24 小时可用度，点选后共用这把密钥的应用一起换组。",
+      "zh-TW": "群組顯示近 24 小時可用度，點選後共用這把金鑰的應用程式會一起切換。",
+      "en": "See 24-hour uptime and change groups for all apps sharing a key in one click.",
+      "ja": "直近 24 時間の稼働率を確認し、キーを共有する全アプリのグループを一度に変更できます。"
+    },
+    {
+      "type": "new",
+      "zh": "在客户端查账单、看模型价格、充值和处理工单。",
+      "zh-TW": "在用戶端查帳單、看模型價格、儲值和處理客服工單。",
+      "en": "Check bills and model prices, top up your balance and manage support tickets in the app.",
+      "ja": "アプリ内で利用明細とモデル料金の確認、チャージ、問い合わせができます。"
+    }
+  ]
+}
