@@ -51,6 +51,7 @@ fn part_of_source(path: &str) -> bool {
             || [
                 "src/",
                 "src-tauri/",
+                "gateway/cursor/",
                 "assets/",
                 "scripts/",
                 "flatpak/",
