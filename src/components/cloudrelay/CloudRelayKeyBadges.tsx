@@ -159,6 +159,79 @@ export function cloudRelayPlatformName(
     : name;
 }
 
+function BadgeIcon({
+  icon: Icon,
+  name,
+  size = 14,
+}: {
+  icon: PlatformBadgeStyle["icon"];
+  name: string;
+  size?: number;
+}) {
+  return typeof Icon === "string" ? (
+    <span aria-hidden="true" className="inline-flex shrink-0">
+      <ProviderIcon icon={Icon} name={name} size={size} showFallback={false} />
+    </span>
+  ) : (
+    <Icon aria-hidden="true" className="shrink-0" size={size} />
+  );
+}
+
+export function CloudRelayRate({
+  platform,
+  rate,
+}: {
+  platform?: string | null;
+  rate: string;
+}) {
+  const { t } = useTranslation();
+  const style = platform ? platforms.get(platform) : undefined;
+  return (
+    <span
+      className={cn(
+        "inline-flex w-fit items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-medium tabular-nums",
+        style?.color ?? "bg-subtle text-fg-2",
+      )}
+    >
+      {rate}× {t("cloudrelay.badges.multiplier", { defaultValue: "rate" })}
+    </span>
+  );
+}
+
+export function CloudRelayGroupBadge({
+  metadata,
+}: {
+  metadata: CloudRelayKeyMetadata;
+}) {
+  const { t } = useTranslation();
+  const { groupName, platform, groupRateMultiplier } = metadata;
+  const group = groupName?.trim() || t("cloudrelay.ungrouped");
+  const style = platform ? platforms.get(platform) : undefined;
+  const platformName = cloudRelayPlatformName(platform, t);
+  const rate =
+    groupRateMultiplier == null ? undefined : `${groupRateMultiplier}×`;
+
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-control px-2 py-0.5 text-caption font-medium",
+        style?.color ?? "bg-subtle text-fg-2",
+      )}
+      data-cloudrelay-platform={platform || "unknown"}
+      title={[group, platformName, rate].filter(Boolean).join(" · ")}
+    >
+      <BadgeIcon icon={style?.icon ?? Layers} name={group} />
+      <span className="min-w-0 truncate">{group}</span>
+      {platformName && <span className="sr-only">{platformName}</span>}
+      {rate && (
+        <span className="shrink-0 rounded bg-black/5 px-1.5 text-badge tabular-nums dark:bg-white/10">
+          {rate}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function CloudRelayKeyBadges({
   metadata,
 }: {
@@ -207,7 +280,7 @@ export function CloudRelayKeyBadges({
 
   return (
     <div className="flex min-w-0 flex-wrap gap-1.5">
-      {badges.map(({ field, label, value, icon: Icon, color }) => (
+      {badges.map(({ field, label, value, icon, color }) => (
         <Badge
           key={field}
           data-cloudrelay-badge={field}
@@ -217,24 +290,11 @@ export function CloudRelayKeyBadges({
             color,
           )}
         >
-          {typeof Icon === "string" ? (
-            <span aria-hidden="true" className="inline-flex shrink-0">
-              <ProviderIcon
-                icon={Icon}
-                name={value}
-                size={14}
-                showFallback={false}
-              />
-            </span>
-          ) : (
-            <Icon
-              aria-hidden="true"
-              className={cn(
-                "shrink-0",
-                field === "platform" ? "size-3.5" : "size-3",
-              )}
-            />
-          )}
+          <BadgeIcon
+            icon={icon}
+            name={value}
+            size={field === "platform" ? 14 : 12}
+          />
           <span className="shrink-0 text-current/80">{label}</span>
           <span aria-hidden="true">·</span>
           <span className="min-w-0 truncate font-semibold" title={value}>

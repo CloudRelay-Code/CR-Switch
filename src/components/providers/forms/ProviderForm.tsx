@@ -10,6 +10,7 @@ import {
   useRef,
   type ComponentProps,
 } from "react";
+import { ProviderKeyField } from "@/components/cloudrelay/ProviderKeyPicker";
 import { useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
@@ -403,7 +404,6 @@ function CodexConfigEditorWithName({
 }
 
 export function ProviderForm(props: ProviderFormProps) {
-  const { t } = useTranslation();
   const managed = Boolean(
     props.initialData?.meta?.cloudrelay && props.providerId,
   );
@@ -414,11 +414,7 @@ export function ProviderForm(props: ProviderFormProps) {
   );
   return (
     <CloudRelayEditorContext.Provider value={connection}>
-      {managed && (
-        <p className="mb-4 text-caption text-fg-2">
-          {t("cloudrelay.managedConnection")}
-        </p>
-      )}
+      {connection && <ProviderKeyField providerId={connection.providerId} />}
       <ProviderFormForApp {...props} />
     </CloudRelayEditorContext.Provider>
   );

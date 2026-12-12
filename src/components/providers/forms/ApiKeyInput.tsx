@@ -6,6 +6,7 @@ import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { REQUIRED_LABEL } from "./BasicFormFields";
+import { useProviderKeys } from "@/components/cloudrelay/providerKeys";
 import { useCloudRelayEditor } from "./hooks/useCloudRelayEditor";
 
 interface ApiKeyInputProps {
@@ -37,9 +38,18 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
 }) => {
   const { t } = useTranslation();
   const cloudRelay = useCloudRelayEditor();
+  const relayKeys = useProviderKeys();
   const isDisabled = disabled || Boolean(cloudRelay);
   const isRequired = required && !cloudRelay;
   const [showKey, setShowKey] = useState(false);
+  // Managed connections already have an interactive selector above the form.
+  if (
+    cloudRelay &&
+    relayKeys?.status.keys.some(
+      (item) => item.providerId === cloudRelay.providerId,
+    )
+  )
+    return null;
   // 复制和显示条件都按 trim 后判断，与表单「是否已填」的校验保持一致
   const trimmedValue = value.trim();
 

@@ -20,7 +20,11 @@ pub struct CloudRelayKey {
     // 仅由公开状态填充，读取快照时忽略。
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub(crate) provider_id: Option<String>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub(crate) used_by_apps: Option<Vec<String>>,
     pub name: String,
+    #[serde(default)]
+    pub group_id: Option<String>,
     pub group_name: Option<String>,
     pub platform: Option<String>,
     pub group_rate_multiplier: Option<String>,
@@ -35,6 +39,43 @@ pub struct CloudRelayKey {
     pub allow_messages_dispatch: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) clients: Vec<ClientCompatibility>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudRelayGroup {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub rate_multiplier: String,
+    pub description: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct WireAvailableGroup {
+    #[serde(deserialize_with = "deserialize_id")]
+    id: String,
+    name: String,
+    platform: String,
+    rate_multiplier: serde_json::Number,
+    description: Option<String>,
+}
+
+impl From<WireAvailableGroup> for CloudRelayGroup {
+    fn from(group: WireAvailableGroup) -> Self {
+        Self {
+            id: group.id,
+            name: group.name,
+            platform: group.platform,
+            rate_multiplier: multiplier(group.rate_multiplier),
+            description: group.description,
+        }
+    }
+}
+
+fn multiplier(value: serde_json::Number) -> String {
+    let value = value.to_string();
+    value.strip_suffix(".0").unwrap_or(&value).to_string()
 }
 
 pub struct CloudRelayCatalog {
@@ -88,6 +129,7 @@ fn deserialize_id<'de, D: serde::Deserializer<'de>>(de: D) -> Result<String, D::
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct WireGroup {
+    id: Option<WireId>,
     name: Option<String>,
     platform: Option<String>,
     rate_multiplier: Option<serde_json::Number>,
@@ -104,6 +146,7 @@ struct WireKey {
     key: String,
     status: String,
     expires_at: Option<String>,
+    group_id: Option<WireId>,
     group: Option<WireGroup>,
 }
 
@@ -115,18 +158,20 @@ impl WireKey {
         } else {
             "••••".into()
         };
-        let multiplier = group.rate_multiplier.map(|value| {
-            let value = value.to_string();
-            value.strip_suffix(".0").unwrap_or(&value).to_string()
-        });
         (
             CloudRelayKey {
                 id: id.to_string(),
                 provider_id: None,
+                used_by_apps: None,
                 name: self.name,
+                group_id: self
+                    .group_id
+                    .or(group.id)
+                    .and_then(|id| id.number())
+                    .map(|id| id.to_string()),
                 group_name: group.name,
                 platform: group.platform,
-                group_rate_multiplier: multiplier,
+                group_rate_multiplier: group.rate_multiplier.map(multiplier),
                 masked_key,
                 status: self.status,
                 expires_at: self.expires_at,

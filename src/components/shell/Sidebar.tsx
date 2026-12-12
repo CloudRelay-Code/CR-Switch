@@ -67,6 +67,7 @@ const NO_DRAG = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
 type IconComponent = ComponentType<{ className?: string }>;
 
 interface SidebarProps {
+  relaySummary?: {trailing?:string;alert?:string;trailingLabel?:string};
   activeApp: AppId;
   view: View;
   visibleApps: VisibleApps;
@@ -228,6 +229,7 @@ function MainDirectory({
   onSelectApp,
   onSelectPage,
   appsUpdateAvailable = false,
+  relaySummary,
 }: DirectoryProps) {
   const { t, i18n } = useTranslation();
   const { moneyShort } = useMoneyFormat();
@@ -285,7 +287,7 @@ function MainDirectory({
     trailingLabel?: string;
     alert?: string;
   }[] = [
-    { page: "cloudrelay", label: "CloudRelay", icon: UserRound },
+    { page: "cloudrelay", label: "CloudRelay", icon: UserRound, ...relaySummary },
     { page: "mcp", label: "MCP", icon: Server },
     { page: "skills", label: t("nav.skills"), icon: SkillsIcon },
     { page: "plugins", label: t("nav.plugins"), icon: Puzzle },

@@ -13,7 +13,9 @@ import {
 } from "@/components/ui/dialog";
 import type { CloudRelayStatus } from "@/lib/api/cloudrelay";
 import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
+import { useCopy } from "@/lib/api/relayConsole";
 import { authorContactHint } from "@/lib/crSwitch";
+import { Register } from "./console/Register";
 
 interface CloudRelayLoginDialogProps {
   open: boolean;
@@ -27,11 +29,9 @@ interface CloudRelayLoginDialogProps {
 
 export function CloudRelayLoginDialog({
   open,
-  status,
   onClose,
   ...actions
 }: CloudRelayLoginDialogProps) {
-  const { t } = useTranslation();
   return (
     <Dialog
       open={open}
@@ -39,32 +39,22 @@ export function CloudRelayLoginDialog({
         if (!visible) onClose();
       }}
     >
-      <DialogContent className="max-w-md" zIndex="top">
-        <DialogHeader>
-          <DialogTitle>{t("cloudrelay.signInTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("cloudrelay.signInDescription")}
-          </DialogDescription>
-        </DialogHeader>
-        {open && <LoginForm status={status} {...actions} />}
-        <DialogFooter>
-          <Button variant="outline" type="button" onClick={onClose}>
-            {t("cloudrelay.later")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+      {open && <LoginForm onClose={onClose} {...actions} />}
     </Dialog>
   );
 }
 
 function LoginForm({
   status,
+  onClose,
   onPassword,
   onTotp,
   onBrowser,
   onCancel,
-}: Omit<CloudRelayLoginDialogProps, "open" | "onClose">) {
+}: Omit<CloudRelayLoginDialogProps, "open">) {
   const { t } = useTranslation();
+  const copy = useCopy();
+  const [registering, setRegistering] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
@@ -74,6 +64,7 @@ function LoginForm({
   const browserPending = status?.phase === "browserPending";
   const checking = !status || status.phase === "checking";
   const passwordAvailable = status?.passwordAvailable === true;
+  const canRegister = status?.phase === "signedOut" && !status.account;
   const currentError = error ?? status?.error;
 
   const run = async (action: () => Promise<unknown>) => {
@@ -101,8 +92,21 @@ function LoginForm({
     }
   };
 
-  return (
-    <div className="space-y-3 px-6 pb-4 pt-2">
+  if (registering && canRegister) {
+    return (
+      <Register
+        initialEmail={email}
+        passwordAvailable={passwordAvailable}
+        onBack={(address) => {
+          setEmail(address);
+          setRegistering(false);
+        }}
+      />
+    );
+  }
+
+  const fields = (
+    <div className="min-h-0 space-y-3 overflow-y-auto px-6 pb-4 pt-2">
       {currentError && (
         <div role="alert" className="space-y-1 text-sm">
           <p className="text-danger-text">
@@ -248,5 +252,37 @@ function LoginForm({
         )
       )}
     </div>
+  );
+
+  return (
+    <DialogContent className="max-w-md" zIndex="top">
+      <DialogHeader>
+        <DialogTitle>{t("cloudrelay.signInTitle")}</DialogTitle>
+        <DialogDescription>
+          {t("cloudrelay.signInDescription")}
+        </DialogDescription>
+      </DialogHeader>
+      {fields}
+      <DialogFooter>
+        {canRegister && (
+          <Button
+            className="mr-auto px-0"
+            variant="link"
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setPassword("");
+              setError(undefined);
+              setRegistering(true);
+            }}
+          >
+            {copy("注册账号", "Create account")}
+          </Button>
+        )}
+        <Button variant="outline" type="button" onClick={onClose}>
+          {t("cloudrelay.later")}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
   );
 }

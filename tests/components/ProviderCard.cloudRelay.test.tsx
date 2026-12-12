@@ -8,13 +8,13 @@ import zh from "@/i18n/locales/zh.json";
 import { createTestQueryClient } from "../utils/testQueryClient";
 
 it.each([
-  ["direct", "protocolChanged", "border-direct-border", "bg-direct-soft"],
-  ["route", "credentialChanged", "border-route-border", "bg-route-soft"],
-  ["stack", "protocolChanged", "border-stack-border", "bg-stack-soft"],
-  [undefined, "credentialChanged", "border-border", "bg-surface"],
+  ["direct", "protocolChanged", "bg-direct-soft"],
+  ["route", "credentialChanged", "bg-route-soft"],
+  ["stack", "protocolChanged", "bg-stack-soft"],
+  [undefined, "credentialChanged", "hover:bg-subtle"],
 ] as const)(
-  "shows a recommendation while preserving the %s tone and %s notice",
-  async (tone, reason, border, background) => {
+  "shows a compact group and recommendation while preserving the %s tone and %s notice",
+  async (tone, reason, background) => {
     const i18n = createInstance();
     await i18n.init({
       lng: "zh",
@@ -31,7 +31,15 @@ it.each([
               id: "cloudrelay-fixture",
               name: "Fixture",
               settingsConfig: {},
-              meta: { cloudrelay: { activationDisabledReason: reason } },
+              meta: {
+                cloudrelay: {
+                  name: "CloudRelay key",
+                  groupName: "Shared Claude",
+                  platform: "anthropic",
+                  groupRateMultiplier: "1.2",
+                  activationDisabledReason: reason,
+                },
+              },
             }}
             appId="claude"
             isCurrent
@@ -53,15 +61,21 @@ it.each([
     );
     const { rerender } = render(view(true));
     const card = screen
-      .getByRole("heading", { name: "CloudRelay" })
+      .getByRole("heading", { name: "CloudRelay key" })
       .closest<HTMLElement>("div.group")!;
     const details = within(card);
-    expect(card).toHaveClass(border, background, "ring-2", "ring-action");
+    expect(card).toHaveClass(background);
+    expect(card).not.toHaveClass("ring-2");
     expect(
       details
-        .getByText(zh.cloudrelay.recommended)
+        .getByTitle(zh.cloudrelay.recommended)
         .querySelector("svg.lucide-star"),
     ).toHaveAttribute("aria-hidden", "true");
+    const badge = within(
+      details.getByTitle("Shared Claude · Anthropic · 1.2×"),
+    );
+    expect(badge.getByText("Shared Claude")).toBeVisible();
+    expect(badge.getByText("1.2×")).toBeVisible();
     expect(details.getByText(zh.cloudrelay.reasons[reason])).toBeVisible();
     fireEvent.click(details.getByRole("button", { name: "Switch fixture" }));
     expect(onSwitch).toHaveBeenCalledOnce();
@@ -74,11 +88,9 @@ it.each([
 
     rerender(view(false));
     expect(
-      details.queryByText(zh.cloudrelay.recommended),
+      details.queryByTitle(zh.cloudrelay.recommended),
     ).not.toBeInTheDocument();
-    expect(card).not.toHaveClass("ring-2");
-    expect(card).not.toHaveClass("ring-action");
-    expect(card).toHaveClass(border, background);
+    expect(card).toHaveClass(background);
     expect(details.getByText(zh.cloudrelay.reasons[reason])).toBeVisible();
   },
 );

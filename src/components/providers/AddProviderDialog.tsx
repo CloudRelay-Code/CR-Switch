@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AddRelayProvider } from "@/components/cloudrelay/ProviderKeyPicker";
 import { Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { authorContactToastOptions } from "@/lib/crSwitch";
@@ -588,7 +589,10 @@ export function AddProviderDialog({
     >
       <PresetStepContext.Provider value={stepState}>
         {step === "pick" && (
-          <div ref={setPickerHost} className="min-h-0 flex-1" />
+          <>
+            <AddRelayProvider onClose={closeDialog} />
+            <div ref={setPickerHost} className="min-h-0 flex-1" />
+          </>
         )}
         <div className={step === "pick" ? "hidden" : undefined}>
           {waitingForClaudeBase ? (

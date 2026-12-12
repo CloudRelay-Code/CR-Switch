@@ -1,7 +1,7 @@
 use tauri::{AppHandle, Emitter, State};
 
 use crate::app_config::AppType;
-use crate::services::cloudrelay::{providers, CloudRelayError, CloudRelayStatus};
+use crate::services::cloudrelay::{providers, CloudRelayError, CloudRelayGroup, CloudRelayStatus};
 use crate::store::AppState;
 
 #[tauri::command]
@@ -21,10 +21,17 @@ pub(crate) fn public_status(state: &AppState) -> CloudRelayStatus {
     let catalog = state.cloudrelay.catalog();
     if status.generation == catalog.generation && !status.keys.is_empty() {
         let routing_flags = crate::mode::current::proxy_flags(AppType::ALL);
+        // 读取失败时保留未知，只有成功读取且没有绑定时才返回空列表。
+        let placed_apps = providers::placed_apps_by_provider().ok();
         for key in &mut status.keys {
             key.provider_id = catalog.account.as_ref().map(|account| {
                 providers::card_id(state.cloudrelay.account_origin(), &account.id, &key.id)
             });
+            key.used_by_apps = key
+                .provider_id
+                .as_ref()
+                .zip(placed_apps.as_ref())
+                .map(|(id, apps)| apps.get(id).cloned().unwrap_or_default());
             key.clients = providers::key_compatibility(state, &catalog, key, routing_flags);
         }
     }
@@ -142,9 +149,63 @@ pub async fn cloudrelay_sync_keys(state: State<'_, AppState>) -> Result<CloudRel
 }
 
 #[tauri::command]
-pub async fn cloudrelay_logout(state: State<'_, AppState>) -> Result<CloudRelayStatus, String> {
+pub async fn cloudrelay_list_key_groups(
+    state: State<'_, AppState>,
+    generation: u64,
+    key_id: String,
+) -> Result<Vec<CloudRelayGroup>, String> {
+    state
+        .cloudrelay
+        .available_groups(generation, &key_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupChangeResult {
+    status: CloudRelayStatus,
+    synchronized: bool,
+}
+
+#[tauri::command]
+pub async fn cloudrelay_change_key_group(
+    state: State<'_, AppState>,
+    generation: u64,
+    key_id: String,
+    group_id: String,
+) -> Result<GroupChangeResult, String> {
+    let refreshed = state
+        .cloudrelay
+        .change_group(generation, &key_id, &group_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = if refreshed {
+        reconcile(state.inner()).await
+    } else {
+        public_status(state.inner())
+    };
+    let synchronized = refreshed
+        && status.error.is_none()
+        && status
+            .keys
+            .iter()
+            .any(|key| key.id == key_id && key.group_id.as_deref() == Some(group_id.as_str()));
+    Ok(GroupChangeResult {
+        status,
+        synchronized,
+    })
+}
+
+#[tauri::command]
+pub async fn cloudrelay_logout(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<CloudRelayStatus, String> {
     let _ = state.cloudrelay.logout().await;
-    Ok(reconcile(state.inner()).await)
+    let status = reconcile(state.inner()).await;
+    notify(&app);
+    Ok(status)
 }
 
 #[tauri::command]
@@ -161,4 +222,57 @@ pub async fn cloudrelay_copy_key(
     .await
     .map_err(|_| CloudRelayError::ClipboardUnavailable.to_string())?
     .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn cloudrelay_console_request(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+    generation: u64,
+    method: String,
+    path: String,
+    data: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let response = state
+        .cloudrelay
+        .console_request(generation, &account_id, &method, &path, &data)
+        .await;
+    if matches!(
+        response,
+        Err(CloudRelayError::StaleSession
+            | CloudRelayError::SessionExpired
+            | CloudRelayError::RefreshUncertain)
+    ) {
+        notify(&app);
+    }
+    response.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn cloudrelay_public_request(
+    state: State<'_, AppState>,
+    method: String,
+    path: String,
+    data: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    state
+        .cloudrelay
+        .public_request(&method, &path, &data)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn cloudrelay_register(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    data: serde_json::Value,
+) -> Result<(), String> {
+    let result = state.cloudrelay.register(&data).await;
+    if result.is_ok() {
+        let _ = reconcile(state.inner()).await;
+    }
+    notify(&app);
+    result.map_err(|error| error.to_string())
 }

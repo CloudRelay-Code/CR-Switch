@@ -1,6 +1,7 @@
 mod api;
 mod browser;
 mod catalog;
+mod console;
 mod credentials;
 mod model_parameters;
 mod session;
@@ -23,7 +24,7 @@ use crate::live::engine::DeviceStore;
 use crate::sync_utils::MutexExt;
 
 use self::api::{CloudRelayApi, PublicCapabilities};
-pub use self::catalog::{CloudRelayAccount, CloudRelayCatalog, CloudRelayKey};
+pub use self::catalog::{CloudRelayAccount, CloudRelayCatalog, CloudRelayGroup, CloudRelayKey};
 use self::catalog::{Snapshot, StoredKey};
 pub(crate) use self::credentials::CredentialStore;
 use self::credentials::SystemCredentialStore;
@@ -65,6 +66,12 @@ pub enum CloudRelayError {
     CredentialStoreUnavailable,
     #[error("syncFailed")]
     SyncFailed,
+    #[error("permissionDenied")]
+    PermissionDenied,
+    #[error("groupAvailabilityUnavailable")]
+    GroupAvailabilityUnavailable,
+    #[error("groupEditUnavailable")]
+    GroupEditUnavailable,
     #[error("staleSession")]
     StaleSession,
     #[error("invalidResponse")]
@@ -93,6 +100,9 @@ impl CloudRelayError {
             Self::RateLimited => "rateLimited",
             Self::CredentialStoreUnavailable => "credentialStoreUnavailable",
             Self::SyncFailed => "syncFailed",
+            Self::PermissionDenied => "permissionDenied",
+            Self::GroupAvailabilityUnavailable => "groupAvailabilityUnavailable",
+            Self::GroupEditUnavailable => "groupEditUnavailable",
             Self::StaleSession => "staleSession",
             Self::InvalidResponse => "invalidResponse",
             Self::UntrustedEndpoint => "untrustedEndpoint",
@@ -118,6 +128,10 @@ pub struct CloudRelayStatus {
     pub browser_available: bool,
     pub password_available: bool,
     pub capabilities_known: bool,
+    pub can_change_group: bool,
+    pub can_use_console: bool,
+    pub session_revision: u64,
+    pub browser_console_available: bool,
     pub notice_pending: bool,
     pub generation: u64,
     pub persistent: bool,
@@ -383,6 +397,16 @@ impl CloudRelayService {
             browser_available: state.capabilities.browser,
             password_available: state.capabilities.password,
             capabilities_known: state.capabilities_known,
+            can_change_group: state
+                .session
+                .as_ref()
+                .is_some_and(|session| session.can_change_group),
+            session_revision: state.revision,
+            can_use_console: state
+                .session
+                .as_ref()
+                .is_some_and(|session| session.can_use_console),
+            browser_console_available: state.capabilities.browser_console,
             notice_pending: !state.notice_acknowledged && state.phase == CloudRelayPhase::SignedOut,
             generation: catalog.generation,
             persistent: catalog.persistent,

@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { extractErrorMessage } from "@/utils/errorUtils";
+import { useCopy } from "@/lib/api/relayConsole";
 import { logFrontendInfo } from "@/lib/frontendLogger";
 import { isOfficialAccount } from "@/utils/providerCapabilities";
 import {
@@ -491,6 +492,9 @@ function NeedsRouteBody({
   const [error, setError] = useState<string | null>(null);
   const provider = providers.find((p) => p.id === state.providerId);
   const name = provider?.name ?? state.providerId;
+  const c = useCopy();
+  const managed = !!provider?.meta?.cloudrelay;
+  const client = APP_DISPLAY_NAME[app];
 
   const route = async () => {
     logDialog(app, state, "开始路由并使用");
@@ -510,14 +514,21 @@ function NeedsRouteBody({
     <div className="space-y-4">
       <div className="space-y-1">
         <DialogTitle className="text-title">
-          {t("mode.dialog.needsRouteTitle", { provider: name })}
+          {managed
+            ? c(`连接 ${client}？`, `Connect ${client}?`)
+            : t("mode.dialog.needsRouteTitle", { provider: name })}
         </DialogTitle>
         <DialogDescription className="text-body text-fg-2">
-          {t("mode.dialog.needsRouteLead", {
-            provider: name,
-            reason: state.reason,
-            app: APP_DISPLAY_NAME[app],
-          })}
+          {managed
+            ? c(
+                `将 ${client} 的连接改为通过 CR-Switch 使用「${name}」。使用时请保持 CR-Switch 运行，之后可以随时切回直连。`,
+                `Use ${name} through CR-Switch for ${client}. Keep CR-Switch running while connected. You can return to direct mode at any time.`,
+              )
+            : t("mode.dialog.needsRouteLead", {
+                provider: name,
+                reason: state.reason,
+                app: APP_DISPLAY_NAME[app],
+              })}
         </DialogDescription>
       </div>
       {error && (
@@ -539,7 +550,7 @@ function NeedsRouteBody({
           {t("common.cancel")}
         </Button>
         {/* Claude Desktop 直连写不进要经路由的卡，后端会拒绝 */}
-        {app !== "claude-desktop" && (
+        {!managed && app !== "claude-desktop" && (
           <Button
             variant="neutral"
             size="regular"
@@ -556,11 +567,11 @@ function NeedsRouteBody({
         <Button
           variant="route"
           size="regular"
-          disabled={busy}
+          disabled={busy || !provider || !!provider.meta?.cloudrelay?.detached}
           onClick={() => void route()}
         >
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          {t("mode.dialog.routeAndUse")}
+          {managed ? c("连接并使用", "Connect") : t("mode.dialog.routeAndUse")}
         </Button>
       </div>
     </div>

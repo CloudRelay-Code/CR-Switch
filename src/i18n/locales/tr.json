@@ -17,6 +17,7 @@
     "description": "Claude Code, Codex ve Gemini CLI için Hepsi Bir Arada Asistan"
   },
   "cloudrelay": {
+    "cloudBill": "Bulut kullanımı",
     "managedConnection": "API anahtarı ve uç nokta CloudRelay hesabınız tarafından yönetilir",
     "managedKeyPlaceholder": "CloudRelay hesabınız tarafından yönetilir",
     "signInTitle": "CloudRelay hesabına giriş yap",
@@ -57,7 +58,20 @@
     "reenable": "CloudRelay anahtarını yeniden etkinleştir",
     "managed": "CloudRelay üzerinden yönetilir",
     "ungrouped": "Grupsuz",
+    "groupEditor": {
+      "title": "Grubu değiştir",
+      "action": "{{name}} için grubu değiştir",
+      "search": "Kullanılabilir grupları ara",
+      "empty": "Eşleşen grup yok",
+      "changed": "Grup değiştirildi ve yapılandırma eşitlendi",
+      "synced": "Yapılandırma eşitlendi",
+      "syncFailed": "Grup sitede kaydedildi. Yapılandırmayı tekrar eşitleyin.",
+      "stale": "Anahtar listesi güncellendi. Yeniden bir grup seçin.",
+      "websiteHint": "Sitede bir grup seçin. Bu pencereye dönünce otomatik eşitleme yapılır.",
+      "openWebsite": "Sitede grubu değiştir"
+    },
     "badges": {
+      "multiplier": "oran",
       "name": "Anahtar",
       "group": "Grup",
       "platform": "Platform",

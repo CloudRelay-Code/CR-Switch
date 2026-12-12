@@ -581,11 +581,14 @@ describe("ProviderList Component", () => {
   );
 
   it("should render skeleton placeholders when loading", () => {
-    const { container } = renderWithQueryClient(
+    renderWithQueryClient(
       <ProviderList {...baseProps} providers={{}} appId="claude" isLoading />,
     );
 
-    expect(container.querySelectorAll(".border-dashed")).toHaveLength(3);
+    expect(
+      screen.getByRole("status", { name: "common.loading" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
   it("should show empty state and trigger create callback when no providers exist", () => {
