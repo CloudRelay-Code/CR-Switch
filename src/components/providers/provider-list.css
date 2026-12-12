@@ -38,11 +38,17 @@
 
 @container provider-list (min-width: 680px) {
   .provider-list-grid[data-provider-group] {
-    grid-template: "provider group actions" / minmax(0, 38%) minmax(0, 1fr) auto;
+    grid-template-areas: "provider group actions";
+    grid-template-columns: minmax(0, 32.5%) minmax(0, 1fr) minmax(
+        160px,
+        max-content
+      );
   }
 
   .provider-list-heading .provider-list-group {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
   }
 
   .provider-list-row .provider-list-group {

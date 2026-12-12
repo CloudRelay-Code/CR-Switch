@@ -17,6 +17,7 @@
     "description": "Claude Code, Codex ve Gemini CLI için Hepsi Bir Arada Asistan"
   },
   "cloudrelay": {
+    "cloudBill": "Bulut kullanımı",
     "managedConnection": "API anahtarı ve uç nokta CloudRelay hesabınız tarafından yönetilir",
     "managedKeyPlaceholder": "CloudRelay hesabınız tarafından yönetilir",
     "signInTitle": "CloudRelay hesabına giriş yap",
@@ -70,6 +71,7 @@
       "openWebsite": "Sitede grubu değiştir"
     },
     "badges": {
+      "multiplier": "oran",
       "name": "Anahtar",
       "group": "Grup",
       "platform": "Platform",

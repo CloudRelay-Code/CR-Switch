@@ -47,6 +47,7 @@ import {
   type TrayPanelState,
 } from "./api";
 import { aimingAt, type Point } from "./menuAim";
+import { RelayBalance } from "./RelayBalance";
 import { usePanelTheme } from "./usePanelTheme";
 
 const LANGUAGE_KEY = "language";
@@ -689,13 +690,18 @@ export function TrayPanel() {
         setPanelVisible(false);
       });
       const offChanged = await listen(CHANGED_EVENT, () => void load());
+      const offAccount = await listen("cloudrelay-status-changed", () => {
+        queryClient.removeQueries({queryKey:["relay-console"]});
+        setShownCount(count => count + 1);
+      });
       if (disposed) {
         offShow();
         offHide();
         offChanged();
+        offAccount();
         return;
       }
-      offs.push(offShow, offHide, offChanged);
+      offs.push(offShow, offHide, offChanged, offAccount);
       // 第一次弹出时窗口是新建的，事件可能早于这里开始监听
       const pending = await trayPanelApi.placement();
       if (pending && !disposed) void begin(pending);
@@ -704,7 +710,7 @@ export function TrayPanel() {
       disposed = true;
       offs.forEach((off) => off());
     };
-  }, [begin, load]);
+  }, [begin, load, queryClient]);
 
   useEffect(() => {
     if (!placement) return;
@@ -1175,6 +1181,9 @@ export function TrayPanel() {
           data-other-item
           className="shrink-0 border-t border-black/[0.08] px-1.5 py-1.5 dark:border-white/[0.08]"
         >
+          {panelVisible && shownCount > 0 && (
+            <RelayBalance openId={shownCount} onOpen={() => action("nav:cloudrelay")} />
+          )}
           {/* 开关要显示当前是否开着，数据到了再出 */}
           {state && (
             <button

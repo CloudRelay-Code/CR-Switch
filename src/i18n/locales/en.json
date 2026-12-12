@@ -17,6 +17,7 @@
     "description": "All-in-One Assistant for Claude Code, Codex & Gemini CLI"
   },
   "cloudrelay": {
+    "cloudBill": "Cloud usage",
     "managedConnection": "API key and endpoint are managed by your CloudRelay account",
     "managedKeyPlaceholder": "Managed by your CloudRelay account",
     "signInTitle": "Sign in to CloudRelay",
@@ -70,6 +71,7 @@
       "openWebsite": "Change group on the website"
     },
     "badges": {
+      "multiplier": "rate",
       "name": "Key",
       "group": "Group",
       "platform": "Platform",

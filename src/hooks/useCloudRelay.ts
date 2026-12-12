@@ -49,7 +49,9 @@ function withRecentCompatibility(
     ...status,
     keys: status.keys.map((key) => {
       const latest = keysById.get(key.id);
-      return latest ? { ...key, clients: latest.clients } : key;
+      return latest
+        ? { ...key, clients: latest.clients, usedByApps: latest.usedByApps }
+        : key;
     }),
   };
 }
@@ -147,6 +149,7 @@ export function useCloudRelay() {
   }, [afterStatusReads, latestStatus, queryClient, refetch]);
 
   const clearPreviousAccount = useCallback(async () => {
+    queryClient.removeQueries({ queryKey: ["relay-console"] });
     await queryClient.cancelQueries({ queryKey: providersKey });
     for (const appId of APP_IDS) {
       queryClient.setQueryData<ProvidersQueryData>(

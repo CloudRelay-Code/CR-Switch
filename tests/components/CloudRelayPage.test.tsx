@@ -94,7 +94,15 @@ describe("CloudRelay dashboard", () => {
     const open = vi.fn();
     render(
       <CloudRelayPage
-        status={status}
+        status={{
+          ...status,
+          keys: [
+            ...status.keys,
+            ...Array.from({ length: 4 }, (_, index) =>
+              fixtureKey(`other-${index}`, "openai", []),
+            ),
+          ],
+        }}
         onLogin={vi.fn()}
         onSync={vi.fn()}
         onLogout={vi.fn()}
@@ -108,16 +116,20 @@ describe("CloudRelay dashboard", () => {
     });
     expect(screen.getByText("Team key")).toBeInTheDocument();
     expect(screen.queryByText("Old key")).not.toBeInTheDocument();
+    expect(screen.queryByText("0×")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Team key"));
     expect(screen.getByText("0×")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "cloudrelay.copyKey" }));
     expect(copy).toHaveBeenCalledWith("5");
-    fireEvent.click(screen.getByRole("button", { name: /^Codex\b/ }));
+    const select = screen.getByRole("combobox");
+    expect(select).toHaveValue("codex");
+    fireEvent.click(screen.getByRole("button", { name: "打开应用配置" }));
     expect(open).toHaveBeenCalledWith("codex");
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /^Claude(?: Code)? cloudrelay\.reasons\.requiresRouting$/,
-      }),
-    );
+    fireEvent.change(select, { target: { value: "claude" } });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/保持 CR-Switch 运行/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "打开应用配置" }));
     expect(open).toHaveBeenCalledWith("claude");
     fireEvent.click(screen.getByText("cloudrelay.unavailableClients"));
     expect(
@@ -157,6 +169,9 @@ describe("CloudRelay dashboard", () => {
             ...status,
             keys: [
               ...status.keys,
+              ...Array.from({ length: 3 }, (_, index) =>
+                fixtureKey(`other-${index}`, "openai", []),
+              ),
               {
                 ...status.keys[0],
                 id: "7",
@@ -180,28 +195,35 @@ describe("CloudRelay dashboard", () => {
       expect(screen.getByText("Coding key")).toBeInTheDocument();
       expect(screen.queryByText("Team key")).not.toBeInTheDocument();
     }
+    fireEvent.click(screen.getByText("Coding key"));
     expect(
-      screen.getByText("智谱 GLM", { selector: "span" }),
+      screen.getByText("智谱 GLM", { selector: "dd" }),
     ).toBeInTheDocument();
   });
 
   it.each(recommendationPairs)(
-    "recommends %s for a usable %s Key",
+    "shows the vendor icon for %s on a %s group without recommendation copy",
     (appId, platform) => {
       renderKeys([
         fixtureKey("Matching key", platform, [{ appId, compatible: true }]),
       ]);
       const row = keyRow("Matching key");
-      expect(row).toHaveClass("border-action", "bg-action-soft");
+      expect(row).not.toHaveClass("bg-action-soft");
       expect(
-        within(row).getByRole("button", {
-          name: `${APP_DISPLAY_NAME[appId]} cloudrelay.recommended`,
-        }),
-      ).toBeInTheDocument();
+        within(row).queryByText(`适合 ${APP_DISPLAY_NAME[appId]}`),
+      ).toBeNull();
+      expect(
+        row.querySelector("[data-cloudrelay-platform] svg"),
+      ).not.toBeNull();
+      expect(row.querySelector("[data-cloudrelay-platform]")).toHaveAttribute(
+        "data-cloudrelay-platform",
+        platform,
+      );
+      expect(within(row).queryByRole("combobox")).not.toBeInTheDocument();
     },
   );
 
-  it("highlights all eligible rows in catalog order and labels both Claude clients", () => {
+  it("keeps the key list free of client labels and discloses clients only on demand", () => {
     renderKeys([
       fixtureKey("Cross-platform key", "openai", [
         { appId: "claude", compatible: true },
@@ -229,28 +251,16 @@ describe("CloudRelay dashboard", () => {
       first,
       second,
     ]);
-    expect(ordinary).toHaveClass("border-border", "bg-surface");
+    expect(within(ordinary).queryByText(/^适合/)).not.toBeInTheDocument();
+    expect(within(first).queryByText(/^适合/)).toBeNull();
+    expect(within(second).queryByText(/^适合/)).toBeNull();
+    expect(screen.queryByText("Hermes")).not.toBeInTheDocument();
+    fireEvent.click(within(first).getByText("First Anthropic key"));
     expect(
-      within(ordinary).queryByText("cloudrelay.recommended"),
-    ).not.toBeInTheDocument();
-    expect(first).toHaveClass("border-action");
-    expect(
-      within(first).getByRole("button", {
-        name: "Claude Code cloudrelay.recommended",
-      }),
+      within(first).getByRole("option", { name: "Hermes" }),
     ).toBeInTheDocument();
-    expect(
-      within(first).getByRole("button", {
-        name: "Claude Desktop cloudrelay.recommended",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(first).getByRole("button", { name: "Hermes" }),
-    ).toBeInTheDocument();
-    expect(second).toHaveClass("border-action");
-    expect(within(second).getAllByText("cloudrelay.recommended")).toHaveLength(
-      1,
-    );
+    fireEvent.click(within(first).getByText("First Anthropic key"));
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });
 
   it("keeps inactive, expired, routing-only and unevaluated Keys out of the recommendations", () => {
@@ -268,20 +278,13 @@ describe("CloudRelay dashboard", () => {
       fixtureKey("Ungrouped key", undefined, [codex]),
     ];
     renderKeys(keys);
-    expect(
-      screen.queryByText("cloudrelay.recommended"),
-    ).not.toBeInTheDocument();
-    for (const { name } of keys) {
-      expect(keyRow(name)).toHaveClass("border-border", "bg-surface");
-    }
-    expect(
-      screen.getByRole("button", {
-        name: /^Claude(?: Code)? cloudrelay\.reasons\.requiresRouting$/,
-      }),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/^适合/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Routing key"));
+    expect(screen.getByText(/保持 CR-Switch 运行/)).toBeInTheDocument();
   });
 
-  it("removes the recommendation when a visible Key reaches its expiration", () => {
+  it("removes the open-client action when a visible key expires", () => {
     vi.useFakeTimers();
     try {
       const now = new Date("2026-12-01T08:00:00Z");
@@ -294,18 +297,19 @@ describe("CloudRelay dashboard", () => {
         fixtureKey("Long-lived key", "openai", [client]),
       ]);
       const expiring = keyRow("Expiring key");
-      expect(expiring).toHaveClass("border-action");
+      fireEvent.click(within(expiring).getByText("Expiring key"));
+      expect(within(expiring).getByRole("combobox")).toHaveValue("codex");
       act(() => {
         vi.advanceTimersByTime(3_000);
       });
-      expect(expiring).toHaveClass("border-border");
-      expect(
-        within(expiring).queryByText("cloudrelay.recommended"),
-      ).not.toBeInTheDocument();
+      expect(within(expiring).queryByRole("combobox")).not.toBeInTheDocument();
       expect(
         within(expiring).getByText("cloudrelay.keyStatus.expired"),
       ).toBeInTheDocument();
-      expect(keyRow("Long-lived key")).toHaveClass("border-action");
+      fireEvent.click(screen.getByText("Long-lived key"));
+      expect(
+        within(keyRow("Long-lived key")).getByRole("combobox"),
+      ).toHaveValue("codex");
     } finally {
       vi.useRealTimers();
     }

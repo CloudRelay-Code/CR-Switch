@@ -181,7 +181,7 @@ impl CloudRelayService {
             &redirect_uri,
             &nonce,
             &challenge,
-            self.state().capabilities.browser_group_edit,
+            &self.state().capabilities,
         );
         let (sender, result) = oneshot::channel();
         let (cancel_sender, cancel) = watch::channel(false);

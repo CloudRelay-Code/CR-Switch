@@ -11,8 +11,10 @@ pub(super) const SITE: &str = "https://vpsairobot.com";
 pub(super) const CLIENT_ID: &str = "cr-switch-desktop";
 pub(super) const SCOPE: &str = "keys:export";
 const GROUP_SCOPE: &str = "keys:export keys:group";
+const CONSOLE_SCOPE: &str = "keys:export keys:group console:manage";
 pub(super) const CALLBACK_PATH: &str = "/oauth/cloudrelay/callback";
 const RESOURCE_PATH: &str = "/api/v1/desktop/keys";
+pub(super) const DESKTOP_AVAILABILITY: &str = "/api/v1/desktop/groups/availability";
 const TOKEN_PATH: &str = "/api/v1/desktop/oauth/token";
 const REVOKE_PATH: &str = "/api/v1/desktop/oauth/revoke";
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
@@ -27,6 +29,7 @@ pub(super) struct PublicCapabilities {
     pub(super) password: bool,
     pub(super) browser: bool,
     pub(super) browser_group_edit: bool,
+    pub(super) browser_console: bool,
     pub(super) model_base_url: Option<String>,
 }
 
@@ -36,6 +39,7 @@ impl Default for PublicCapabilities {
             password: true,
             browser: false,
             browser_group_edit: false,
+            browser_console: false,
             model_base_url: None,
         }
     }
@@ -47,6 +51,7 @@ struct PublicSettings {
     api_base_url: String,
     desktop_keys_export_enabled: bool,
     desktop_key_group_edit_enabled: bool,
+    desktop_console_enabled: bool,
     turnstile_enabled: bool,
     tencent_captcha_enabled: bool,
     aliyun_captcha_enabled: bool,
@@ -80,7 +85,11 @@ pub(super) struct Tokens {
 
 impl Tokens {
     pub(super) fn can_change_group(&self, kind: LoginKind) -> bool {
-        kind == LoginKind::Password || self.scope.as_deref() == Some(GROUP_SCOPE)
+        self.can_use_console(kind) || self.scope.as_deref() == Some(GROUP_SCOPE)
+    }
+
+    pub(super) fn can_use_console(&self, kind: LoginKind) -> bool {
+        kind == LoginKind::Password || self.scope.as_deref() == Some(CONSOLE_SCOPE)
     }
 
     fn validate(mut self, kind: LoginKind, rotating: bool) -> Result<Self, CloudRelayError> {
@@ -92,10 +101,12 @@ impl Tokens {
             return Err(CloudRelayError::InvalidResponse);
         }
         if kind == LoginKind::Browser
-            && (!matches!(self.scope.as_deref(), Some(SCOPE | GROUP_SCOPE))
-                || self
-                    .expires_in
-                    .is_none_or(|seconds| seconds == 0 || seconds > 600)
+            && (!matches!(
+                self.scope.as_deref(),
+                Some(SCOPE | GROUP_SCOPE | CONSOLE_SCOPE)
+            ) || self
+                .expires_in
+                .is_none_or(|seconds| seconds == 0 || seconds > 600)
                 || self
                     .token_type
                     .as_deref()
@@ -170,13 +181,22 @@ impl CloudRelayApi {
         redirect_uri: &str,
         state: &str,
         challenge: &str,
-        edit_groups: bool,
+        capabilities: &PublicCapabilities,
     ) -> Url {
         let mut url = self.endpoint("/oauth/desktop/authorize");
         url.query_pairs_mut()
             .append_pair("response_type", "code")
             .append_pair("client_id", CLIENT_ID)
-            .append_pair("scope", if edit_groups { GROUP_SCOPE } else { SCOPE })
+            .append_pair(
+                "scope",
+                if capabilities.browser_console {
+                    CONSOLE_SCOPE
+                } else if capabilities.browser_group_edit {
+                    GROUP_SCOPE
+                } else {
+                    SCOPE
+                },
+            )
             .append_pair("resource", self.resource().as_str())
             .append_pair("redirect_uri", redirect_uri)
             .append_pair("state", state)
@@ -236,6 +256,9 @@ impl CloudRelayApi {
                 && !settings.aliyun_captcha_enabled,
             browser: settings.desktop_keys_export_enabled,
             browser_group_edit: settings.desktop_key_group_edit_enabled,
+            browser_console: settings.desktop_console_enabled
+                && settings.desktop_key_group_edit_enabled
+                && settings.desktop_keys_export_enabled,
             model_base_url: self.model_base_url(&settings.api_base_url).ok(),
         })
     }
@@ -415,6 +438,52 @@ impl CloudRelayApi {
         Ok(())
     }
 
+    pub(super) async fn console_call(
+        &self,
+        path: &str,
+        method: reqwest::Method,
+        data: &serde_json::Value,
+        access: Option<&str>,
+    ) -> Result<serde_json::Value, CloudRelayError> {
+        let url = self.endpoint(path);
+        let mut request = if method == reqwest::Method::GET {
+            self.client.get(url).query(data)
+        } else {
+            self.client.request(method, url).json(data)
+        };
+        let kind = if let Some(token) = access {
+            request = request.bearer_auth(token);
+            RequestKind::Authorized
+        } else {
+            RequestKind::General
+        };
+        // Some write endpoints intentionally return null data.
+        #[derive(Deserialize)]
+        struct Outcome {
+            code: i64,
+            #[serde(default)]
+            data: serde_json::Value,
+        }
+        let result: Outcome = self.json(request, kind).await?;
+        if result.code != 0 {
+            return Err(CloudRelayError::InvalidResponse);
+        }
+        Ok(result.data)
+    }
+
+    pub(super) async fn register(
+        &self,
+        data: &serde_json::Value,
+    ) -> Result<PasswordResponse, CloudRelayError> {
+        self.rest(
+            self.client
+                .post(self.endpoint("/api/v1/auth/register"))
+                .json(data),
+            RequestKind::General,
+        )
+        .await
+    }
+
     async fn send(
         &self,
         request: RequestBuilder,
@@ -445,7 +514,13 @@ impl CloudRelayApi {
                 RequestKind::Refresh,
                 StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN,
             ) => CloudRelayError::SessionExpired,
+            (RequestKind::Authorized, StatusCode::NOT_FOUND)
+                if response.url().path() == DESKTOP_AVAILABILITY =>
+            {
+                CloudRelayError::GroupAvailabilityUnavailable
+            }
             (RequestKind::Authorized, StatusCode::UNAUTHORIZED) => CloudRelayError::SessionExpired,
+            (RequestKind::Authorized, StatusCode::FORBIDDEN) => CloudRelayError::PermissionDenied,
             (RequestKind::Refresh, _) => CloudRelayError::RefreshUncertain,
             (_, status) if status.is_server_error() => CloudRelayError::Network,
             _ => CloudRelayError::InvalidResponse,

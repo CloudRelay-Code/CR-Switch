@@ -17,6 +17,7 @@
     "description": "Claude Code / Codex / Gemini CLI 全方位辅助工具"
   },
   "cloudrelay": {
+    "cloudBill": "云端账单",
     "managedConnection": "API Key 和服务地址由 CloudRelay 账号同步管理",
     "managedKeyPlaceholder": "由 CloudRelay 账号管理",
     "signInTitle": "登录 CloudRelay",
@@ -70,6 +71,7 @@
       "openWebsite": "去站点换分组"
     },
     "badges": {
+      "multiplier": "倍率",
       "name": "名称",
       "group": "分组",
       "platform": "平台",

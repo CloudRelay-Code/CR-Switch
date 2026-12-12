@@ -1,0 +1,56 @@
+/* Shared typography and controls for the CloudRelay account workspace and its dialogs. */
+
+.cr-stack {
+  @apply flex min-w-0 flex-col gap-4 text-body text-fg-1;
+}
+.cr-panel {
+  @apply min-w-0 rounded-xl border border-border bg-surface p-4;
+}
+.cr-row {
+  @apply flex min-w-0 flex-wrap items-center gap-2;
+}
+.cr-muted {
+  @apply text-fg-2 text-caption;
+}
+.cr-error {
+  @apply text-danger-text text-body;
+  overflow-wrap: anywhere;
+}
+.cr-scroll {
+  @apply max-w-full overflow-x-auto;
+}
+.cr-table {
+  @apply w-full text-start text-body tabular-nums;
+}
+.cr-table th {
+  @apply whitespace-nowrap text-start font-medium text-fg-2 text-caption;
+}
+.cr-table :is(th, td) {
+  @apply border-b border-border py-2 pe-4 align-middle;
+}
+.cr-table tr :last-child {
+  padding-inline-end: 0;
+}
+.cr-table tbody tr:last-child > td {
+  border-bottom-width: 0;
+}
+.cr-tabs {
+  @apply inline-flex max-w-full flex-wrap items-center gap-1 self-start rounded-lg bg-subtle p-1;
+}
+.cr-tabs > button {
+  @apply rounded-control px-2.5 py-1 text-body text-fg-2 hover:text-fg-1;
+}
+.cr-tabs > button:is([aria-pressed="true"], [aria-selected="true"]) {
+  @apply bg-surface font-medium text-fg-1;
+}
+.cr-stack :is(button, a):focus-visible,
+.cr-tabs > button:focus-visible {
+  @apply outline outline-2 outline-offset-2 outline-ring;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cr-tabs > button {
+    transition:
+      color 130ms ease-out,
+      background-color 130ms ease-out;
+  }
+}

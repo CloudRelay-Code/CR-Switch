@@ -13,6 +13,12 @@ import type { AppId } from "@/lib/api";
 import { isCloudRelayReenableReason } from "@/lib/api/cloudrelay";
 import { cn } from "@/lib/utils";
 import { ProviderIconBox } from "@/components/ProviderIconBox";
+import { useCopy } from "@/lib/api/relayConsole";
+import {
+  localConnections,
+  useProviderKeys,
+} from "@/components/cloudrelay/providerKeys";
+import { GroupMeter } from "@/components/cloudrelay/console/ChannelsGroups";
 import { CloudRelayGroupBadge } from "@/components/cloudrelay/CloudRelayKeyBadges";
 import { HoverTip } from "@/components/ui/hover-tip";
 import UsageFooter from "@/components/UsageFooter";
@@ -97,6 +103,7 @@ interface ProviderCardProps {
   onConfigureUsage: (provider: Provider) => void;
   onOpenWebsite: (url: string) => void;
   onSelectGroup?: () => void;
+  onCloudUsage?: () => void;
   onDuplicate?: (provider: Provider) => void;
   onTest?: (provider: Provider) => void;
   onOpenTerminal?: (provider: Provider) => void;
@@ -258,6 +265,7 @@ export function ProviderCard({
   onConfigureUsage,
   onOpenWebsite,
   onSelectGroup,
+  onCloudUsage,
   onDuplicate,
   onTest,
   onOpenTerminal,
@@ -266,16 +274,23 @@ export function ProviderCard({
 }: ProviderCardProps) {
   const { t } = useTranslation();
   const cloudRelay = provider.meta?.cloudrelay;
+  const relayKeys = useProviderKeys();
+  const relayCopy = useCopy();
+  const relayKey =
+    cloudRelay && !cloudRelay.detached
+      ? relayKeys?.status.keys.find((item) => item.providerId === provider.id)
+      : undefined;
   const attachedCloudRelay = cloudRelay?.detached ? undefined : cloudRelay;
   const providerName = cloudRelay?.detached
     ? t("cloudrelay.detached")
     : attachedCloudRelay?.name?.trim() || provider.name;
   const cloudRelayReason = cloudRelay?.activationDisabledReason;
-  const cloudRelayNotice = cloudRelayReason
-    ? t(`cloudrelay.reasons.${cloudRelayReason}`, {
-        defaultValue: t("cloudrelay.reasons.unsupportedProtocol"),
-      })
-    : undefined;
+  const cloudRelayNotice =
+    cloudRelayReason && cloudRelayReason !== "requiresRouting"
+      ? t(`cloudrelay.reasons.${cloudRelayReason}`, {
+          defaultValue: t("cloudrelay.reasons.unsupportedProtocol"),
+        })
+      : undefined;
   if (cloudRelay) {
     const canRemove = (key: string) =>
       ["remove", "disable", "queueRemove", "stackRemove"].includes(key);
@@ -627,6 +642,17 @@ export function ProviderCard({
               >
                 {providerName}
               </h3>
+              {relayKey?.usedByApps && relayKey.usedByApps.length > 1 && (
+                <span
+                  className="shrink-0 text-caption text-fg-2"
+                  title={localConnections(relayKey)}
+                >
+                  {relayCopy(
+                    `${relayKey.usedByApps.length} 个应用共用`,
+                    `Shared by ${relayKey.usedByApps.length} apps`,
+                  )}
+                </span>
+              )}
               {recommended && (
                 <span
                   className="shrink-0 text-fg-3"
@@ -655,7 +681,31 @@ export function ProviderCard({
                     cloudRelayNotice ? "text-warning-text" : "text-fg-3",
                   )}
                 >
-                  {cloudRelayNotice ?? "CloudRelay"}
+                  {cloudRelayNotice ??
+                    (relayKey && relayKeys ? (
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() => relayKeys.open({ keyId: relayKey.id })}
+                        className="inline-flex items-center gap-1 rounded-control text-action-text hover:underline focus-visible:outline-ring"
+                      >
+                        API Key {relayKey.maskedKey}
+                        <ChevronDown aria-hidden className="size-3" />
+                      </button>
+                    ) : (
+                      "CloudRelay"
+                    ))}
+                  {onCloudUsage && (
+                    <button
+                      type="button"
+                      onClick={onCloudUsage}
+                      className="ms-2 rounded-control text-action-text hover:underline focus-visible:outline-ring"
+                    >
+                      {t("cloudrelay.cloudBill", {
+                        defaultValue: "Cloud usage",
+                      })}
+                    </button>
+                  )}
                 </p>
               )
             ) : isCodebuddyOfficial ? (
@@ -723,7 +773,7 @@ export function ProviderCard({
         </div>
 
         {attachedCloudRelay && (
-          <div className="provider-list-group min-w-0">
+          <div className="provider-list-group flex min-w-0 items-center justify-between gap-2">
             {onSelectGroup ? (
               <button
                 type="button"
@@ -732,7 +782,7 @@ export function ProviderCard({
                   name: providerName,
                 })}
                 onClick={onSelectGroup}
-                className="inline-flex max-w-full items-center gap-1 rounded-control text-fg-3 outline-ring hover:bg-subtle hover:text-fg-1 focus-visible:outline"
+                className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-control text-fg-3 outline-ring hover:bg-subtle hover:text-fg-1 focus-visible:outline"
               >
                 <CloudRelayGroupBadge metadata={attachedCloudRelay} />
                 <ChevronDown
@@ -742,6 +792,12 @@ export function ProviderCard({
               </button>
             ) : (
               <CloudRelayGroupBadge metadata={attachedCloudRelay} />
+            )}
+            {relayKey && (
+              <GroupMeter
+                groupId={relayKey.groupId}
+                platform={relayKey.platform}
+              />
             )}
           </div>
         )}

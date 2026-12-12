@@ -20,16 +20,18 @@ pub(super) struct SavedLogin {
 
 pub(super) struct ActiveSession {
     pub(super) account: CloudRelayAccount,
-    kind: LoginKind,
+    pub(super) kind: LoginKind,
     access: String,
     refresh: Option<String>,
     expires_at: Option<Instant>,
     pub(super) can_change_group: bool,
+    pub(super) can_use_console: bool,
 }
 
 impl ActiveSession {
     fn new(account: CloudRelayAccount, kind: LoginKind, tokens: Tokens) -> Self {
         let can_change_group = tokens.can_change_group(kind);
+        let can_use_console = tokens.can_use_console(kind);
         Self {
             account,
             kind,
@@ -39,6 +41,7 @@ impl ActiveSession {
                 .expires_in
                 .and_then(|seconds| Instant::now().checked_add(Duration::from_secs(seconds))),
             can_change_group,
+            can_use_console,
         }
     }
 
@@ -230,7 +233,7 @@ impl CloudRelayService {
         self.finish_password_response(revision, response).await
     }
 
-    async fn finish_password_response(
+    pub(super) async fn finish_password_response(
         &self,
         revision: u64,
         response: PasswordResponse,
@@ -496,7 +499,7 @@ impl CloudRelayService {
         .await
     }
 
-    async fn authorized<T, Fut>(
+    pub(super) async fn authorized<T, Fut>(
         &self,
         revision: u64,
         kind: LoginKind,

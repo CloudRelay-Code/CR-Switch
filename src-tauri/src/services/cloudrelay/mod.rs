@@ -1,6 +1,7 @@
 mod api;
 mod browser;
 mod catalog;
+mod console;
 mod credentials;
 mod model_parameters;
 mod session;
@@ -65,6 +66,10 @@ pub enum CloudRelayError {
     CredentialStoreUnavailable,
     #[error("syncFailed")]
     SyncFailed,
+    #[error("permissionDenied")]
+    PermissionDenied,
+    #[error("groupAvailabilityUnavailable")]
+    GroupAvailabilityUnavailable,
     #[error("groupEditUnavailable")]
     GroupEditUnavailable,
     #[error("staleSession")]
@@ -95,6 +100,8 @@ impl CloudRelayError {
             Self::RateLimited => "rateLimited",
             Self::CredentialStoreUnavailable => "credentialStoreUnavailable",
             Self::SyncFailed => "syncFailed",
+            Self::PermissionDenied => "permissionDenied",
+            Self::GroupAvailabilityUnavailable => "groupAvailabilityUnavailable",
             Self::GroupEditUnavailable => "groupEditUnavailable",
             Self::StaleSession => "staleSession",
             Self::InvalidResponse => "invalidResponse",
@@ -122,6 +129,9 @@ pub struct CloudRelayStatus {
     pub password_available: bool,
     pub capabilities_known: bool,
     pub can_change_group: bool,
+    pub can_use_console: bool,
+    pub session_revision: u64,
+    pub browser_console_available: bool,
     pub notice_pending: bool,
     pub generation: u64,
     pub persistent: bool,
@@ -391,6 +401,12 @@ impl CloudRelayService {
                 .session
                 .as_ref()
                 .is_some_and(|session| session.can_change_group),
+            session_revision: state.revision,
+            can_use_console: state
+                .session
+                .as_ref()
+                .is_some_and(|session| session.can_use_console),
+            browser_console_available: state.capabilities.browser_console,
             notice_pending: !state.notice_acknowledged && state.phase == CloudRelayPhase::SignedOut,
             generation: catalog.generation,
             persistent: catalog.persistent,

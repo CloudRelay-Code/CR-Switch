@@ -48,6 +48,9 @@ struct Mock {
     bad_second_page: AtomicBool,
     alternate_model_base: AtomicBool,
     profile_unavailable: AtomicBool,
+    console_enabled: AtomicBool,
+    group_only: AtomicBool,
+    availability_missing: AtomicBool,
     browser_revocations: AtomicUsize,
     first_key_group: AtomicUsize,
     group_updates: AtomicUsize,
@@ -73,6 +76,18 @@ impl Fixture {
         mock.account.store(1, Ordering::SeqCst);
         let server = Router::new()
             .route("/api/v1/settings/public", get(public_settings))
+            .route("/api/v1/auth/register", post(login))
+            .route(
+                "/api/v1/user/profile",
+                get(|| async { ok(json!({"balance":7})) }),
+            )
+            .route(
+                "/api/v1/desktop/console/user/profile",
+                get(|headers: HeaderMap| async move {
+                    assert_eq!(headers["authorization"], "Bearer desktop-access");
+                    ok(json!({"balance":12}))
+                }),
+            )
             .route("/api/v1/auth/login", post(login))
             .route("/api/v1/auth/login/2fa", post(verify_totp))
             .route("/api/v1/auth/me", get(profile))
@@ -82,6 +97,7 @@ impl Fixture {
             .route("/api/v1/keys/:id", put(set_group))
             .route("/api/v1/groups/available", get(available_groups))
             .route("/api/v1/desktop/keys", get(desktop_keys))
+            .route("/api/v1/desktop/groups/availability", get(group_availability))
             .route("/api/v1/desktop/oauth/token", post(browser_token))
             .route("/api/v1/desktop/oauth/revoke", post(browser_revoke))
             .with_state(mock.clone());
@@ -121,7 +137,10 @@ async fn public_settings(State(mock): State<Arc<Mock>>, headers: HeaderMap) -> J
     } else {
         String::new()
     };
-    ok(json!({ "api_base_url": model_base, "desktop_keys_export_enabled": true }))
+    let console = mock.console_enabled.load(Ordering::SeqCst);
+    ok(
+        json!({ "api_base_url": model_base, "desktop_keys_export_enabled": true, "desktop_key_group_edit_enabled":console || mock.group_only.load(Ordering::SeqCst), "desktop_console_enabled":console }),
+    )
 }
 
 #[tokio::test]
@@ -235,6 +254,15 @@ fn key_page(mock: &Mock, page: usize, desktop: bool) -> Json<Value> {
     )
 }
 
+async fn group_availability(State(mock): State<Arc<Mock>>, headers: HeaderMap) -> Response {
+    assert_eq!(headers["authorization"], "Bearer desktop-access");
+    if mock.availability_missing.load(Ordering::SeqCst) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    ok(json!({"groups":[{"group_id":2,"platform":"openai","success_rate":0.0,"bars":["down"]}]}))
+        .into_response()
+}
+
 async fn available_groups() -> Json<Value> {
     ok(json!([{"id": 2, "name": "New group", "platform": "openai", "rate_multiplier": 0}]))
 }
@@ -280,7 +308,10 @@ async fn cloudrelay_group_update_can_retry_catalog_sync_without_another_write() 
     );
 }
 
-async fn browser_token(Form(form): Form<HashMap<String, String>>) -> Response {
+async fn browser_token(
+    State(mock): State<Arc<Mock>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
     assert_eq!(form["client_id"], "cr-switch-desktop");
     assert!(form["resource"].ends_with("/api/v1/desktop/keys"));
     if form["grant_type"] == "authorization_code" {
@@ -291,7 +322,14 @@ async fn browser_token(Form(form): Form<HashMap<String, String>>) -> Response {
         assert_eq!(form["grant_type"], "refresh_token");
         assert_eq!(form["refresh_token"], "desktop-refresh");
     }
-    Json(json!({"access_token":"desktop-access","refresh_token":"desktop-refresh","expires_in":600,"token_type":"Bearer","scope":"keys:export"})).into_response()
+    let scope = if mock.console_enabled.load(Ordering::SeqCst) {
+        "keys:export keys:group console:manage"
+    } else if mock.group_only.load(Ordering::SeqCst) {
+        "keys:export keys:group"
+    } else {
+        "keys:export"
+    };
+    Json(json!({"access_token":"desktop-access","refresh_token":"desktop-refresh","expires_in":600,"token_type":"Bearer","scope":scope})).into_response()
 }
 
 async fn browser_revoke(
@@ -506,6 +544,19 @@ async fn cloudrelay_browser_pkce_callback_and_same_key_catalog() {
     result.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(service.catalog().keys.len(), 205);
+    assert!(!service.status().can_use_console);
+    assert_eq!(
+        service
+            .console_request(
+                service.status().generation,
+                "1",
+                "GET",
+                "/user/profile",
+                &json!({})
+            )
+            .await,
+        Err(CloudRelayError::PermissionDenied)
+    );
     assert!(!fixture.disk().contains("desktop-access"));
     assert!(!fixture.disk().contains("desktop-refresh"));
     drop(service);
@@ -584,4 +635,122 @@ async fn cloudrelay_cursor_binding_tracks_the_reference_and_rechecks_expiry_befo
         service.copy_key(expired.generation, "1", Some(&id)),
         Err(CloudRelayError::StaleSession)
     ));
+}
+
+#[tokio::test]
+async fn cloudrelay_explicit_console_consent_uses_desktop_routes_and_survives_refresh() {
+    let fixture = Fixture::new().await;
+    fixture.mock.console_enabled.store(true, Ordering::SeqCst);
+    let service = fixture.service();
+    let flow = service.prepare_browser().await.unwrap();
+    let params: HashMap<_, _> = flow.url.query_pairs().into_owned().collect();
+    assert_eq!(params["scope"], "keys:export keys:group console:manage");
+    let redirect = format!(
+        "{}?code=fixture-code&state={}",
+        params["redirect_uri"], params["state"]
+    );
+    let (result, callback) = tokio::join!(service.complete_browser(flow), reqwest::get(redirect));
+    result.unwrap();
+    assert!(callback.unwrap().status().is_success());
+    assert!(service.status().can_use_console);
+    drop(service);
+    let restored = fixture.service();
+    restored.restore().await;
+    assert!(restored.status().can_change_group);
+    let profile = restored
+        .console_request(
+            restored.status().generation,
+            "1",
+            "GET",
+            "/user/profile",
+            &json!({}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(profile["balance"], 12);
+}
+
+#[tokio::test]
+async fn cloudrelay_group_editor_reads_only_the_scoped_availability_snapshot() {
+    let fixture = Fixture::new().await;
+    fixture.mock.group_only.store(true, Ordering::SeqCst);
+    let service = fixture.service();
+    let flow = service.prepare_browser().await.unwrap();
+    let params: HashMap<_, _> = flow.url.query_pairs().into_owned().collect();
+    assert_eq!(params["scope"], "keys:export keys:group");
+    let redirect = format!(
+        "{}?code=fixture-code&state={}",
+        params["redirect_uri"], params["state"]
+    );
+    let (result, callback) = tokio::join!(service.complete_browser(flow), reqwest::get(redirect));
+    result.unwrap();
+    assert!(callback.unwrap().status().is_success());
+    let status = service.status();
+    assert!(status.can_change_group && !status.can_use_console);
+    let path = "/channel-monitors/group-availability";
+    let data = service
+        .console_request(status.generation, "1", "GET", path, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(data["groups"][0]["success_rate"], 0.0);
+    fixture
+        .mock
+        .availability_missing
+        .store(true, Ordering::SeqCst);
+    assert_eq!(
+        service
+            .console_request(status.generation, "1", "GET", path, &json!({}))
+            .await,
+        Err(CloudRelayError::GroupAvailabilityUnavailable)
+    );
+    assert_eq!(service.status().phase, CloudRelayPhase::SignedIn);
+    for (endpoint, query) in [
+        (path, json!({"other":1})),
+        ("/user/profile", json!({})),
+        ("/usage", json!({})),
+    ] {
+        assert_eq!(
+            service
+                .console_request(status.generation, "1", "GET", endpoint, &query)
+                .await,
+            Err(CloudRelayError::PermissionDenied)
+        );
+    }
+}
+
+#[tokio::test]
+async fn cloudrelay_registration_creates_scoped_console_session() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service
+        .register(&json!({"email":"fixture@example.test", "password":"fixture-password"}))
+        .await
+        .unwrap();
+    let generation = service.status().generation;
+    assert!(service.status().can_use_console);
+    let profile = service
+        .console_request(generation, "1", "GET", "/user/profile", &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(profile["balance"], 7);
+    assert!(!fixture.disk().contains("fixture-password"));
+    assert_eq!(
+        service
+            .console_request(generation, "2", "GET", "/user/profile", &json!({}))
+            .await,
+        Err(CloudRelayError::StaleSession)
+    );
+    assert_eq!(
+        service
+            .public_request("GET", "/user/profile", &json!({}))
+            .await,
+        Err(CloudRelayError::UntrustedEndpoint)
+    );
+    service.logout().await.unwrap();
+    assert_eq!(
+        service
+            .console_request(generation, "1", "GET", "/user/profile", &json!({}))
+            .await,
+        Err(CloudRelayError::StaleSession)
+    );
 }

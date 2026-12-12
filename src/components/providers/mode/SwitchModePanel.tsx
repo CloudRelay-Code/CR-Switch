@@ -27,6 +27,7 @@ import {
   useRemoveFromFailoverQueue,
   useSetAutoFailoverEnabled,
 } from "@/lib/query/failover";
+import { CloudRelayStart, type RelaySetup } from "@/components/cloudrelay/CloudRelayStart";
 import { useModeActions } from "@/hooks/useModeActions";
 import { getRoutingReason } from "@/utils/routingReason";
 import { CODEX_OFFICIAL_PROVIDER_ID } from "@/utils/providerCapabilities";
@@ -90,6 +91,7 @@ interface SwitchModePanelProps extends ListCallbacks {
   /** 正在看的那格变了：新增 / 编辑供应商按它选表单布局。需要是稳定的回调 */
   onViewChange?: (app: AppIdWith<"routeMode">, view: AppMode) => void;
   recommendedProviderIds?: ReadonlySet<string>;
+  relaySetup?: RelaySetup;
   onCloudRelayModeChange?: () => Promise<unknown>;
 }
 
@@ -117,6 +119,7 @@ export function SwitchModePanel({
   onViewChange,
   recommendedProviderIds,
   onCloudRelayModeChange,
+  relaySetup,
   ...listCallbacks
 }: SwitchModePanelProps) {
   const { t } = useTranslation();
@@ -663,6 +666,27 @@ export function SwitchModePanel({
           isLoading={isLoading}
           onSwitch={(provider) => void onSwitch(provider)}
           switchMode={switchMode}
+          relayStart={
+            relaySetup &&
+            effectiveMode === "direct" &&
+            view === "direct" &&
+            !directId &&
+            !currentProviderId &&
+            !modeView?.takeoverDeferred &&
+            ["signedIn", "signedOut", "offline"].includes(relaySetup.status.phase) &&
+            (providerList.length === 0 ||
+              (relaySetup.status.phase === "signedIn" &&
+                providerList.every((p) => p.meta?.cloudrelay && !p.meta.cloudrelay.detached))) ? (
+              <CloudRelayStart
+                key={`${app}/${relaySetup.status.account?.id}`}
+                app={app}
+                setup={relaySetup}
+                providers={providers}
+                onUse={onSwitch}
+                onRoute={switchMode.actions.needsRouteDialog}
+              />
+            ) : undefined
+          }
           searchSlot={searchSlot}
         />
       </div>

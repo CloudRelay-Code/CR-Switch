@@ -46,6 +46,12 @@ import { useZcodeLiveProviderIds } from "@/hooks/useZcode";
 import { useStreamCheck } from "@/hooks/useStreamCheck";
 import { ProviderCard } from "@/components/providers/ProviderCard";
 import { CursorSetupDialog } from "@/components/cursor/CursorSetupDialog";
+import {
+  GroupAvailabilityScope,
+  GroupMeterHeading,
+} from "@/components/cloudrelay/console/ChannelsGroups";
+import { ProviderKeyPicker } from "@/components/cloudrelay/ProviderKeyPicker";
+import { useProviderKeys } from "@/components/cloudrelay/providerKeys";
 import { ProviderEmptyState } from "@/components/providers/ProviderEmptyState";
 import { UnreadableEntriesNotice } from "@/components/common/UnreadableEntriesNotice";
 import {
@@ -154,8 +160,10 @@ interface ProviderListProps {
   onDuplicate: (provider: Provider) => void;
   onConfigureUsage?: (provider: Provider) => void;
   onOpenWebsite: (url: string) => void;
+  relayStart?: React.ReactNode;
   cloudRelayGroupEditor?: {
     keyByProvider: ReadonlyMap<string, string>;
+    openUsage?: (keyId: string) => void;
     open: (keyId: string) => void;
   };
   onOpenTerminal?: (provider: Provider) => void;
@@ -190,6 +198,7 @@ export function ProviderList({
   onConfigureUsage,
   onOpenWebsite,
   cloudRelayGroupEditor,
+  relayStart,
   onOpenTerminal,
   onCreate,
   onSetAsDefault,
@@ -436,7 +445,11 @@ export function ProviderList({
     [sortedProviders],
   );
 
-  const searchKeyword = isSearchOpen ? searchTerm.trim().toLowerCase() : "";
+  const relayKeys = useProviderKeys();
+  const searchKeyword =
+    isSearchOpen && !relayKeys?.selection
+      ? searchTerm.trim().toLowerCase()
+      : "";
 
   // DSH 登录了 DeepSeek 账号时，「已添加」最前面画一张官方账号卡（不是供应商行，见 DshAccountCard）
   const { data: dshAccount } = useDshAccountStatus(appId === "dsh");
@@ -696,13 +709,24 @@ export function ProviderList({
     );
   }
 
+  const keyPicker =
+    relayKeys?.selection && relayKeys.app === appId ? (
+      <ProviderKeyPicker
+        key={`${appId}/${relayKeys.status.account?.id}/${relayKeys.selection.keyId ?? ""}`}
+        relay={relayKeys}
+        sections={sections}
+      />
+    ) : null;
+
   if (sortedProviders.length === 0 && !dshAccountCard) {
     return (
       <div className="space-y-4">
+        {keyPicker}
         {piStateErrorNotice}
         {liveConfigErrorNotice}
         {unreadableNotice}
         <ProviderEmptyState
+          relayStart={relayStart}
           appId={appId}
           onCreate={appHas(appId, "piFamily") ? undefined : onCreate}
           onImport={
@@ -775,6 +799,11 @@ export function ProviderList({
           onConfigureUsage ? (item) => onConfigureUsage(item) : () => undefined
         }
         onOpenWebsite={onOpenWebsite}
+        onCloudUsage={
+          keyId && cloudRelayGroupEditor?.openUsage
+            ? () => cloudRelayGroupEditor.openUsage?.(keyId)
+            : undefined
+        }
         onSelectGroup={
           keyId && cloudRelayGroupEditor
             ? () => cloudRelayGroupEditor.open(keyId)
@@ -849,6 +878,11 @@ export function ProviderList({
     </AnimatePresence>
   );
 
+  const showAvailability =
+    relayKeys?.app === appId &&
+    filteredProviders.some(
+      (provider) => cloudRelayCardGroup(provider) !== "other",
+    );
   const renderSectionTitle = (section: ProviderSection) => (
     <div className="flex items-center gap-1 text-caption font-semibold text-fg-2">
       <h2 className="m-0 text-caption font-semibold">{section.title}</h2>
@@ -874,9 +908,11 @@ export function ProviderList({
 
   return (
     <div className="space-y-4">
+      {keyPicker}
       {piStateErrorNotice}
       {liveConfigErrorNotice}
       {unreadableNotice}
+      {!searchKeyword && relayStart}
       {searchSlot && createPortal(searchField, searchSlot)}
       {cursorSetupProvider && (
         <CursorSetupDialog
@@ -906,70 +942,77 @@ export function ProviderList({
           })}
         </div>
       ) : (
-        <DndContext
-          sensors={sensors}
-          modifiers={verticalDragModifiers}
-          collisionDetection={closestCenter}
-          onDragEnd={handleDisplayedDragEnd}
+        <GroupAvailabilityScope
+          status={showAvailability ? relayKeys?.status : undefined}
         >
-          {displaySections.map((section, index) => {
-            const hasGroups = section.items.some(
-              ({ provider }) => cloudRelayCardGroup(provider) !== "other",
-            );
-            return (
-              <section key={section.key} className="space-y-2">
-                {section.title && !(index === 0 && liftLeadTitle) && (
-                  <div className="pt-1">{renderSectionTitle(section)}</div>
-                )}
-                {section.key === "added" &&
-                  showDshAccountCard &&
-                  dshAccountCard && <DshAccountCard status={dshAccountCard} />}
-                {section.items.length === 0 &&
-                  section.emptyText &&
-                  !(section.key === "added" && showDshAccountCard) && (
-                    <div className="rounded-panel border border-dashed border-border px-4 py-3 text-caption text-fg-3">
-                      {section.emptyText}
+          <DndContext
+            sensors={sensors}
+            modifiers={verticalDragModifiers}
+            collisionDetection={closestCenter}
+            onDragEnd={handleDisplayedDragEnd}
+          >
+            {displaySections.map((section, index) => {
+              const hasGroups = section.items.some(
+                ({ provider }) => cloudRelayCardGroup(provider) !== "other",
+              );
+              return (
+                <section key={section.key} className="space-y-2">
+                  {section.title && !(index === 0 && liftLeadTitle) && (
+                    <div className="pt-1">{renderSectionTitle(section)}</div>
+                  )}
+                  {section.key === "added" &&
+                    showDshAccountCard &&
+                    dshAccountCard && (
+                      <DshAccountCard status={dshAccountCard} />
+                    )}
+                  {section.items.length === 0 &&
+                    section.emptyText &&
+                    !(section.key === "added" && showDshAccountCard) && (
+                      <div className="rounded-panel border border-dashed border-border px-4 py-3 text-caption text-fg-3">
+                        {section.emptyText}
+                      </div>
+                    )}
+                  {section.items.length > 0 && (
+                    <div className="provider-list border-y border-border bg-surface">
+                      <div
+                        aria-hidden="true"
+                        className="provider-list-grid provider-list-heading border-b border-border bg-subtle px-3 py-2 text-caption font-medium text-fg-2"
+                        data-provider-group={hasGroups || undefined}
+                      >
+                        <span className="provider-list-name ps-16">
+                          {t("usage.provider")}
+                        </span>
+                        {hasGroups && (
+                          <span className="provider-list-group">
+                            {t("cloudrelay.badges.group")}
+                            <GroupMeterHeading />
+                          </span>
+                        )}
+                        <span className="provider-list-actions justify-self-end pe-1">
+                          {t("common.actions")}
+                        </span>
+                      </div>
+                      <SortableContext
+                        items={section.items.map((item) => item.provider.id)}
+                        strategy={verticalListSortingStrategy}
+                      >
+                        <div
+                          role="list"
+                          aria-label={section.title ?? t("usage.provider")}
+                          className="divide-y divide-border"
+                        >
+                          {section.items.map((item) =>
+                            renderCard(item.provider, item.presentation),
+                          )}
+                        </div>
+                      </SortableContext>
                     </div>
                   )}
-                {section.items.length > 0 && (
-                  <div className="provider-list border-y border-border bg-surface">
-                    <div
-                      aria-hidden="true"
-                      className="provider-list-grid provider-list-heading border-b border-border bg-subtle px-3 py-2 text-caption font-medium text-fg-2"
-                      data-provider-group={hasGroups || undefined}
-                    >
-                      <span className="provider-list-name ps-16">
-                        {t("usage.provider")}
-                      </span>
-                      {hasGroups && (
-                        <span className="provider-list-group">
-                          {t("cloudrelay.badges.group")}
-                        </span>
-                      )}
-                      <span className="provider-list-actions justify-self-end pe-1">
-                        {t("common.actions")}
-                      </span>
-                    </div>
-                    <SortableContext
-                      items={section.items.map((item) => item.provider.id)}
-                      strategy={verticalListSortingStrategy}
-                    >
-                      <div
-                        role="list"
-                        aria-label={section.title ?? t("usage.provider")}
-                        className="divide-y divide-border"
-                      >
-                        {section.items.map((item) =>
-                          renderCard(item.provider, item.presentation),
-                        )}
-                      </div>
-                    </SortableContext>
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </DndContext>
+                </section>
+              );
+            })}
+          </DndContext>
+        </GroupAvailabilityScope>
       )}
     </div>
   );
@@ -987,6 +1030,7 @@ interface SortableProviderCardProps {
   onConfigureUsage: (provider: Provider) => void;
   onOpenWebsite: (url: string) => void;
   onSelectGroup?: () => void;
+  onCloudUsage?: () => void;
   onOpenTerminal?: (provider: Provider) => void;
   onTest?: (provider: Provider) => void;
   isTesting: boolean;

@@ -17,6 +17,7 @@
     "description": "Универсальный помощник для Claude Code, Codex и Gemini CLI"
   },
   "cloudrelay": {
+    "cloudBill": "Расходы в облаке",
     "managedConnection": "API-ключ и адрес сервиса управляются аккаунтом CloudRelay",
     "managedKeyPlaceholder": "Управляется аккаунтом CloudRelay",
     "signInTitle": "Войти в CloudRelay",
@@ -70,6 +71,7 @@
       "openWebsite": "Изменить группу на сайте"
     },
     "badges": {
+      "multiplier": "тариф",
       "name": "Ключ",
       "group": "Группа",
       "platform": "Платформа",

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ExternalLink, Loader2, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -21,14 +21,29 @@ import {
   type CloudRelayStatus,
 } from "@/lib/api/cloudrelay";
 import { cn } from "@/lib/utils";
+import { type ConsoleProps, useCopy } from "@/lib/api/relayConsole";
+import {
+  formatRate,
+  GroupMeter,
+  GroupAvailabilityScope,
+  type GroupInfo,
+  type GroupOrder,
+  GroupSort,
+  orderedGroups,
+  RateDetails,
+  useGroupDirectory,
+} from "./console/ChannelsGroups";
 import { subscribeWindowFocus } from "@/lib/windowActivity";
 import {
   CloudRelayGroupBadge,
+  CloudRelayRate,
   cloudRelayPlatformName,
 } from "./CloudRelayKeyBadges";
 
 interface CloudRelayGroupDialogProps {
   item: CloudRelayKey;
+  consoleStatus?: ConsoleProps["status"];
+  groupStatus?: CloudRelayStatus;
   accountId: string;
   generation: number;
   canChangeGroup: boolean;
@@ -42,8 +57,59 @@ interface CloudRelayGroupDialogProps {
   onClose: () => void;
 }
 
+function EnhancedOptions({
+  status,
+  options,
+  pending,
+  renderOption,
+}: {
+  status: ConsoleProps["status"];
+  options: CloudRelayGroup[];
+  pending: boolean;
+  renderOption: (group: CloudRelayGroup, info: GroupInfo) => ReactNode;
+}) {
+  const c = useCopy();
+  const [order, setOrder] = useState<GroupOrder>("default");
+  const { entries, infoFor, rates } = useGroupDirectory(status);
+  const byId = new Map(
+    entries.map((entry) => [String(entry.group.id), entry] as const),
+  );
+  // Keep the desktop command's per-Key allowlist even if the console is stale.
+  const rows = options.map((option) => {
+    const match = byId.get(option.id);
+    const info =
+      match?.group.platform === option.platform
+        ? match
+        : infoFor({
+            ...option,
+            id: Number(option.id),
+            rate_multiplier: Number(option.rateMultiplier),
+          });
+    return { ...info, option };
+  });
+
+  return (
+    <>
+      <div className="sticky top-0 z-10 bg-surface px-2 pb-1">
+        <GroupSort value={order} onChange={setOrder} disabled={pending} />
+        {rates.isError && (
+          <p className="text-caption text-warning-text">
+            {c(
+              "专属倍率加载失败，显示分组倍率。",
+              "Personal rates unavailable. Showing group rates.",
+            )}
+          </p>
+        )}
+      </div>
+      {orderedGroups(rows, order).map((row) => renderOption(row.option, row))}
+    </>
+  );
+}
+
 export function CloudRelayGroupDialog({
   item,
+  consoleStatus,
+  groupStatus,
   accountId,
   generation,
   canChangeGroup,
@@ -53,6 +119,7 @@ export function CloudRelayGroupDialog({
   onClose,
 }: CloudRelayGroupDialogProps) {
   const { t } = useTranslation();
+  const c = useCopy();
   const [search, setSearch] = useState("");
   const [pending, setPending] = useState(false);
   const [savedGroup, setSavedGroup] = useState<string>();
@@ -78,8 +145,21 @@ export function CloudRelayGroupDialog({
     ].some((value) => value?.toLocaleLowerCase().includes(keyword)),
   );
 
+  const consoleSession =
+    consoleStatus?.account.id === accountId &&
+    consoleStatus.generation === generation
+      ? consoleStatus
+      : undefined;
+
+  const session = groupStatus ?? consoleStatus;
+  const changeBlocked =
+    !canChangeGroup ||
+    !!session?.syncing ||
+    (!!session &&
+      (session.generation !== generation || session.account?.id !== accountId));
+
   const change = async (group: CloudRelayGroup) => {
-    if (busy.current || group.id === item.groupId) return;
+    if (busy.current || changeBlocked || group.id === item.groupId) return;
     busy.current = true;
     setPending(true);
     setError(undefined);
@@ -160,6 +240,58 @@ export function CloudRelayGroupDialog({
     }
   };
 
+  const renderOption = (group: CloudRelayGroup, info?: GroupInfo) => {
+    const selected = group.id === item.groupId;
+    return (
+      <button
+        key={group.id}
+        type="button"
+        aria-pressed={selected}
+        disabled={pending || changeBlocked}
+        onClick={() => void change(group)}
+        className={cn(
+          "flex w-full items-center gap-2 rounded-control border-b border-border p-2 text-start outline-ring last:border-b-0 hover:bg-subtle focus-visible:outline disabled:opacity-60",
+          selected && "bg-direct-soft",
+        )}
+      >
+        <span className="min-w-0 flex-1">
+          <CloudRelayGroupBadge
+            metadata={{ groupName: group.name, platform: group.platform }}
+          />
+          {group.description && (
+            <span
+              className="mt-0.5 block truncate px-2 text-caption text-fg-2"
+              title={group.description}
+            >
+              {group.description}
+            </span>
+          )}
+          {info && (
+            <span className="block px-2">
+              <RateDetails rate={info.rate} compact />
+            </span>
+          )}
+        </span>
+        <GroupMeter
+          groupId={group.id}
+          platform={group.platform}
+          health={info?.health}
+        />
+        <span className="flex w-[76px] shrink-0 justify-center">
+          <CloudRelayRate
+            platform={group.platform}
+            rate={info ? formatRate(info.rate.current) : group.rateMultiplier}
+          />
+        </span>
+        <span className="flex size-4 shrink-0 items-center justify-center">
+          {selected && (
+            <Check aria-hidden="true" className="size-4 text-direct-text" />
+          )}
+        </span>
+      </button>
+    );
+  };
+
   return (
     <Dialog
       open
@@ -168,7 +300,11 @@ export function CloudRelayGroupDialog({
       }}
     >
       <DialogContent
-        className="w-[calc(100%-2rem)] max-w-[28rem]"
+        zIndex="top"
+        className={cn(
+          "w-[calc(100%-2rem)]",
+          canChangeGroup ? "max-w-[32rem]" : "max-w-[28rem]",
+        )}
         onCloseAutoFocus={(event) => {
           if (
             trigger.current instanceof HTMLElement &&
@@ -183,6 +319,14 @@ export function CloudRelayGroupDialog({
           <DialogTitle>{t("cloudrelay.groupEditor.title")}</DialogTitle>
           <DialogDescription className="break-words">
             {item.name} · {item.groupName || t("cloudrelay.ungrouped")}
+            {canChangeGroup && !savedGroup && (
+              <span className="block text-caption">
+                {c(
+                  "使用这把密钥的所有应用都会一起换组。",
+                  "All apps using this key will switch groups together.",
+                )}
+              </span>
+            )}
           </DialogDescription>
         </DialogHeader>
         {savedGroup ? (
@@ -205,7 +349,12 @@ export function CloudRelayGroupDialog({
                 disabled={pending}
               />
             </div>
-            <div className="max-h-72 min-h-0 overflow-y-auto px-4">
+            <div
+              className={cn(
+                "min-h-0 overflow-y-auto px-4",
+                consoleSession ? "max-h-[52vh]" : "max-h-72",
+              )}
+            >
               {groups.isPending && (
                 <p role="status" className="px-2 py-4 text-caption text-fg-2">
                   {t("common.loading")}
@@ -231,46 +380,26 @@ export function CloudRelayGroupDialog({
                   {t("cloudrelay.groupEditor.empty")}
                 </p>
               )}
-              {options?.map((group) => {
-                const selected = group.id === item.groupId;
-                return (
-                  <button
-                    key={group.id}
-                    type="button"
-                    aria-pressed={selected}
-                    disabled={pending}
-                    onClick={() => void change(group)}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-control border-b border-border p-2 text-start outline-ring last:border-b-0 hover:bg-subtle focus-visible:outline disabled:opacity-60",
-                      selected && "bg-direct-soft",
-                    )}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <CloudRelayGroupBadge
-                        metadata={{
-                          groupName: group.name,
-                          platform: group.platform,
-                          groupRateMultiplier: group.rateMultiplier,
-                        }}
-                      />
-                      {group.description && (
-                        <span
-                          className="mt-0.5 block truncate px-2 text-caption text-fg-2"
-                          title={group.description}
-                        >
-                          {group.description}
-                        </span>
-                      )}
-                    </span>
-                    {selected && (
-                      <Check
-                        aria-hidden="true"
-                        className="size-4 shrink-0 text-direct-text"
-                      />
-                    )}
-                  </button>
-                );
-              })}
+              <GroupAvailabilityScope
+                status={
+                  options?.length &&
+                  groupStatus?.generation === generation &&
+                  groupStatus.account?.id === accountId
+                    ? groupStatus
+                    : consoleSession
+                }
+              >
+                {consoleSession && options ? (
+                  <EnhancedOptions
+                    status={consoleSession}
+                    options={options}
+                    pending={pending}
+                    renderOption={renderOption}
+                  />
+                ) : (
+                  options?.map((group) => renderOption(group))
+                )}
+              </GroupAvailabilityScope>
             </div>
           </>
         ) : (

@@ -3190,7 +3190,7 @@ pub struct TrayNavigation {
 
 impl TrayNavigation {
     fn is_empty(&self) -> bool {
-        self.app.is_none() && self.section.is_none()
+        self.app.is_none() && self.section.is_none() && self.intent.is_none()
     }
 }
 
@@ -3213,6 +3213,10 @@ fn parse_nav_id(id: &str) -> Option<TrayNavigation> {
     };
     Some(match kind {
         "main" => TrayNavigation::default(),
+        "cloudrelay" => TrayNavigation {
+            intent: Some("cloudrelay".to_string()),
+            ..Default::default()
+        },
         "settings" => TrayNavigation {
             section: Some(target?.to_string()),
             ..Default::default()

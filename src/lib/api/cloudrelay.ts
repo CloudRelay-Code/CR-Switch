@@ -22,6 +22,8 @@ export interface CloudRelayKey extends CloudRelayKeyMetadata {
   id: string;
   groupId?: string | null;
   providerId?: string;
+  // Local saved connections only. Missing means usage could not be determined.
+  usedByApps?: AppId[];
   name: string;
   maskedKey: string;
   status: string;
@@ -55,6 +57,9 @@ export interface CloudRelayStatus {
   passwordAvailable: boolean;
   capabilitiesKnown?: boolean;
   canChangeGroup?: boolean;
+  canUseConsole?: boolean;
+  sessionRevision?: number;
+  browserConsoleAvailable?: boolean;
   noticePending: boolean;
   generation: number;
   persistent: boolean;

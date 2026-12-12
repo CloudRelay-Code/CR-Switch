@@ -20,6 +20,8 @@ pub struct CloudRelayKey {
     // 仅由公开状态填充，读取快照时忽略。
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub(crate) provider_id: Option<String>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub(crate) used_by_apps: Option<Vec<String>>,
     pub name: String,
     #[serde(default)]
     pub group_id: Option<String>,
@@ -160,6 +162,7 @@ impl WireKey {
             CloudRelayKey {
                 id: id.to_string(),
                 provider_id: None,
+                used_by_apps: None,
                 name: self.name,
                 group_id: self
                     .group_id

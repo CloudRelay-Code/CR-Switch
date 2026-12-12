@@ -177,6 +177,27 @@ function BadgeIcon({
   );
 }
 
+export function CloudRelayRate({
+  platform,
+  rate,
+}: {
+  platform?: string | null;
+  rate: string;
+}) {
+  const { t } = useTranslation();
+  const style = platform ? platforms.get(platform) : undefined;
+  return (
+    <span
+      className={cn(
+        "inline-flex w-fit items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-medium tabular-nums",
+        style?.color ?? "bg-subtle text-fg-2",
+      )}
+    >
+      {rate}× {t("cloudrelay.badges.multiplier", { defaultValue: "rate" })}
+    </span>
+  );
+}
+
 export function CloudRelayGroupBadge({
   metadata,
 }: {
@@ -196,6 +217,7 @@ export function CloudRelayGroupBadge({
         "inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-control px-2 py-0.5 text-caption font-medium",
         style?.color ?? "bg-subtle text-fg-2",
       )}
+      data-cloudrelay-platform={platform || "unknown"}
       title={[group, platformName, rate].filter(Boolean).join(" · ")}
     >
       <BadgeIcon icon={style?.icon ?? Layers} name={group} />

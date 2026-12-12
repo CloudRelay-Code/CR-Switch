@@ -740,6 +740,25 @@ fn placements() -> Result<Placements, AppError> {
     read_placements()
 }
 
+/// 只统计本机直连和已保存的路由绑定。自动生成的供应商卡片不代表已使用。
+pub(crate) fn placed_apps_by_provider() -> Result<HashMap<String, Vec<String>>, AppError> {
+    let mut apps = HashMap::<String, Vec<String>>::new();
+    for (slot, row) in placements()? {
+        let Some(app) = AppType::all().find(|app| app.as_str() == row.app_id) else {
+            continue;
+        };
+        if app.spec().manual_setup || slot != placement_slot(&app, &row.projection.id, row.kind) {
+            continue;
+        }
+        apps.entry(row.projection.id).or_default().push(row.app_id);
+    }
+    for ids in apps.values_mut() {
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    Ok(apps)
+}
+
 fn edit_placements<T>(edit: impl FnOnce(&mut Placements) -> T) -> Result<T, AppError> {
     let _guard = PLACEMENTS_LOCK.lock_recover();
     let mut placements = read_placements()?;

@@ -35,6 +35,7 @@ import { proxyKeys } from "@/lib/query/proxy";
 import { piApi } from "@/lib/api/pi";
 import { providersApi } from "@/lib/api/providers";
 import { settingsApi } from "@/lib/api/settings";
+import { hasConsole, useRelaySummary } from "@/lib/api/relayConsole";
 import { cloudRelayErrorKey } from "@/lib/api/cloudrelay";
 import { authorContactToastOptions } from "@/lib/crSwitch";
 import { isCloudRelayKeyRecommended } from "@/lib/cloudrelay/recommendations";
@@ -103,6 +104,7 @@ import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
 import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
 import { CloudRelayLoginDialog } from "@/components/cloudrelay/CloudRelayLoginDialog";
+import { ProviderKeysContext, type KeySelection, type ProviderKeys } from "@/components/cloudrelay/providerKeys";
 import { CloudRelayGroupDialog } from "@/components/cloudrelay/CloudRelayGroupDialog";
 import {
   hasOpencodeDefinition,
@@ -258,14 +260,26 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
   const [currentView, setCurrentView] = useState<View>(readStoredView);
   const cloudRelay = useCloudRelay();
   const [groupEditor, setGroupEditor] = useState<{ accountId: string; keyId: string }>();
+  const [keyPicker, setKeyPicker] = useState<{ accountId: string; app: AppId; selection: KeySelection }>();
   const cloudRelayStatus = cloudRelay.status;
   const cloudRelayAccountId = cloudRelayStatus?.account?.id;
+  const relaySummary = useRelaySummary(cloudRelayStatus);
+  const [relayUsage, setRelayUsage] = useState<{accountId:string; keyId:string}>();
+  useEffect(() => {
+    if (currentView !== "cloudrelay" || cloudRelayAccountId !== relayUsage?.accountId) setRelayUsage(undefined);
+  }, [currentView, cloudRelayAccountId, relayUsage]);
   const groupEditorKey = groupEditor && groupEditor.accountId === cloudRelayAccountId
     ? cloudRelayStatus?.keys.find((key) => key.id === groupEditor.keyId)
     : undefined;
   const openCloudRelayGroup = (keyId: string) => {
-    if (cloudRelayAccountId) setGroupEditor({ accountId: cloudRelayAccountId, keyId });
+    if (!cloudRelayAccountId) return;
+    setGroupEditor({ accountId: cloudRelayAccountId, keyId });
+    void cloudRelay.refreshStatus().catch(() => undefined);
   };
+  useEffect(() => {
+    setKeyPicker(undefined);
+    setGroupEditor(undefined);
+  }, [activeApp, currentView, cloudRelayAccountId]);
   const refreshCloudRelayStatus = cloudRelay.refreshStatus;
   const cloudRelayKeys =
     currentView === "providers" ? (cloudRelay.status?.keys ?? []) : [];
@@ -490,6 +504,9 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
   const { data: piCurrentState } = usePiCurrentState(activeApp === "pi");
   const providers = useMemo(() => data?.providers ?? {}, [data]);
   const currentProviderId = data?.currentProviderId ?? "";
+  useEffect(() => {
+    if (currentProviderId && cloudRelayAccountId) void refreshCloudRelayStatus().catch(() => undefined);
+  }, [currentProviderId, cloudRelayAccountId, refreshCloudRelayStatus]);
   const isOpenClawView = activeApp === "openclaw" && isAppPage(currentView);
   const { data: openclawHealthWarnings = [] } =
     useOpenClawHealth(isOpenClawView);
@@ -1126,6 +1143,10 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
 
   useTrayNavigation((navigation) => {
     const navigate = () => {
+      if (navigation.intent === "cloudrelay") {
+        openPage("cloudrelay");
+        return;
+      }
       if (navigation.section) {
         openSettings(navigation.section);
         return;
@@ -1765,8 +1786,42 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
     return null;
   };
 
+  const providerKeys: ProviderKeys | null =
+    cloudRelayStatus && currentView === "providers" ? {
+      app: activeApp,
+      status: cloudRelayStatus,
+      selection: keyPicker?.app === activeApp && keyPicker.accountId === cloudRelayAccountId
+        ? keyPicker.selection : undefined,
+      open: (selection = {}) => {
+        if (!cloudRelayAccountId) return setCloudRelayLoginOpen(true);
+        setKeyPicker({ app: activeApp, accountId: cloudRelayAccountId, selection });
+        void refreshCloudRelayStatus().catch(() => undefined);
+      },
+      close: () => setKeyPicker(undefined),
+      changeGroup: openCloudRelayGroup,
+      copy: (keyId) => {
+        void cloudRelay.copy(cloudRelayStatus.generation, keyId)
+          .then(() => toast.success(t("cloudrelay.copied")))
+          .catch((error) => toast.error(t(cloudRelayErrorKey(error))));
+      },
+      refresh: async () => {
+        const next = await cloudRelay.synchronize();
+        if (next.error || next.phase !== "signedIn" || next.account?.id !== cloudRelayAccountId || next.generation === cloudRelayStatus.generation)
+          throw new Error("syncFailed");
+      },
+      apply: (action) => {
+        const apply = () => {
+          editProviderStore.close();
+          setKeyPicker(undefined);
+          action();
+        };
+        if (!confirmLeave(apply)) apply();
+      },
+    } : null;
+
   const listCallbacks = {
     onEdit: (provider: Provider) => {
+      if (provider.meta?.cloudrelay) void refreshCloudRelayStatus().catch(() => undefined);
       editProviderStore.open(provider, currentModeView);
     },
     onDelete: (provider: Provider) =>
@@ -1776,6 +1831,10 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
     cloudRelayGroupEditor: cloudRelayAccountId ? {
       keyByProvider: new Map(cloudRelayKeys.flatMap((key) => key.providerId ? [[key.providerId, key.id] as const] : [])),
       open: openCloudRelayGroup,
+      openUsage: hasConsole(cloudRelayStatus) ? (keyId: string) => {
+        setRelayUsage({accountId: cloudRelayAccountId, keyId});
+        openPage("cloudrelay");
+      } : undefined,
     } : undefined,
     onOpenWebsite: handleOpenWebsite,
     onOpenTerminal:
@@ -1814,6 +1873,16 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
           onViewChange={handleProviderModeViewChange}
           recommendedProviderIds={recommendedProviderIds}
           onCloudRelayModeChange={refreshCloudRelayStatus}
+          relaySetup={
+            cloudRelayStatus
+              ? {
+                  status: cloudRelayStatus,
+                  synchronize: cloudRelay.synchronize,
+                  login: () => setCloudRelayLoginOpen(true),
+                  account: () => openPage("cloudrelay"),
+                }
+              : undefined
+          }
           startupFailure={startupFailure}
           onDismissStartupFailure={() =>
             setStartupFailures((list) =>
@@ -1953,10 +2022,12 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
         return (
           <CloudRelayPage
             key={cloudRelay.status?.account?.id}
+            initialUsageKey={relayUsage?.accountId === cloudRelayAccountId ? relayUsage?.keyId : undefined}
             status={cloudRelay.status}
             statusUnavailable={!!cloudRelay.statusError}
             onRetryStatus={() => void cloudRelay.refreshStatus()}
             onLogin={() => setCloudRelayLoginOpen(true)}
+            synchronize={cloudRelay.synchronize}
             onSync={() => void cloudRelay.synchronize().catch(showError)}
             onLogout={() => void cloudRelay.logout().catch(showError)}
             onChangeGroup={openCloudRelayGroup}
@@ -2091,8 +2162,10 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
     <WindowControlsContext.Provider
       value={useAppWindowControls ? <WindowControls /> : null}
     >
+      <ProviderKeysContext.Provider value={providerKeys}>
       <div className="flex h-screen overflow-hidden bg-app text-fg-1 selection:bg-action/25">
         <Sidebar
+          relaySummary={relaySummary}
           activeApp={activeApp}
           view={currentView}
           visibleApps={visibleApps}
@@ -2281,6 +2354,8 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
           item={groupEditorKey}
           accountId={groupEditor.accountId}
           generation={cloudRelayStatus.generation}
+          groupStatus={cloudRelayStatus}
+          consoleStatus={hasConsole(cloudRelayStatus) ? cloudRelayStatus : undefined}
           canChangeGroup={cloudRelayStatus.canChangeGroup === true}
           onChange={cloudRelay.changeKeyGroup}
           onSync={cloudRelay.synchronize}
@@ -2302,6 +2377,7 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
         onBrowser={cloudRelay.loginBrowser}
         onCancel={cloudRelay.cancelLogin}
       />
+      </ProviderKeysContext.Provider>
     </WindowControlsContext.Provider>
   );
 }

@@ -17,6 +17,7 @@
     "description": "Claude Code / Codex / Gemini CLI용 종합 지원 도구"
   },
   "cloudrelay": {
+    "cloudBill": "클라우드 사용 내역",
     "managedConnection": "API 키와 엔드포인트는 CloudRelay 계정에서 관리합니다",
     "managedKeyPlaceholder": "CloudRelay 계정에서 관리",
     "signInTitle": "CloudRelay에 로그인",
@@ -70,6 +71,7 @@
       "openWebsite": "사이트에서 그룹 변경"
     },
     "badges": {
+      "multiplier": "배율",
       "name": "이름",
       "group": "그룹",
       "platform": "플랫폼",

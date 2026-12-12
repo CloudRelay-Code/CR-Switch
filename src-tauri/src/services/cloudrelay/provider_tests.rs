@@ -98,8 +98,7 @@ fn files_containing(root: &Path, needle: &str) -> HashSet<PathBuf> {
     matches
 }
 
-#[test]
-fn cloudrelay_snapshot_ignores_provider_ids() {
+fn snapshot_with_injected_public_fields() -> Snapshot {
     let legacy_key = json!({
         "id": "42", "name": "Fixture", "platform": "openai",
         "maskedKey": "••••", "status": "active"
@@ -107,7 +106,8 @@ fn cloudrelay_snapshot_ignores_provider_ids() {
     let mut injected_key = legacy_key.clone();
     injected_key["id"] = json!("43");
     injected_key["providerId"] = json!("forged-provider-id");
-    let snapshot: Snapshot = serde_json::from_value(json!({
+    injected_key["usedByApps"] = json!(["codex"]);
+    serde_json::from_value(json!({
         "accountId": "1",
         "modelBaseUrl": "https://relay.invalid",
         "synchronizedAt": "2026-12-01T00:00:00Z",
@@ -116,14 +116,97 @@ fn cloudrelay_snapshot_ignores_provider_ids() {
             {"metadata": injected_key, "reference": "fixture-ref-b"}
         ]
     }))
-    .unwrap();
-    assert!(snapshot
-        .keys
-        .iter()
-        .all(|entry| entry.metadata.provider_id.is_none()));
+    .unwrap()
+}
+
+#[test]
+fn cloudrelay_snapshot_ignores_provider_ids() {
+    let snapshot = snapshot_with_injected_public_fields();
+    for entry in &snapshot.keys {
+        assert!(entry.metadata.provider_id.is_none());
+        assert!(entry.metadata.used_by_apps.is_none());
+    }
     let encoded = serde_json::to_value(snapshot).unwrap();
     for key in encoded["keys"].as_array().unwrap() {
         assert!(key["metadata"].get("providerId").is_none());
+        assert!(key["metadata"].get("usedByApps").is_none());
+    }
+}
+
+#[test]
+#[serial]
+fn cloudrelay_public_status_counts_only_local_key_placements() {
+    use super::PlacementKind::{Direct, Route};
+    use crate::services::cloudrelay::{CloudRelayAccount, CloudRelayPhase, LoginKind, SavedLogin};
+
+    let _home = TestHome::new();
+    let state = AppState::new(Arc::new(Database::memory().unwrap()));
+    {
+        let mut relay = state.cloudrelay.state();
+        relay.phase = CloudRelayPhase::Offline;
+        relay.device.saved_login = Some(SavedLogin {
+            account: CloudRelayAccount {
+                id: "1".into(),
+                email: "test@example.test".into(),
+            },
+            kind: LoginKind::Password,
+            refresh_reference: "fixture-login".into(),
+        });
+        relay.device.snapshot = Some(snapshot_with_injected_public_fields());
+    }
+
+    let origin = state.cloudrelay.account_origin();
+    let id = card_id(origin, "1", "42");
+    let other_origin = card_id("https://other.invalid", "1", "42");
+    edit_placements(|rows| {
+        for (app, kind, provider_id) in [
+            (AppType::Codex, Direct, id.clone()),
+            (AppType::Codex, Route, id.clone()),
+            (AppType::Claude, Route, id.clone()),
+            (AppType::OpenCode, Direct, id.clone()),
+            (AppType::Cursor, Direct, id),
+            (AppType::Pi, Direct, card_id(origin, "2", "42")),
+            (AppType::Hermes, Direct, other_origin),
+        ] {
+            let slot = placement_slot(&app, &provider_id, kind);
+            let projection = Provider::with_id(
+                provider_id,
+                "Fixture".into(),
+                json!({"apiKey": OPENAI}),
+                None,
+            );
+            rows.insert(
+                slot,
+                Placement {
+                    app_id: app.as_str().into(),
+                    kind,
+                    projection,
+                    model_base_url: "https://private.invalid".into(),
+                    pin_id: "fixture-pin".into(),
+                },
+            );
+        }
+    })
+    .unwrap();
+
+    let public = serde_json::to_value(crate::commands::public_status(&state)).unwrap();
+    assert_eq!(
+        public["keys"][0]["usedByApps"],
+        json!(["claude", "codex", "opencode"])
+    );
+    assert_eq!(public["keys"][1]["usedByApps"], json!([]));
+    let encoded = public.to_string();
+    for private in [OPENAI, "private.invalid", "fixture-pin", "fixture-ref-a"] {
+        assert!(!encoded.contains(private));
+    }
+
+    std::fs::write(placements_path(), b"{").unwrap();
+    let unknown = crate::commands::public_status(&state);
+    assert_eq!(unknown.keys.len(), 2);
+    for key in unknown.keys {
+        assert!(key.provider_id.is_some());
+        assert!(key.used_by_apps.is_none());
+        assert!(serde_json::to_value(key).unwrap().get("usedByApps").is_none());
     }
 }
 
@@ -1172,6 +1255,7 @@ async fn check_cloudrelay_activation_and_edits() {
         let expected = card_id(&origin, &account.id, &key.id);
         assert_eq!(key.provider_id.as_deref(), Some(expected.as_str()));
         assert_eq!(encoded_key["providerId"].as_str(), Some(expected.as_str()));
+        assert_eq!(encoded_key["usedByApps"], json!([]));
     }
     let key = &status.keys[0];
     let id = key.provider_id.as_ref().unwrap();
@@ -1185,7 +1269,7 @@ async fn check_cloudrelay_activation_and_edits() {
         .status()
         .keys
         .iter()
-        .all(|key| key.provider_id.is_none()));
+        .all(|key| key.provider_id.is_none() && key.used_by_apps.is_none()));
 
     let claude_app_id = AppType::Claude.as_str();
     assert!(key.clients.iter().any(|client| {

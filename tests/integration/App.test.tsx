@@ -734,11 +734,8 @@ describe("App integration with MSW", () => {
     );
     const { client } = renderApp(App);
     fireEvent.click(sidebarApp("CloudRelay"));
-    expect(
-      await screen.findByRole("button", {
-        name: "Claude Code cloudrelay.reasons.requiresRouting",
-      }),
-    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByText("Claude route fixture"));
+    expect(await screen.findByText(/保持 CR-Switch 运行/)).toBeInTheDocument();
     await waitFor(() =>
       expect(client.isFetching({ queryKey: statusQueryKey })).toBe(0),
     );
@@ -755,14 +752,10 @@ describe("App integration with MSW", () => {
       await waitFor(() => expect(capturedStaleStatus).toBe(true));
       compatible = true;
       fireEvent.click(sidebarApp("CloudRelay"));
-      expect(
-        await screen.findByRole("button", {
-          name: "Claude Code cloudrelay.recommended",
-        }),
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByText("cloudrelay.reasons.requiresRouting"),
-      ).not.toBeInTheDocument();
+      fireEvent.click(await screen.findByText("Claude route fixture"));
+      await waitFor(()=>expect(client.getQueryData<CloudRelayStatus>(statusQueryKey)?.keys[0]?.clients?.[0]?.compatible).toBe(true));
+      expect(screen.getByRole("combobox")).toHaveValue("claude");
+      expect(screen.queryByText(/保持 CR-Switch 运行/)).not.toBeInTheDocument();
     } finally {
       releaseStaleStatus();
       await pendingStatus;
