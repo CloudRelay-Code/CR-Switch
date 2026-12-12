@@ -187,50 +187,57 @@ describe("provider-scoped CloudRelay keys", () => {
     click("下一步");
     expect(use).toHaveBeenCalledOnce();
   });
-  it("offers a matching key, while a stale group confirmation can never update all apps", async () => {
-    const { relay, shared, spare } = fixture();
-    const onChange = vi.fn().mockResolvedValue(true);
+  it("changes the shared key once on selection without choosing or creating another key", async () => {
+    const { relay, shared } = fixture();
+    let finish!: (result: boolean) => void;
+    const onChange = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    );
     const onClose = vi.fn();
     server.use(
       http.post("http://tauri.local/cloudrelay_list_key_groups", () =>
         HttpResponse.json([
+          { id: "1", name: "标准", platform: "anthropic", rateMultiplier: "1" },
           { id: "2", name: "快速", platform: "anthropic", rateMultiplier: "1" },
         ]),
       ),
     );
-    function popup(generation: number) {
-      return (
-        <ProviderKeysContext.Provider
-          value={{ ...relay, status: { ...relay.status, generation } }}
-        >
-          <CloudRelayGroupDialog
-            item={shared}
-            scopeApp={relay.app}
-            generation={generation}
-            accountId="9"
-            canChangeGroup
-            onSync={vi.fn()}
-            onChange={onChange}
-            onClose={onClose}
-            onOpenWebsite={vi.fn()}
-          />
-        </ProviderKeysContext.Provider>
-      );
-    }
-    const view = renderWithQueryClient(popup(1));
-    fireEvent.click(await screen.findByText("快速"));
-    expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByText(/Claude Code 也在用/)).toBeVisible();
-    click("改用「工作专用」");
-    expect(relay.open).toHaveBeenCalledWith({ keyId: spare.id, groupId: "2" });
-    expect(onChange).not.toHaveBeenCalled();
-    view.rerender(popup(2));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "所有应用一起换组" }),
-      ).toBeNull(),
+    const popup = (syncing: boolean) => (
+      <ProviderKeysContext.Provider value={relay}>
+        <CloudRelayGroupDialog
+          item={shared}
+          groupStatus={{ ...relay.status, syncing }}
+          generation={relay.status.generation}
+          accountId="9"
+          canChangeGroup
+          onSync={vi.fn()}
+          onChange={onChange}
+          onClose={onClose}
+          onOpenWebsite={vi.fn()}
+        />
+      </ProviderKeysContext.Provider>
     );
+    const view = renderWithQueryClient(popup(true));
+    const row = await screen.findByRole("button", { name: /快速/ });
+    expect(row).toBeDisabled();
+    expect(screen.getByText(/所有应用都会一起换组/)).toBeVisible();
+    view.rerender(popup(false));
+    click(/标准/);
     expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(row);
+    expect(onChange).toHaveBeenCalledWith(1, shared.id, "2");
+    expect(row).toBeDisabled();
+    fireEvent.click(row);
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(relay.open).not.toHaveBeenCalled();
+    expect(screen.queryByText("所有应用一起换组")).toBeNull();
+    expect(screen.queryByText("新建专用密钥")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    finish(true);
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 });
 

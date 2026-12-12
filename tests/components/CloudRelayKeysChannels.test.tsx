@@ -425,8 +425,7 @@ describe("group health and pricing", () => {
     click("价格");
     expect(rows()[0]).toHaveTextContent("Sonnet");
     fireEvent.click(rows()[0]);
-    expect(dialog.onChange).not.toHaveBeenCalled();
-    click("所有应用一起换组");
+    expect(dialog.onChange).toHaveBeenCalledOnce();
     await waitFor(() =>
       expect(dialog.onChange).toHaveBeenCalledWith(6, "17", "1"),
     );

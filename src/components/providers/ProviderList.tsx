@@ -712,7 +712,7 @@ export function ProviderList({
   const keyPicker =
     relayKeys?.selection && relayKeys.app === appId ? (
       <ProviderKeyPicker
-        key={`${appId}/${relayKeys.status.account?.id}/${relayKeys.selection.keyId ?? ""}/${relayKeys.selection.groupId ?? ""}`}
+        key={`${appId}/${relayKeys.status.account?.id}/${relayKeys.selection.keyId ?? ""}`}
         relay={relayKeys}
         sections={sections}
       />

@@ -256,7 +256,7 @@ function App() {
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
   const [currentView, setCurrentView] = useState<View>(readStoredView);
   const cloudRelay = useCloudRelay();
-  const [groupEditor, setGroupEditor] = useState<{ accountId: string; keyId: string; app?: AppId }>();
+  const [groupEditor, setGroupEditor] = useState<{ accountId: string; keyId: string }>();
   const [keyPicker, setKeyPicker] = useState<{ accountId: string; app: AppId; selection: KeySelection }>();
   const cloudRelayStatus = cloudRelay.status;
   const cloudRelayAccountId = cloudRelayStatus?.account?.id;
@@ -268,9 +268,9 @@ function App() {
   const groupEditorKey = groupEditor && groupEditor.accountId === cloudRelayAccountId
     ? cloudRelayStatus?.keys.find((key) => key.id === groupEditor.keyId)
     : undefined;
-  const openCloudRelayGroup = (keyId: string, app?: AppId) => {
+  const openCloudRelayGroup = (keyId: string) => {
     if (!cloudRelayAccountId) return;
-    setGroupEditor({ accountId: cloudRelayAccountId, keyId, app });
+    setGroupEditor({ accountId: cloudRelayAccountId, keyId });
     void cloudRelay.refreshStatus().catch(() => undefined);
   };
   useEffect(() => {
@@ -1795,7 +1795,7 @@ function App() {
         void refreshCloudRelayStatus().catch(() => undefined);
       },
       close: () => setKeyPicker(undefined),
-      changeGroup: (keyId) => openCloudRelayGroup(keyId, activeApp),
+      changeGroup: openCloudRelayGroup,
       copy: (keyId) => {
         void cloudRelay.copy(cloudRelayStatus.generation, keyId)
           .then(() => toast.success(t("cloudrelay.copied")))
@@ -1827,7 +1827,7 @@ function App() {
     onConfigureUsage: setUsageProvider,
     cloudRelayGroupEditor: cloudRelayAccountId ? {
       keyByProvider: new Map(cloudRelayKeys.flatMap((key) => key.providerId ? [[key.providerId, key.id] as const] : [])),
-      open: (keyId: string) => openCloudRelayGroup(keyId, activeApp),
+      open: openCloudRelayGroup,
       openUsage: hasConsole(cloudRelayStatus) ? (keyId: string) => {
         setRelayUsage({accountId: cloudRelayAccountId, keyId});
         openPage("cloudrelay");
@@ -2027,7 +2027,7 @@ function App() {
             synchronize={cloudRelay.synchronize}
             onSync={() => void cloudRelay.synchronize().catch(showError)}
             onLogout={() => void cloudRelay.logout().catch(showError)}
-            onChangeGroup={(id) => openCloudRelayGroup(id)}
+            onChangeGroup={openCloudRelayGroup}
             onCopy={(id) => {
               if (!cloudRelay.status) return;
               void cloudRelay
@@ -2323,7 +2323,6 @@ function App() {
         <CloudRelayGroupDialog
           key={`${groupEditor.accountId}/${groupEditor.keyId}`}
           item={groupEditorKey}
-          scopeApp={groupEditor.app}
           accountId={groupEditor.accountId}
           generation={cloudRelayStatus.generation}
           groupStatus={cloudRelayStatus}

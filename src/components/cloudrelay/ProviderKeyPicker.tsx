@@ -242,9 +242,7 @@ export function ProviderKeyPicker({
   // A freshly created or explicitly selected key must never silently fall back to another one.
   const selected = picked
     ? visible.find(({ item }) => item.id === picked)
-    : selection?.groupId
-      ? visible.find(({ item }) => item.groupId === selection.groupId)
-      : visible[0];
+    : visible[0];
   const missing = choices.some(({ row }) => !row);
   const sync = useCallback(() => {
     requested.current = true;
@@ -284,12 +282,7 @@ export function ProviderKeyPicker({
       );
     if (!visible.length) return c("没有匹配的密钥。", "No matching keys.");
     if (!selected)
-      return selection?.groupId && !picked
-        ? c(
-            "该分组暂无可用密钥。你可以选择其他分组的密钥。",
-            "No key for that group. You can choose a different group here.",
-          )
-        : c("请选择一把可用的密钥。", "Choose an available key.");
+      return c("请选择一把可用的密钥。", "Choose an available key.");
     if (action?.disabledReason) return action.disabledReason;
     if (selected.reason && selected.reason !== "requiresRouting")
       return t(`cloudrelay.reasons.${selected.reason}`, {
@@ -353,7 +346,6 @@ export function ProviderKeyPicker({
               forApp={app}
               refresh={relay.refresh}
               navigate={relay.close}
-              initialGroupId={selection?.groupId}
               onCreated={(id) => {
                 setSearch("");
                 setPicked(id);

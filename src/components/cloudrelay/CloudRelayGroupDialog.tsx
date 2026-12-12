@@ -1,8 +1,4 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { AppId } from "@/lib/api/types";
-import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
-import { localConnections, matchesApp, useProviderKeys } from "./providerKeys";
-import { KeyCreate } from "./console/Keys";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ExternalLink, Loader2, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -46,7 +42,6 @@ import {
 
 interface CloudRelayGroupDialogProps {
   item: CloudRelayKey;
-  scopeApp?: AppId;
   consoleStatus?: ConsoleProps["status"];
   groupStatus?: CloudRelayStatus;
   accountId: string;
@@ -113,7 +108,6 @@ function EnhancedOptions({
 
 export function CloudRelayGroupDialog({
   item,
-  scopeApp,
   consoleStatus,
   groupStatus,
   accountId,
@@ -126,18 +120,6 @@ export function CloudRelayGroupDialog({
 }: CloudRelayGroupDialogProps) {
   const { t } = useTranslation();
   const c = useCopy();
-  const providerKeys = useProviderKeys();
-  const appKeys =
-    scopeApp &&
-    providerKeys?.app === scopeApp &&
-    providerKeys.status.account?.id === accountId &&
-    providerKeys.status.generation === generation
-      ? providerKeys
-      : undefined;
-  const [target, setTarget] = useState<{
-    group: CloudRelayGroup;
-    generation: number;
-  }>();
   const [search, setSearch] = useState("");
   const [pending, setPending] = useState(false);
   const [savedGroup, setSavedGroup] = useState<string>();
@@ -169,28 +151,15 @@ export function CloudRelayGroupDialog({
       ? consoleStatus
       : undefined;
 
-  const selectedGroup = target?.group;
-  const stale =
-    target &&
-    (target.generation !== generation ||
-      !canChangeGroup ||
-      (scopeApp && !appKeys));
-  const otherApps = localConnections(item, scopeApp);
-  const alternate = appKeys?.status.keys.find(
-    (key) =>
-      key.id !== item.id &&
-      key.groupId === selectedGroup?.id &&
-      key.platform === selectedGroup?.platform &&
-      matchesApp(key, appKeys.app, Date.now()),
-  );
-  const choose = (group: CloudRelayGroup) => {
-    if (group.id === item.groupId || busy.current) return;
-    setError(undefined);
-    setTarget({ group, generation });
-  };
+  const session = groupStatus ?? consoleStatus;
+  const changeBlocked =
+    !canChangeGroup ||
+    !!session?.syncing ||
+    (!!session &&
+      (session.generation !== generation || session.account?.id !== accountId));
 
   const change = async (group: CloudRelayGroup) => {
-    if (busy.current || stale || group.id === item.groupId) return;
+    if (busy.current || changeBlocked || group.id === item.groupId) return;
     busy.current = true;
     setPending(true);
     setError(undefined);
@@ -278,8 +247,8 @@ export function CloudRelayGroupDialog({
         key={group.id}
         type="button"
         aria-pressed={selected}
-        disabled={pending}
-        onClick={() => choose(group)}
+        disabled={pending || changeBlocked}
+        onClick={() => void change(group)}
         className={cn(
           "flex w-full items-center gap-2 rounded-control border-b border-border p-2 text-start outline-ring last:border-b-0 hover:bg-subtle focus-visible:outline disabled:opacity-60",
           selected && "bg-direct-soft",
@@ -331,7 +300,7 @@ export function CloudRelayGroupDialog({
       }}
     >
       <DialogContent
-        zIndex={scopeApp ? "top" : "base"}
+        zIndex="top"
         className={cn(
           "w-[calc(100%-2rem)]",
           canChangeGroup ? "max-w-[32rem]" : "max-w-[28rem]",
@@ -347,117 +316,23 @@ export function CloudRelayGroupDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>
-            {selectedGroup && !savedGroup
-              ? c(
-                  `切换到「${selectedGroup.name}」`,
-                  `Switch to ${selectedGroup.name}`,
-                )
-              : t("cloudrelay.groupEditor.title")}
-          </DialogTitle>
+          <DialogTitle>{t("cloudrelay.groupEditor.title")}</DialogTitle>
           <DialogDescription className="break-words">
             {item.name} · {item.groupName || t("cloudrelay.ungrouped")}
+            {canChangeGroup && !savedGroup && (
+              <span className="block text-caption">
+                {c(
+                  "使用这把密钥的所有应用都会一起换组。",
+                  "All apps using this key will switch groups together.",
+                )}
+              </span>
+            )}
           </DialogDescription>
         </DialogHeader>
         {savedGroup ? (
           <p role="status" className="px-6 py-3 text-body text-warning-text">
             {t("cloudrelay.groupEditor.syncFailed")}
           </p>
-        ) : selectedGroup ? (
-          <div className="min-h-0 space-y-3 overflow-y-auto px-6 py-2 text-body">
-            {stale ? (
-              <p role="alert" className="text-warning-text">
-                {t("cloudrelay.groupEditor.stale")}
-              </p>
-            ) : (
-              <>
-                {otherApps && (
-                  <p className="break-words font-medium text-fg-1">
-                    {scopeApp
-                      ? c(
-                          `${otherApps} 也在用这把密钥。`,
-                          `${otherApps} also uses this key.`,
-                        )
-                      : c(
-                          `本机使用这把密钥的应用有 ${otherApps}。`,
-                          `Used on this device by ${otherApps}.`,
-                        )}
-                  </p>
-                )}
-                {item.usedByApps == null && (
-                  <p className="text-warning-text">
-                    {c(
-                      "暂时无法确认哪些应用在共用这把密钥。",
-                      "We couldn't check which apps share this key.",
-                    )}
-                  </p>
-                )}
-                {appKeys && (
-                  <div className="space-y-2 border-b border-border pb-3">
-                    <p className="text-fg-2">
-                      {c(
-                        `只给 ${APP_DISPLAY_NAME[appKeys.app]} 换一把密钥`,
-                        `Switch keys only for ${APP_DISPLAY_NAME[appKeys.app]}`,
-                      )}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {(alternate || !consoleSession) && (
-                        <Button
-                          type="button"
-                          size="compact"
-                          variant="solid"
-                          disabled={pending}
-                          onClick={() => {
-                            onClose();
-                            appKeys.open({
-                              keyId: alternate?.id,
-                              groupId: selectedGroup.id,
-                            });
-                          }}
-                        >
-                          {alternate
-                            ? c(
-                                `改用「${alternate.name}」`,
-                                `Use ${alternate.name}`,
-                              )
-                            : c("选择其他密钥", "Choose another key")}
-                        </Button>
-                      )}
-                      {consoleSession && (
-                        <KeyCreate
-                          forApp={appKeys.app}
-                          status={consoleSession}
-                          initialGroupId={selectedGroup.id}
-                          navigate={appKeys.close}
-                          refresh={appKeys.refresh}
-                          onCreated={(id) => {
-                            onClose();
-                            appKeys.open({ keyId: id });
-                          }}
-                          trigger={
-                            <Button
-                              type="button"
-                              size="compact"
-                              variant={alternate ? "neutral" : "solid"}
-                              disabled={pending || consoleSession.syncing}
-                            >
-                              {c("新建专用密钥", "New dedicated key")}
-                            </Button>
-                          }
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-                <p className="text-fg-2">
-                  {c(
-                    `直接修改「${item.name}」会影响使用它的所有应用和设备。`,
-                    `Changing ${item.name} affects every app and device using it.`,
-                  )}
-                </p>
-              </>
-            )}
-          </div>
         ) : canChangeGroup ? (
           <>
             <div className="relative mx-6 mb-2">
@@ -565,33 +440,9 @@ export function CloudRelayGroupDialog({
               {t("cloudrelay.syncing")}
             </span>
           )}
-          {selectedGroup && !savedGroup && (
-            <Button
-              type="button"
-              variant="ghost"
-              className="me-auto"
-              disabled={pending}
-              onClick={() => {
-                setTarget(undefined);
-                setError(undefined);
-              }}
-            >
-              {c("返回分组", "Back to groups")}
-            </Button>
-          )}
           <Button variant="neutral" disabled={pending} onClick={onClose}>
             {t("common.close")}
           </Button>
-          {selectedGroup && !savedGroup && !stale && (
-            <Button
-              type="button"
-              variant={appKeys ? "neutral" : "solid"}
-              disabled={pending || groupStatus?.syncing}
-              onClick={() => void change(selectedGroup)}
-            >
-              {c("所有应用一起换组", "Change for all apps")}
-            </Button>
-          )}
           {(savedGroup || websiteOpened) && (
             <Button
               variant="solid"

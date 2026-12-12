@@ -5,7 +5,6 @@ import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 
 export interface KeySelection {
   keyId?: string;
-  groupId?: string;
 }
 
 export interface ProviderKeys {
