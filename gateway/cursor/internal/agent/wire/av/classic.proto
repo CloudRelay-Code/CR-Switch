@@ -1,0 +1,51 @@
+// Wire-compatible subset of cursor-byok proto/agent_v1.proto for local file tools.
+syntax = "proto3";
+package agent.v1;
+option go_package = "github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/av";
+
+message Empty {}
+message Parameter { string id = 1; string value = 2; }
+message Pick { string model_id = 1; repeated Parameter parameters = 3; }
+message Model { string model_id = 1; }
+message User { string text = 1; }
+message UserAction { User user_message = 1; }
+message Action { UserAction user_message_action = 1; Empty cancel_action = 3; }
+message State { repeated string pending_tool_calls = 4; repeated bytes turns = 8; }
+message Run {
+  State conversation_state = 1;
+  Action action = 2;
+  Model model_details = 3;
+  string conversation_id = 5;
+  Pick requested_model = 9;
+  string run_id = 25;
+}
+message Client {
+  Run run_request = 1;
+  ExecResult exec_client_message = 2;
+  Action conversation_action = 4;
+  Empty client_heartbeat = 7;
+  Empty prewarm_request = 8;
+}
+
+message Read { string path = 1; string tool_call_id = 2; }
+message Write { string path = 1; string file_text = 2; string tool_call_id = 3; bool confine_to_workspace = 8; }
+message Exec { uint32 id = 1; Write write_args = 3; Read read_args = 7; string exec_id = 15; }
+message ReadOK { string path = 1; string content = 2; bool redacted = 11; }
+message ReadResult { ReadOK success = 1; Empty error = 2; Empty rejected = 3; Empty permission_denied = 5; }
+message WriteResult { Empty success = 1; Empty permission_denied = 3; Empty error = 5; Empty rejected = 6; }
+message ExecResult { uint32 id = 1; WriteResult write_result = 3; ReadResult read_result = 7; string exec_id = 15; }
+
+message ToolArgs { string path = 1; optional string stream_content = 6; }
+message ToolResult { Empty success = 1; Empty read_error = 2; Empty edit_rejected = 6; }
+message ToolBody { ToolArgs args = 1; bytes result = 2; }
+message Tool { ToolBody read_tool_call = 8; ToolBody edit_tool_call = 12; optional string tool_call_id = 57; }
+message Text { string text = 1; }
+message Card { string call_id = 1; bytes tool_call = 2; string model_call_id = 3; }
+message Update {
+  Text text_delta = 1;
+  Card tool_call_started = 2;
+  Card tool_call_completed = 3;
+  Empty heartbeat = 13;
+  Empty turn_ended = 14;
+}
+message Server { Update interaction_update = 1; Exec exec_server_message = 2; }
