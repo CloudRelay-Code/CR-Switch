@@ -42,7 +42,18 @@ func (w *agentSink) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	obj := rawObject(ev.data)
-	if nativeBusinessEvent("chat_completions", ev.name, obj) {
+	// Provider signatures may be emitted in a standalone delta. The
+	// originating slot owns them just as it owns prior reasoning text.
+	business := nativeBusinessEvent("chat_completions", ev.name, obj)
+	if !business {
+		for _, choice := range rawArray(obj["choices"]) {
+			if rawString(rawObject(choice["delta"])["reasoning_signature"]) != "" {
+				business = true
+				break
+			}
+		}
+	}
+	if business {
 		w.started = true
 		if err := w.send(bytes.Clone(ev.data)); err != nil {
 			return 0, err

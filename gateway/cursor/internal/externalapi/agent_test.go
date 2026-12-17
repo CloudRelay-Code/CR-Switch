@@ -198,3 +198,25 @@ func TestAgentCancelAndRetryBound(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentStandaloneSignatureIsPinned(t *testing.T) {
+	var n atomic.Int32
+	u := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"reasoning_signature":"sig-example","reasoning_signature_source":"anthropic"}}]}
+
+`)
+	}))
+	defer u.Close()
+	s := poolSnapshot(u.URL)
+	s.Routes[0].Model = "agent"
+	turn := NewTurn(NewHandler(nil, nil), "auto")
+	var delivered bool
+	err := turn.Invoke(t.Context(), s, rawObject([]byte(matrixRequest)), func(frame json.RawMessage) error {
+		delivered = strings.Contains(string(frame), "sig-example")
+		return nil
+	})
+	if _, locked := turn.Scope(); err == nil || !delivered || n.Load() != 1 || locked != "provider/A" {
+		t.Fatalf("got %d calls with lock=%s delivered=%v err=%v", n.Load(), locked, delivered, err)
+	}
+}
