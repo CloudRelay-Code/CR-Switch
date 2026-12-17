@@ -7,8 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -73,9 +71,8 @@ type upload struct {
 	timer    *time.Timer
 	method   string
 	attached bool
-	write    sync.Mutex
 	queue    uploadQueue
-	buffered atomic.Int64
+	buffered int
 	input    chan []byte
 	output   chan proto.Message
 	seq      int64
@@ -119,6 +116,8 @@ func (s *Service) dropUpload(id string, u *upload) {
 		u.timer.Stop()
 	}
 	delete(s.uploads, id)
+	s.bufferedBytes -= u.buffered
+	u.buffered = 0
 	s.finished[id] = true
 	u.cancel()
 }
@@ -146,38 +145,39 @@ func (s *Service) appendUpload(ctx context.Context, r *connect.Request[ai.BidiAp
 	}
 	id := req.GetRequestId().GetRequestId()
 	s.mu.Lock()
-	u, err := s.getUpload(id)
-	if err == nil && !u.attached {
-		s.idle(id, u)
+	defer s.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil, rpcError(ctx.Err())
 	}
-	s.mu.Unlock()
+	n := req.AppendSeqno
+	if n < 0 || s.uploads[id] == nil && n > 32 {
+		return nil, errUpload
+	}
+	u, err := s.getUpload(id)
 	if err != nil {
 		return nil, err
 	}
-	u.write.Lock()
-	defer u.write.Unlock()
-	n := req.AppendSeqno
+	if !u.attached {
+		s.idle(id, u)
+	}
 	fresh := n >= u.queue.next && u.queue.pending[n] == nil
-	if fresh && u.buffered.Load()+int64(len(data)) > 2*messageLimit {
-		return nil, errUpload
+	// Reserve capacity before advancing next. All ready frames therefore fit
+	// in the channel, including a full out-of-order window with no reader.
+	if fresh && (len(u.input)+len(u.queue.pending) >= cap(u.input) ||
+		u.buffered+len(data) > 2*messageLimit || s.bufferedBytes+len(data) > 128<<20) {
+		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("upload_limit"))
 	}
 	if err := u.queue.append(n, data); err != nil {
 		return nil, err
 	}
 	if fresh {
-		u.buffered.Add(int64(len(data)))
+		u.buffered += len(data)
+		s.bufferedBytes += len(data)
 	}
-	for len(u.queue.ready) > 0 {
-		select {
-		case <-ctx.Done():
-			return nil, rpcError(ctx.Err())
-		case <-u.ctx.Done():
-			return nil, rpcError(u.ctx.Err())
-		case u.input <- u.queue.ready[0]:
-			u.queue.ready[0] = nil
-			u.queue.ready = u.queue.ready[1:]
-		}
+	for _, p := range u.queue.ready {
+		u.input <- p
 	}
+	u.queue.ready = nil
 	return connect.NewResponse(&ai.BidiAppendResponse{}), nil
 }
 
@@ -220,14 +220,14 @@ func (s *Service) detach(id string, u *upload, keep bool) {
 	}
 }
 
-func (s *Service) runInferenceUpload(u *upload) error { return decodeUpload(u, s.serveInference) }
-func (s *Service) runClassicUpload(u *upload) error   { return decodeUpload(u, s.serveClassic) }
+func (s *Service) runInferenceUpload(u *upload) error { return decodeUpload(s, u, s.serveInference) }
+func (s *Service) runClassicUpload(u *upload) error   { return decodeUpload(s, u, s.serveClassic) }
 
 // Exactly one decoder and one sender are alive for the lifetime of an upload.
-func decodeUpload[I, O any](u *upload, serve runner[I, O]) error {
+func decodeUpload[I, O any](s *Service, u *upload, serve runner[I, O]) error {
 	ctx, cancel := context.WithCancel(u.ctx)
 	defer cancel()
-	in := make(chan *I, 4)
+	in := make(chan *I)
 	go func() {
 		defer close(in)
 		for {
@@ -235,7 +235,14 @@ func decodeUpload[I, O any](u *upload, serve runner[I, O]) error {
 			case <-ctx.Done():
 				return
 			case data := <-u.input:
-				u.buffered.Add(-int64(len(data)))
+				s.mu.Lock()
+				if u.ctx.Err() != nil {
+					s.mu.Unlock()
+					return
+				}
+				u.buffered -= len(data)
+				s.bufferedBytes -= len(data)
+				s.mu.Unlock()
 				m := new(I)
 				if proto.Unmarshal(data, any(m).(proto.Message)) != nil {
 					cancel()

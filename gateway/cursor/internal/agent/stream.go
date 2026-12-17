@@ -9,6 +9,11 @@ import (
 	"github.com/google/uuid"
 )
 
+type streamKey struct {
+	conversation, id string
+	unit             bool
+}
+
 // Stream uses independent requests for each tool continuation. Track only the
 // pending batch and routing scope. No messages or credential snapshot survive.
 type streamState struct {
@@ -55,6 +60,18 @@ func (s *Service) claim(req *ai.InferenceStreamRequest, newGrant *grant, batch m
 		return nil, context.Canceled
 	}
 	conversation, unit := req.GetConversationId(), req.GetTurnUnitId()
+	invocation := req.GetInvocationId()
+	if len(conversation) > 512 || len(unit) > 512 || len(invocation) > 512 || len(s.seenStreams) >= 65536 {
+		return nil, errHistory
+	}
+	if s.seenStreams == nil {
+		s.seenStreams = map[streamKey]bool{}
+	}
+	callKey := streamKey{conversation, invocation, false}
+	turnKey := streamKey{conversation, unit, true}
+	if invocation != "" && s.seenStreams[callKey] || newGrant != nil && unit != "" && s.seenStreams[turnKey] {
+		return nil, errHistory
+	}
 	var match *grant
 	for g, state := range s.streams {
 		if conversation != state.conversation {
@@ -79,6 +96,12 @@ func (s *Service) claim(req *ai.InferenceStreamRequest, newGrant *grant, batch m
 		if len(s.streams) >= 128 {
 			return nil, errHistory
 		}
+		if invocation != "" {
+			s.seenStreams[callKey] = true
+		}
+		if unit != "" {
+			s.seenStreams[turnKey] = true
+		}
 		s.streams[newGrant] = &streamState{conversation: conversation, unit: unit, active: true}
 		return newGrant, nil
 	}
@@ -86,6 +109,16 @@ func (s *Service) claim(req *ai.InferenceStreamRequest, newGrant *grant, batch m
 		return nil, errHistory
 	}
 	state := s.streams[match]
+	if unit != "" && state.unit == "" {
+		if s.seenStreams[turnKey] {
+			return nil, errHistory
+		}
+		state.unit = unit
+		s.seenStreams[turnKey] = true
+	}
+	if invocation != "" {
+		s.seenStreams[callKey] = true
+	}
 	state.active = true
 	state.timer.Stop()
 	state.timer = nil

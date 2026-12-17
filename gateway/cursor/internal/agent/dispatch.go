@@ -2,7 +2,10 @@
 // package are registered with the public gateway.
 package agent
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 type action uint8
 
@@ -16,14 +19,36 @@ const (
 	reject
 )
 
-func apiHost(host string) bool { return host == "api2.cursor.sh" || host == "api2direct.cursor.sh" }
+// The 3.35.4 editor also declares dedicated regional Agent endpoints.
+// Never issue a wildcard leaf or relay an unknown Agent origin to a provider.
+var desktopHosts = []string{
+	"api2.cursor.sh", "api2direct.cursor.sh",
+	"agent.api5.cursor.sh", "agentn.api5.cursor.sh", "agent-gcpp-uswest.api5.cursor.sh",
+	"agentn-gcpp-uswest.api5.cursor.sh", "agentn-gcpp-eucentral.api5.cursor.sh", "agentn-gcpp-apsoutheast.api5.cursor.sh",
+}
+
+func apiHost(host string) bool { return slices.Contains(desktopHosts, host) }
+func dedicated(host string) bool {
+	return host == "api5.cursor.sh" || strings.HasSuffix(host, ".api5.cursor.sh")
+}
 
 // Only known non-inference services on a shared API origin can go upstream.
 // An unrecognized model RPC must never consume the user's official quota.
 func classify(host, method, path string) action {
 	if !apiHost(host) {
+		if dedicated(host) {
+			return reject
+		}
 		return tunnel
 	}
+	a := route(method, path)
+	if a == official && dedicated(host) {
+		return reject
+	}
+	return a
+}
+
+func route(method, path string) action {
 	if method == "GET" {
 		switch path {
 		case "/auth/use-mc-auth-sot", "/auth/poll", "/auth/full_stripe_profile", "/auth/stripe_profile", "/auth/has_valid_payment_method":

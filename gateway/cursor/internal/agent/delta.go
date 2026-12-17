@@ -27,6 +27,7 @@ type delta struct {
 	emit, think func(string) error
 	closed      bool
 	size        int
+	replay      signatureBuffer
 }
 
 // Nothing here executes a tool. Buffer calls until the provider stream has
@@ -35,6 +36,7 @@ func (d *delta) push(raw json.RawMessage) error {
 	var event struct {
 		Choices []struct {
 			Delta struct {
+				signedDelta
 				Content, Refusal string
 				Thinking         string                     `json:"reasoning_content"`
 				Calls            []model.ToolCallDescriptor `json:"tool_calls"`
@@ -46,6 +48,9 @@ func (d *delta) push(raw json.RawMessage) error {
 		return errors.New("invalid_delta")
 	}
 	chunk := event.Choices[0].Delta
+	if err := d.replay.add(chunk.Thinking, chunk.signedDelta); err != nil {
+		return err
+	}
 	if chunk.Thinking != "" && d.think != nil {
 		if err := d.think(chunk.Thinking); err != nil {
 			return err

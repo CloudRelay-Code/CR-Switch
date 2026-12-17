@@ -3,6 +3,8 @@ package agent
 import (
 	"strings"
 	"testing"
+
+	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/ai"
 )
 
 func TestMenuIsPerChannel(t *testing.T) {
@@ -51,5 +53,19 @@ func TestMenuAdvertisesOnlyKnownVariants(t *testing.T) {
 		if _, _, err := m.choose(invalid); err == nil {
 			t.Fatal("accepted unadvertised variant")
 		}
+	}
+}
+
+func TestMenuNativeThinkingParameter(t *testing.T) {
+	m := Menu{Revision: 1, Control: "native", Rows: []Item{{ID: "known", Label: "North", Model: "claude-opus-5.5"}, {ID: "unknown"}}}
+	p := []*ai.InferenceModelParameterValue{{Id: "thinking_effort", Value: "high"}}
+	if effort, err := m.effort("known", p); err != nil || effort != "high" {
+		t.Fatal("native effort parameter rejected")
+	}
+	if _, err := m.effort("unknown", p); err == nil {
+		t.Fatal("unknown effort accepted")
+	}
+	if _, err := m.effort("known:low", p); err == nil {
+		t.Fatal("conflicting effort accepted")
 	}
 }

@@ -2,12 +2,13 @@ package agent
 
 import (
 	"encoding/json"
+	"strings"
+	"testing"
+
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/ai"
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/model"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
-	"strings"
-	"testing"
 )
 
 func TestToolFragments(t *testing.T) {

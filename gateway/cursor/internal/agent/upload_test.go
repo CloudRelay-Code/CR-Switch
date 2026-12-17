@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect"
@@ -227,4 +229,71 @@ func TestUploadDownstreamFirstAndShutdown(t *testing.T) {
 	if _, err := s.subscribe("late", "inference-poll", s.runInferenceUpload); err == nil || !errors.Is(u.ctx.Err(), context.Canceled) {
 		t.Fatal("accepted after shutdown")
 	}
+}
+
+func TestUploadQueueAndSessionBounds(t *testing.T) {
+	s, f := testService(t, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	appendData := func(id string, n int64, data []byte) error {
+		_, err := s.appendUpload(ctx, connect.NewRequest(&ai.BidiAppendRequest{RequestId: &ai.BidiRequestId{RequestId: id}, AppendSeqno: n, DataBinary: data}))
+		return err
+	}
+	if err := appendData("oversize", 0, make([]byte, (8<<20)+1)); err == nil {
+		t.Fatal("oversized upload accepted")
+	}
+	var full bool
+	for n := range 100 {
+		err := appendData("queued", int64(n), []byte{8, 1})
+		if err != nil {
+			if connect.CodeOf(err) != connect.CodeResourceExhausted || ctx.Err() != nil {
+				t.Fatal("upload blocked pending a reader", err)
+			}
+			full = true
+			break
+		}
+	}
+	if !full {
+		t.Fatal("upload frame queue has no bound")
+	}
+	for i := range 127 {
+		if err := appendData(fmt.Sprintf("id-%d", i), 0, []byte{8, 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := appendData("one-too-many", 0, []byte{8, 1}); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		t.Fatal("unbounded session count", err)
+	}
+	if f.count.Load() != 0 {
+		t.Fatal("buffering triggered inference")
+	}
+}
+
+func TestUploadIdleExpirationDropsBufferedData(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newService(nil, nil)
+		defer s.Close()
+		id := &ai.BidiRequestId{RequestId: "orphan"}
+		req := connect.NewRequest(&ai.BidiAppendRequest{RequestId: id, DataBinary: []byte{8, 1}})
+		if _, err := s.appendUpload(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		status := func() (int, int) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return len(s.uploads), s.bufferedBytes
+		}
+		time.Sleep(59 * time.Second)
+		if active, queued := status(); active != 1 || queued != 2 {
+			t.Fatal("premature expiry")
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if active, queued := status(); active != 0 || queued != 0 {
+			t.Fatal("orphaned upload retained")
+		}
+		if _, err := s.appendUpload(t.Context(), req); err == nil {
+			t.Fatal("expired ID restarted")
+		}
+	})
 }

@@ -5,9 +5,8 @@ import (
 	"context"
 	"net/http"
 
-	aiserverv1 "github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/ai"
-
 	"connectrpc.com/connect"
+	aiserverv1 "github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/ai"
 )
 
 const legacyRunSSEContentType = "text/event-stream"

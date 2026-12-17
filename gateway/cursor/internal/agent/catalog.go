@@ -102,7 +102,7 @@ func (m Menu) effort(id string, params []*ai.InferenceModelParameterValue) (stri
 		return "", err
 	}
 	for _, p := range params {
-		if p.GetId() != "reasoning" || p.Value == "" || effort != "" && effort != p.Value {
+		if (p.GetId() != "reasoning" && p.GetId() != "thinking_effort") || p.GetValue() == "" || effort != "" && effort != p.Value {
 			return "", errSelection
 		}
 		effort = p.Value

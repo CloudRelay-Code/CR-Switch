@@ -225,6 +225,7 @@ func (s *Service) inferenceWorker(ctx context.Context, run *ai.RunInferenceRunRe
 		}
 	}()
 	failed := false
+	conversation, unit := run.GetConversationId(), ""
 	for {
 		select {
 		case <-ctx.Done():
@@ -233,6 +234,18 @@ func (s *Service) inferenceWorker(ctx context.Context, run *ai.RunInferenceRunRe
 			err := job.ctx.Err()
 			if err == nil && (failed || len(job.req.GetMessages()) == 0) {
 				err = errHistory
+			}
+			if id := job.req.GetConversationId(); id != "" {
+				if conversation != "" && conversation != id {
+					err = errHistory
+				}
+				conversation = id
+			}
+			if id := job.req.GetTurnUnitId(); id != "" {
+				if unit != "" && unit != id {
+					err = errHistory
+				}
+				unit = id
 			}
 			if err == nil && g == nil {
 				var requested *ai.InferenceRequestedModel
@@ -279,6 +292,9 @@ func results(req *ai.InferenceStreamRequest) (map[string]string, error) {
 				return nil, errHistory
 			}
 			for _, p := range parts {
+				if p.GetProviderOptions().GetCursor().GetToolCallRefused() {
+					return nil, errDenied
+				}
 				id := p.GetToolCallId()
 				name := pending[id]
 				if name == "" || p.GetToolName() != "" && name != p.GetToolName() {

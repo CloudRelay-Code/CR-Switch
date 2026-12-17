@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -180,6 +179,10 @@ var errHistory = errors.New("history_unavailable")
 // Project only business fields. In particular the upstream never receives
 // provider-native blobs, lineage, client identifiers, or custom templates.
 func chatBody(req *ai.InferenceStreamRequest, provider string) (map[string]json.RawMessage, error) {
+	return buildChatBody(req, provider, nil)
+}
+
+func buildChatBody(req *ai.InferenceStreamRequest, provider string, signed map[string]signedPart) (map[string]json.RawMessage, error) {
 	var rows []map[string]any
 	for _, msg := range req.GetMessages() {
 		parts, err := inferenceMessages(msg, provider)
@@ -198,7 +201,13 @@ func chatBody(req *ai.InferenceStreamRequest, provider string) (map[string]json.
 				calls := make([]map[string]any, 0, len(m.ToolCalls))
 				for _, c := range m.ToolCalls {
 					call := map[string]any{"type": "function", "id": c.ID, "function": c.Function}
+					if err := signed[c.ID].restore(provider, row, call); err != nil {
+						return nil, err
+					}
 					if c.ThoughtSignature != "" {
+						if signed != nil {
+							return nil, errHistory
+						}
 						call["thought_signature"] = c.ThoughtSignature
 					}
 					calls = append(calls, call)
@@ -206,6 +215,9 @@ func chatBody(req *ai.InferenceStreamRequest, provider string) (map[string]json.
 				row["tool_calls"] = calls
 			}
 			if m.ReasoningSignature != "" {
+				if signed != nil {
+					return nil, errHistory
+				}
 				row["reasoning_content"] = m.ReasoningContent
 				row["reasoning_signature"] = m.ReasoningSignature
 				row["reasoning_signature_source"] = m.ReasoningSignatureSource

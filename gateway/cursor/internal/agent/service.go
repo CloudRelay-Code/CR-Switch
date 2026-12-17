@@ -24,9 +24,12 @@ type Service struct {
 	cancel        context.CancelFunc
 	mu            sync.Mutex
 	streams       map[*grant]*streamState
+	seenStreams   map[streamKey]bool
 	conversations map[string]*conversation
 	uploads       map[string]*upload
 	finished      map[string]bool
+	bufferedBytes int
+	historyBytes  int
 }
 
 func newService(ask Ask, emit func(string, any) error) *Service {
@@ -41,6 +44,8 @@ func (s *Service) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	clear(s.conversations)
+	s.historyBytes = 0
+	clear(s.seenStreams)
 	for id, u := range s.uploads {
 		s.dropUpload(id, u)
 	}
@@ -107,13 +112,15 @@ func (s *Service) menu(ctx context.Context) (Menu, error) {
 var errDenied = errors.New("grant_denied")
 
 type grant struct {
-	turn      *externalapi.Turn
-	revision  int64
-	selection string
-	ids       []string
-	effort    string
-	pending   map[string]string
-	used      map[string]bool
+	turn        *externalapi.Turn
+	revision    int64
+	selection   string
+	ids         []string
+	effort      string
+	pending     map[string]string
+	used        map[string]bool
+	signed      map[string]signedPart
+	signedBytes int
 }
 
 func (s *Service) newGrant(m Menu, requested string) (*grant, error) {
@@ -121,7 +128,7 @@ func (s *Service) newGrant(m Menu, requested string) (*grant, error) {
 	if err != nil || m.Revision <= 0 {
 		return nil, errSelection
 	}
-	return &grant{turn: externalapi.NewTurn(s.handler, selection), revision: m.Revision, selection: selection, ids: ids, used: map[string]bool{}}, nil
+	return &grant{turn: externalapi.NewTurn(s.handler, selection), revision: m.Revision, selection: selection, ids: ids, used: map[string]bool{}, signed: map[string]signedPart{}}, nil
 }
 
 func (s *Service) begin(ctx context.Context, requested *ai.InferenceRequestedModel) (*grant, error) {
@@ -187,7 +194,7 @@ func (s *Service) invoke(ctx context.Context, g *grant, req *ai.InferenceStreamR
 	if _, locked := g.turn.Scope(); locked != "" {
 		provider = snap.Routes[0].Group()
 	}
-	body, err := chatBody(req, provider)
+	body, err := buildChatBody(req, provider, g.signed)
 	if err != nil {
 		return nil, err
 	}
@@ -226,6 +233,9 @@ func (s *Service) invoke(ctx context.Context, g *grant, req *ai.InferenceStreamR
 			return nil, errTool
 		}
 		g.used[call.ToolCallId] = true
+	}
+	if err := g.rememberSigned(calls, &d.replay); err != nil {
+		return nil, err
 	}
 	return calls, nil
 }

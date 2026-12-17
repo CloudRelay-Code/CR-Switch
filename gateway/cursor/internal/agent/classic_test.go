@@ -2,7 +2,6 @@ package agent
 
 import (
 	"bytes"
-	"connectrpc.com/connect"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/ai"
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/av"
 	"google.golang.org/protobuf/proto"
@@ -219,5 +219,38 @@ func TestTransportClassicBidi(t *testing.T) {
 	}
 	if ends != 1 || f.count.Load() != 1 {
 		t.Fatal("classic terminal count")
+	}
+}
+
+func TestClassicNoFollowupAfterCompletionWriteFails(t *testing.T) {
+	next := make(chan struct{}, 1)
+	s, f := testService(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		if n == 1 {
+			toolResponse(w, "Read")
+			return
+		}
+		next <- struct{}{}
+		nativeResponse(w)
+	})
+	in := make(chan *av.Client, 4)
+	in <- classicRun("completion-fails")
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	err := s.serveClassic(ctx, in, func(msg *av.Server) error {
+		if x := msg.GetExecServerMessage(); x != nil {
+			in <- readResult(x)
+		}
+		if msg.GetInteractionUpdate().GetToolCallCompleted() != nil {
+			select {
+			case <-next:
+				t.Error("tool follow-up raced ahead of delivery")
+			case <-time.After(50 * time.Millisecond):
+			}
+			return io.ErrUnexpectedEOF
+		}
+		return nil
+	})
+	if err == nil || f.count.Load() != 1 {
+		t.Fatal("request continued after client write failure")
 	}
 }

@@ -57,7 +57,7 @@ func sessionLeaf() (tls.Certificate, string, error) {
 	}
 	now := time.Now()
 	leaf := &x509.Certificate{
-		SerialNumber: serial, DNSNames: []string{"api2.cursor.sh", "api2direct.cursor.sh"},
+		SerialNumber: serial, DNSNames: desktopHosts,
 		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
@@ -145,6 +145,10 @@ func start(parent context.Context, peer Peer, local http.Handler) (*instance, er
 		}
 		var remote net.Conn
 		if !apiHost(host) {
+			if dedicated(host) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			remote, err = dialPublic(r.Context(), "tcp", r.Host)
 			if err != nil {
 				w.WriteHeader(http.StatusBadGateway)

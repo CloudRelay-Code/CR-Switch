@@ -63,6 +63,7 @@ type conversation struct {
 	messages   []*ai.InferenceCoreMessage
 	runs       map[string]bool
 	incomplete bool
+	bytes      int
 }
 
 func (s *Service) conversation(id string) (*conversation, error) {
@@ -127,12 +128,19 @@ func (s *Service) serveClassic(parent context.Context, in <-chan *av.Client, sen
 	// cancellation on the same stream. A normal request EOF may still be
 	// followed by text output; it can never satisfy a pending tool request.
 	frames := make(chan *av.Server)
+	delivered := make(chan struct{}, 1)
+	var pending *av.Exec
 	results := make(chan *av.ExecResult, 4)
 	done := make(chan error, 1)
 	go func() {
 		done <- s.classicTurn(ctx, run, results, func(m *av.Server) error {
 			select {
 			case frames <- m:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			select {
+			case <-delivered:
 				return nil
 			case <-ctx.Done():
 				return ctx.Err()
@@ -157,6 +165,10 @@ func (s *Service) serveClassic(parent context.Context, in <-chan *av.Client, sen
 			if err := send(m); err != nil {
 				return rpcError(err)
 			}
+			if x := m.GetExecServerMessage(); x != nil {
+				pending = x
+			}
+			delivered <- struct{}{}
 		case m, ok := <-in:
 			if !ok {
 				in = nil
@@ -167,6 +179,11 @@ func (s *Service) serveClassic(parent context.Context, in <-chan *av.Client, sen
 			case m.GetConversationAction().GetCancelAction() != nil || m.GetRunRequest().GetAction().GetCancelAction() != nil:
 				return rpcError(context.Canceled)
 			case m.GetExecClientMessage() != nil:
+				result := m.ExecClientMessage
+				if pending == nil || result.Id != pending.Id || result.ExecId != pending.ExecId {
+					return rpcError(errTool)
+				}
+				pending = nil
 				select {
 				case results <- m.ExecClientMessage:
 				default:
@@ -181,6 +198,9 @@ func (s *Service) serveClassic(parent context.Context, in <-chan *av.Client, sen
 }
 
 func (s *Service) classicTurn(ctx context.Context, run *av.Run, results <-chan *av.ExecResult, send classicSend) error {
+	if len(run.ConversationId) > 512 || len(run.RunId) > 512 {
+		return errHistory
+	}
 	c, err := s.conversation(run.ConversationId)
 	if err != nil {
 		return err
@@ -226,10 +246,19 @@ func (s *Service) classicTurn(ctx context.Context, run *av.Run, results <-chan *
 			Content: &ai.InferenceCoreMessage_Text{Text: d.text.String()}, ToolCalls: calls}
 		req.Messages = append(req.Messages, assistant)
 		if len(calls) == 0 {
+			size := proto.Size(req)
+			s.mu.Lock()
+			if s.ctx.Err() != nil || size > messageLimit || s.historyBytes+size-c.bytes > 64<<20 {
+				s.mu.Unlock()
+				return errHistory
+			}
+			s.historyBytes += size - c.bytes
+			c.bytes = size
+			s.mu.Unlock()
+			c.messages = req.Messages
 			if err := send(update(&av.Update{TurnEnded: new(av.Empty)})); err != nil {
 				return err
 			}
-			c.messages = req.Messages
 			c.incomplete = false
 			return nil
 		}
