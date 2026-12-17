@@ -33,7 +33,7 @@ fn error(code: &'static str) -> AppError {
     AppError::Message(code.into())
 }
 
-fn helper_binary(resource_dir: Option<&Path>) -> Result<PathBuf, AppError> {
+pub(crate) fn helper_binary(resource_dir: Option<&Path>) -> Result<PathBuf, AppError> {
     let name = if cfg!(windows) {
         "crs-cursor.exe"
     } else {
@@ -845,6 +845,10 @@ pub(crate) fn save_model(
     })
 }
 
+pub(crate) fn agent_saved(db: &Database, id: &str, model: &str) -> Result<bool, AppError> {
+    transact(db, id, |_, card| Ok(card.selections().contains_key(model)))
+}
+
 /// Publication consults this model's effective flags at the explicitly selected card.
 pub(crate) fn model_enabled(state: &AppState, id: &str, model: &str) -> Result<bool, AppError> {
     transact(&state.db, id, |_, card| {
@@ -876,6 +880,13 @@ mod tests {
         }))
         .unwrap();
         db.save_provider(&AppType::Cursor, &provider).unwrap();
+    }
+
+    #[test]
+    fn agent_requires_a_saved_model() {
+        let db = db();
+        assert!(agent_saved(&db, CARD, "a").unwrap());
+        assert!(!agent_saved(&db, CARD, "unlisted").unwrap());
     }
 
     fn revision(db: &Database) -> String {

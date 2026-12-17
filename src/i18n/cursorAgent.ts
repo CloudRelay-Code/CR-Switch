@@ -16,7 +16,7 @@ const zh = {
   failed: "连接失败",
   verify: "已识别 Agent 请求。请在本机记录中核对供应商是否成功响应。",
   reopen:
-    "启动前请保存工作并完全退出 Cursor。停用后，请保存工作并以普通方式重新打开 Cursor。",
+    "启动前请保存工作并完全退出 Cursor。集成终端可能继承本次启动的代理和临时证书环境变量。停用后，请保存工作并以普通方式重新打开 Cursor。",
   client: "客户端",
   choose: "选择客户端",
   native: "Cursor 原生选择",
@@ -85,7 +85,7 @@ const messages: Record<Language, CursorAgentText> = {
     failed: "連線失敗",
     verify: "已辨識 Agent 請求。請在本機記錄中核對供應商是否成功回應。",
     reopen:
-      "啟動前請儲存工作並完全結束 Cursor。停用後，請儲存工作並以一般方式重新開啟 Cursor。",
+      "啟動前請儲存工作並完全結束 Cursor。整合式終端機可能繼承本次啟動的代理伺服器與臨時憑證環境變數。停用後，請儲存工作並以一般方式重新開啟 Cursor。",
     client: "用戶端",
     choose: "選擇用戶端",
     native: "Cursor 原生選擇",
@@ -150,7 +150,7 @@ const messages: Record<Language, CursorAgentText> = {
     verify:
       "Agent request detected. Check local records for the provider’s response.",
     reopen:
-      "Save your work and quit Cursor completely before starting. After stopping, save your work and reopen Cursor normally.",
+      "Save your work and quit Cursor completely before starting. Integrated terminals may inherit this session’s proxy and temporary certificate environment variables. After stopping, save your work and reopen Cursor normally.",
     client: "Client",
     choose: "Choose a client",
     native: "Cursor native selection",
@@ -231,7 +231,7 @@ const messages: Record<Language, CursorAgentText> = {
     verify:
       "Agent-Anfrage erkannt. Prüfen Sie die Antwort des Anbieters im lokalen Verlauf.",
     reopen:
-      "Speichern Sie Ihre Arbeit und beenden Sie Cursor vor dem Start vollständig. Speichern Sie nach dem Stoppen erneut und öffnen Sie Cursor wie gewohnt.",
+      "Speichern Sie Ihre Arbeit und beenden Sie Cursor vor dem Start vollständig. Integrierte Terminals können die Umgebungsvariablen für den Proxy und das temporäre Zertifikat dieser Sitzung übernehmen. Speichern Sie nach dem Stoppen erneut und öffnen Sie Cursor wie gewohnt.",
     client: "Client",
     choose: "Client auswählen",
     native: "Auswahl in Cursor",
@@ -313,7 +313,7 @@ const messages: Record<Language, CursorAgentText> = {
     verify:
       "Agent リクエストを検出しました。プロバイダーの応答はローカル履歴で確認してください。",
     reopen:
-      "開始前に作業を保存し、Cursor を完全に終了してください。停止後も作業を保存し、通常の方法で Cursor を開き直してください。",
+      "開始前に作業を保存し、Cursor を完全に終了してください。統合ターミナルは、このセッションのプロキシと一時証明書の環境変数を引き継ぐことがあります。停止後も作業を保存し、通常の方法で Cursor を開き直してください。",
     client: "クライアント",
     choose: "クライアントを選択",
     native: "Cursor の標準メニュー",
@@ -394,7 +394,7 @@ const messages: Record<Language, CursorAgentText> = {
     verify:
       "Agent 요청을 감지했습니다. 로컬 기록에서 공급자의 응답을 확인하세요.",
     reopen:
-      "시작 전에 작업을 저장하고 Cursor를 완전히 종료하세요. 중지한 후에는 작업을 저장하고 평소대로 Cursor를 다시 여세요.",
+      "시작 전에 작업을 저장하고 Cursor를 완전히 종료하세요. 통합 터미널이 이번 세션의 프록시 및 임시 인증서 환경 변수를 상속할 수 있습니다. 중지한 후에는 작업을 저장하고 평소대로 Cursor를 다시 여세요.",
     client: "클라이언트",
     choose: "클라이언트 선택",
     native: "Cursor 기본 메뉴",
@@ -472,7 +472,7 @@ const messages: Record<Language, CursorAgentText> = {
     verify:
       "Обнаружен запрос Agent. Проверьте ответ поставщика в локальном журнале.",
     reopen:
-      "Перед запуском сохраните работу и полностью закройте Cursor. После остановки сохраните работу и откройте Cursor обычным способом.",
+      "Перед запуском сохраните работу и полностью закройте Cursor. Встроенные терминалы могут унаследовать переменные окружения для прокси и временного сертификата этого сеанса. После остановки сохраните работу и откройте Cursor обычным способом.",
     client: "Клиент",
     choose: "Выберите клиент",
     native: "Выбор в Cursor",
@@ -550,7 +550,7 @@ const messages: Record<Language, CursorAgentText> = {
     verify:
       "Agent isteği algılandı. Sağlayıcının yanıtını yerel kayıtlardan kontrol edin.",
     reopen:
-      "Başlatmadan önce çalışmanızı kaydedip Cursor’ı tamamen kapatın. Durdurduktan sonra çalışmanızı kaydedip Cursor’ı normal şekilde yeniden açın.",
+      "Başlatmadan önce çalışmanızı kaydedip Cursor’ı tamamen kapatın. Entegre terminaller bu oturumun proxy ve geçici sertifika ortam değişkenlerini devralabilir. Durdurduktan sonra çalışmanızı kaydedip Cursor’ı normal şekilde yeniden açın.",
     client: "İstemci",
     choose: "İstemci seçin",
     native: "Cursor menüsünden seçim",

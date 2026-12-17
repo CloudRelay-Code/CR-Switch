@@ -165,6 +165,7 @@ describe("CursorAgentPanel", () => {
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "保存配置" })).toBeDisabled();
     expect(screen.getByText(/手选只使用该卡.*Auto.*上下文/)).toBeVisible();
+    expect(screen.getByText(/集成终端.*继承.*代理.*证书/)).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "选路策略" })).toBeNull();
     expect(invoke.mock.calls.map(([command]) => command).sort()).toEqual([
       "cursor_agent_load",

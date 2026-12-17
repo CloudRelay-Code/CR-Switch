@@ -23,6 +23,7 @@ function resultFormatter(
     ["invalid_request", usage.invalid],
     ["invalid_upstream", usage.upstream],
     ["no_eligible_slot", text.noKey],
+    ["grant_denied", text.binding],
     ["client_write_failed", text.clientWrite],
     ["canceled", usage.canceled],
   ]);
