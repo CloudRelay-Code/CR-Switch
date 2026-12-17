@@ -9,11 +9,6 @@ import (
 	"github.com/google/uuid"
 )
 
-type streamKey struct {
-	conversation, id string
-	unit             bool
-}
-
 // Stream uses independent requests for each tool continuation. Track only the
 // pending batch and routing scope. No messages or credential snapshot survive.
 type streamState struct {
@@ -23,6 +18,9 @@ type streamState struct {
 }
 
 func (s *Service) stream(parent context.Context, req *ai.InferenceStreamRequest, send inferenceSender) error {
+	if !localInference(req) {
+		return rpcError(errDenied)
+	}
 	ctx, cancel := s.linked(parent)
 	defer cancel()
 	batch, err := results(req)
@@ -56,21 +54,18 @@ func (s *Service) stream(parent context.Context, req *ai.InferenceStreamRequest,
 func (s *Service) claim(req *ai.InferenceStreamRequest, newGrant *grant, batch map[string]string) (*grant, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil {
-		return nil, context.Canceled
-	}
 	conversation, unit := req.GetConversationId(), req.GetTurnUnitId()
-	invocation := req.GetInvocationId()
-	if len(conversation) > 512 || len(unit) > 512 || len(invocation) > 512 || len(s.seenStreams) >= 65536 {
-		return nil, errHistory
-	}
-	if s.seenStreams == nil {
-		s.seenStreams = map[streamKey]bool{}
-	}
-	callKey := streamKey{conversation, invocation, false}
-	turnKey := streamKey{conversation, unit, true}
-	if invocation != "" && s.seenStreams[callKey] || newGrant != nil && unit != "" && s.seenStreams[turnKey] {
-		return nil, errHistory
+	callKey := requestKey{conversation, req.GetInvocationId(), inferenceCall}
+	turnKey := requestKey{conversation, unit, inferenceUnit}
+	if newGrant != nil {
+		if len(s.streams) >= 128 {
+			return nil, errHistory
+		}
+		if err := s.reserveLocked(callKey, turnKey); err != nil {
+			return nil, err
+		}
+		s.streams[newGrant] = &streamState{conversation: conversation, unit: unit, active: true}
+		return newGrant, nil
 	}
 	var match *grant
 	for g, state := range s.streams {
@@ -78,10 +73,10 @@ func (s *Service) claim(req *ai.InferenceStreamRequest, newGrant *grant, batch m
 			continue
 		}
 		same := unit != "" && unit == state.unit
-		if same && (newGrant != nil || state.active) {
+		if same && state.active {
 			return nil, errHistory
 		}
-		if newGrant != nil || state.active || unit != "" && state.unit != "" && !same {
+		if state.active || unit != "" && state.unit != "" && !same {
 			continue
 		}
 		if !maps.Equal(g.pending, batch) {
@@ -92,32 +87,18 @@ func (s *Service) claim(req *ai.InferenceStreamRequest, newGrant *grant, batch m
 		}
 		match = g
 	}
-	if newGrant != nil {
-		if len(s.streams) >= 128 {
-			return nil, errHistory
-		}
-		if invocation != "" {
-			s.seenStreams[callKey] = true
-		}
-		if unit != "" {
-			s.seenStreams[turnKey] = true
-		}
-		s.streams[newGrant] = &streamState{conversation: conversation, unit: unit, active: true}
-		return newGrant, nil
-	}
 	if match == nil {
 		return nil, errHistory
 	}
 	state := s.streams[match]
-	if unit != "" && state.unit == "" {
-		if s.seenStreams[turnKey] {
-			return nil, errHistory
-		}
-		state.unit = unit
-		s.seenStreams[turnKey] = true
+	if state.unit != "" {
+		turnKey.id = "" // already reserved by this turn
 	}
-	if invocation != "" {
-		s.seenStreams[callKey] = true
+	if err := s.reserveLocked(callKey, turnKey); err != nil {
+		return nil, err
+	}
+	if state.unit == "" {
+		state.unit = unit
 	}
 	state.active = true
 	state.timer.Stop()

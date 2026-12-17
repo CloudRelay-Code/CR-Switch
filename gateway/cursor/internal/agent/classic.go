@@ -43,9 +43,12 @@ func openTool(id uint32, c *ai.InferenceToolCall) (*av.Exec, error) {
 	return x, nil
 }
 
-func fileTools() []*ai.InferenceAgentTool {
+func fileTools(write bool) []*ai.InferenceAgentTool {
 	var tools []*ai.InferenceAgentTool
 	for _, name := range []string{"Read", "Write"} {
+		if name == "Write" && !write {
+			continue
+		}
 		fields := map[string]any{"path": map[string]any{"type": "string", "description": "Workspace-relative path"}}
 		required := []any{"path"}
 		if name == "Write" {
@@ -58,33 +61,48 @@ func fileTools() []*ai.InferenceAgentTool {
 	return tools
 }
 
+func classicModel(run *av.Run) (*ai.InferenceRequestedModel, error) {
+	id, err := mergeModelID(run.GetRequestedModel().GetModelId(), run.GetModelDetails().GetModelId())
+	if err != nil {
+		return nil, err
+	}
+	requested := &ai.InferenceRequestedModel{ModelId: id}
+	for _, p := range run.GetRequestedModel().GetParameters() {
+		requested.Parameters = append(requested.Parameters, &ai.InferenceModelParameterValue{Id: p.GetId(), Value: p.GetValue()})
+	}
+	return requested, nil
+}
+
 type conversation struct {
 	gate       chan struct{}
 	messages   []*ai.InferenceCoreMessage
-	runs       map[string]bool
+	runs       int
 	incomplete bool
 	bytes      int
 }
 
-func (s *Service) conversation(id string) (*conversation, error) {
+func (s *Service) conversation(run *av.Run) (*conversation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil {
-		return nil, context.Canceled
-	}
+	id := run.GetConversationId()
+	messageID := run.GetAction().GetUserMessageAction().GetUserMessage().GetMessageId()
 	if s.conversations == nil {
 		s.conversations = map[string]*conversation{}
 	}
-	if c := s.conversations[id]; c != nil {
-		return c, nil
-	}
-	if len(s.conversations) >= 128 {
+	c := s.conversations[id]
+	if c == nil && len(s.conversations) >= 128 || c != nil && c.runs >= 4096 {
 		return nil, errHistory
 	}
-	c := &conversation{gate: make(chan struct{}, 1), runs: map[string]bool{}}
-	if id != "" {
-		s.conversations[id] = c
+	if err := s.reserveLocked(requestKey{id, run.GetRunId(), classicRunID}, requestKey{id, messageID, classicMessageID}); err != nil {
+		return nil, err
 	}
+	if c == nil {
+		c = &conversation{gate: make(chan struct{}, 1)}
+		if id != "" {
+			s.conversations[id] = c
+		}
+	}
+	c.runs++
 	return c, nil
 }
 
@@ -198,10 +216,18 @@ func (s *Service) serveClassic(parent context.Context, in <-chan *av.Client, sen
 }
 
 func (s *Service) classicTurn(ctx context.Context, run *av.Run, results <-chan *av.ExecResult, send classicSend) error {
-	if len(run.ConversationId) > 512 || len(run.RunId) > 512 {
-		return errHistory
+	mode := run.GetAction().GetUserMessageAction().GetUserMessage().GetMode()
+	if mode == av.AgentMode_AGENT_MODE_UNSPECIFIED {
+		mode = run.GetConversationState().GetMode()
 	}
-	c, err := s.conversation(run.ConversationId)
+	if run.GetSubagentTypeName() != "" || mode == av.AgentMode_AGENT_MODE_MULTITASK {
+		return errDenied
+	}
+	requested, err := classicModel(run)
+	if err != nil {
+		return err
+	}
+	c, err := s.conversation(run)
 	if err != nil {
 		return err
 	}
@@ -212,26 +238,17 @@ func (s *Service) classicTurn(ctx context.Context, run *av.Run, results <-chan *
 		return ctx.Err()
 	}
 	state := run.GetConversationState()
-	if c.incomplete || len(state.GetPendingToolCalls()) > 0 || len(c.messages) == 0 && len(state.GetTurns()) > 0 || len(c.runs) >= 4096 || c.runs[run.RunId] {
+	if c.incomplete || len(state.GetPendingToolCalls()) > 0 || len(c.messages) == 0 && len(state.GetTurns()) > 0 {
 		return errHistory
-	}
-	if run.RunId != "" {
-		c.runs[run.RunId] = true
-	}
-	requested := &ai.InferenceRequestedModel{ModelId: run.GetRequestedModel().GetModelId()}
-	if requested.ModelId == "" {
-		requested.ModelId = run.GetModelDetails().GetModelId()
-	}
-	for _, p := range run.GetRequestedModel().GetParameters() {
-		requested.Parameters = append(requested.Parameters, &ai.InferenceModelParameterValue{Id: p.GetId(), Value: p.GetValue()})
 	}
 	g, err := s.begin(ctx, requested)
 	if err != nil {
 		return err
 	}
+	g.protocol = "classic"
 	defer s.end(g)
 	user := &ai.InferenceCoreMessage{Role: ai.InferenceMessageRole_INFERENCE_MESSAGE_ROLE_USER, Content: &ai.InferenceCoreMessage_Text{Text: run.Action.UserMessageAction.UserMessage.Text}}
-	req := &ai.InferenceStreamRequest{Messages: append(c.messages, user), Tools: fileTools()}
+	req := &ai.InferenceStreamRequest{Messages: append(c.messages, user), Tools: fileTools(mode == av.AgentMode_AGENT_MODE_AGENT)}
 	var next uint32
 	for {
 		if proto.Size(req) > messageLimit {

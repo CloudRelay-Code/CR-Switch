@@ -23,6 +23,70 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type AgentMode int32
+
+const (
+	AgentMode_AGENT_MODE_UNSPECIFIED AgentMode = 0
+	AgentMode_AGENT_MODE_AGENT       AgentMode = 1
+	AgentMode_AGENT_MODE_ASK         AgentMode = 2
+	AgentMode_AGENT_MODE_PLAN        AgentMode = 3
+	AgentMode_AGENT_MODE_DEBUG       AgentMode = 4
+	AgentMode_AGENT_MODE_TRIAGE      AgentMode = 5
+	AgentMode_AGENT_MODE_MULTITASK   AgentMode = 7
+	AgentMode_AGENT_MODE_CUSTOM      AgentMode = 8
+)
+
+// Enum value maps for AgentMode.
+var (
+	AgentMode_name = map[int32]string{
+		0: "AGENT_MODE_UNSPECIFIED",
+		1: "AGENT_MODE_AGENT",
+		2: "AGENT_MODE_ASK",
+		3: "AGENT_MODE_PLAN",
+		4: "AGENT_MODE_DEBUG",
+		5: "AGENT_MODE_TRIAGE",
+		7: "AGENT_MODE_MULTITASK",
+		8: "AGENT_MODE_CUSTOM",
+	}
+	AgentMode_value = map[string]int32{
+		"AGENT_MODE_UNSPECIFIED": 0,
+		"AGENT_MODE_AGENT":       1,
+		"AGENT_MODE_ASK":         2,
+		"AGENT_MODE_PLAN":        3,
+		"AGENT_MODE_DEBUG":       4,
+		"AGENT_MODE_TRIAGE":      5,
+		"AGENT_MODE_MULTITASK":   7,
+		"AGENT_MODE_CUSTOM":      8,
+	}
+)
+
+func (x AgentMode) Enum() *AgentMode {
+	p := new(AgentMode)
+	*p = x
+	return p
+}
+
+func (x AgentMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AgentMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_internal_agent_wire_av_classic_proto_enumTypes[0].Descriptor()
+}
+
+func (AgentMode) Type() protoreflect.EnumType {
+	return &file_internal_agent_wire_av_classic_proto_enumTypes[0]
+}
+
+func (x AgentMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AgentMode.Descriptor instead.
+func (AgentMode) EnumDescriptor() ([]byte, []int) {
+	return file_internal_agent_wire_av_classic_proto_rawDescGZIP(), []int{0}
+}
+
 type Empty struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -210,6 +274,8 @@ func (x *Model) GetModelId() string {
 type User struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	MessageId     string                 `protobuf:"bytes,2,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	Mode          AgentMode              `protobuf:"varint,4,opt,name=mode,proto3,enum=agent.v1.AgentMode" json:"mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -249,6 +315,20 @@ func (x *User) GetText() string {
 		return x.Text
 	}
 	return ""
+}
+
+func (x *User) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *User) GetMode() AgentMode {
+	if x != nil {
+		return x.Mode
+	}
+	return AgentMode_AGENT_MODE_UNSPECIFIED
 }
 
 type UserAction struct {
@@ -351,6 +431,7 @@ type State struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	PendingToolCalls []string               `protobuf:"bytes,4,rep,name=pending_tool_calls,json=pendingToolCalls,proto3" json:"pending_tool_calls,omitempty"`
 	Turns            [][]byte               `protobuf:"bytes,8,rep,name=turns,proto3" json:"turns,omitempty"`
+	Mode             *AgentMode             `protobuf:"varint,10,opt,name=mode,proto3,enum=agent.v1.AgentMode,oneof" json:"mode,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -399,6 +480,13 @@ func (x *State) GetTurns() [][]byte {
 	return nil
 }
 
+func (x *State) GetMode() AgentMode {
+	if x != nil && x.Mode != nil {
+		return *x.Mode
+	}
+	return AgentMode_AGENT_MODE_UNSPECIFIED
+}
+
 type Run struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	ConversationState *State                 `protobuf:"bytes,1,opt,name=conversation_state,json=conversationState,proto3" json:"conversation_state,omitempty"`
@@ -406,6 +494,7 @@ type Run struct {
 	ModelDetails      *Model                 `protobuf:"bytes,3,opt,name=model_details,json=modelDetails,proto3" json:"model_details,omitempty"`
 	ConversationId    string                 `protobuf:"bytes,5,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
 	RequestedModel    *Pick                  `protobuf:"bytes,9,opt,name=requested_model,json=requestedModel,proto3" json:"requested_model,omitempty"`
+	SubagentTypeName  *string                `protobuf:"bytes,11,opt,name=subagent_type_name,json=subagentTypeName,proto3,oneof" json:"subagent_type_name,omitempty"`
 	RunId             string                 `protobuf:"bytes,25,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
@@ -474,6 +563,13 @@ func (x *Run) GetRequestedModel() *Pick {
 		return x.RequestedModel
 	}
 	return nil
+}
+
+func (x *Run) GetSubagentTypeName() string {
+	if x != nil && x.SubagentTypeName != nil {
+		return *x.SubagentTypeName
+	}
+	return ""
 }
 
 func (x *Run) GetRunId() string {
@@ -1482,25 +1578,33 @@ const file_internal_agent_wire_av_classic_proto_rawDesc = "" +
 	"parameters\x18\x03 \x03(\v2\x13.agent.v1.ParameterR\n" +
 	"parameters\"\"\n" +
 	"\x05Model\x12\x19\n" +
-	"\bmodel_id\x18\x01 \x01(\tR\amodelId\"\x1a\n" +
+	"\bmodel_id\x18\x01 \x01(\tR\amodelId\"b\n" +
 	"\x04User\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"?\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x02 \x01(\tR\tmessageId\x12'\n" +
+	"\x04mode\x18\x04 \x01(\x0e2\x13.agent.v1.AgentModeR\x04mode\"?\n" +
 	"\n" +
 	"UserAction\x121\n" +
 	"\fuser_message\x18\x01 \x01(\v2\x0e.agent.v1.UserR\vuserMessage\"\x84\x01\n" +
 	"\x06Action\x12D\n" +
 	"\x13user_message_action\x18\x01 \x01(\v2\x14.agent.v1.UserActionR\x11userMessageAction\x124\n" +
-	"\rcancel_action\x18\x03 \x01(\v2\x0f.agent.v1.EmptyR\fcancelAction\"K\n" +
+	"\rcancel_action\x18\x03 \x01(\v2\x0f.agent.v1.EmptyR\fcancelAction\"\x82\x01\n" +
 	"\x05State\x12,\n" +
 	"\x12pending_tool_calls\x18\x04 \x03(\tR\x10pendingToolCalls\x12\x14\n" +
-	"\x05turns\x18\b \x03(\fR\x05turns\"\x9e\x02\n" +
+	"\x05turns\x18\b \x03(\fR\x05turns\x12,\n" +
+	"\x04mode\x18\n" +
+	" \x01(\x0e2\x13.agent.v1.AgentModeH\x00R\x04mode\x88\x01\x01B\a\n" +
+	"\x05_mode\"\xe8\x02\n" +
 	"\x03Run\x12>\n" +
 	"\x12conversation_state\x18\x01 \x01(\v2\x0f.agent.v1.StateR\x11conversationState\x12(\n" +
 	"\x06action\x18\x02 \x01(\v2\x10.agent.v1.ActionR\x06action\x124\n" +
 	"\rmodel_details\x18\x03 \x01(\v2\x0f.agent.v1.ModelR\fmodelDetails\x12'\n" +
 	"\x0fconversation_id\x18\x05 \x01(\tR\x0econversationId\x127\n" +
-	"\x0frequested_model\x18\t \x01(\v2\x0e.agent.v1.PickR\x0erequestedModel\x12\x15\n" +
-	"\x06run_id\x18\x19 \x01(\tR\x05runId\"\xb7\x02\n" +
+	"\x0frequested_model\x18\t \x01(\v2\x0e.agent.v1.PickR\x0erequestedModel\x121\n" +
+	"\x12subagent_type_name\x18\v \x01(\tH\x00R\x10subagentTypeName\x88\x01\x01\x12\x15\n" +
+	"\x06run_id\x18\x19 \x01(\tR\x05runIdB\x15\n" +
+	"\x13_subagent_type_name\"\xb7\x02\n" +
 	"\x06Client\x12.\n" +
 	"\vrun_request\x18\x01 \x01(\v2\r.agent.v1.RunR\n" +
 	"runRequest\x12D\n" +
@@ -1581,7 +1685,16 @@ const file_internal_agent_wire_av_classic_proto_rawDesc = "" +
 	"turn_ended\x18\x0e \x01(\v2\x0f.agent.v1.EmptyR\tturnEnded\"\x89\x01\n" +
 	"\x06Server\x12?\n" +
 	"\x12interaction_update\x18\x01 \x01(\v2\x10.agent.v1.UpdateR\x11interactionUpdate\x12>\n" +
-	"\x13exec_server_message\x18\x02 \x01(\v2\x0e.agent.v1.ExecR\x11execServerMessageBLZJgithub.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/avb\x06proto3"
+	"\x13exec_server_message\x18\x02 \x01(\v2\x0e.agent.v1.ExecR\x11execServerMessage*\xc4\x01\n" +
+	"\tAgentMode\x12\x1a\n" +
+	"\x16AGENT_MODE_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10AGENT_MODE_AGENT\x10\x01\x12\x12\n" +
+	"\x0eAGENT_MODE_ASK\x10\x02\x12\x13\n" +
+	"\x0fAGENT_MODE_PLAN\x10\x03\x12\x14\n" +
+	"\x10AGENT_MODE_DEBUG\x10\x04\x12\x15\n" +
+	"\x11AGENT_MODE_TRIAGE\x10\x05\x12\x18\n" +
+	"\x14AGENT_MODE_MULTITASK\x10\a\x12\x15\n" +
+	"\x11AGENT_MODE_CUSTOM\x10\bBLZJgithub.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/avb\x06proto3"
 
 var (
 	file_internal_agent_wire_av_classic_proto_rawDescOnce sync.Once
@@ -1595,78 +1708,82 @@ func file_internal_agent_wire_av_classic_proto_rawDescGZIP() []byte {
 	return file_internal_agent_wire_av_classic_proto_rawDescData
 }
 
+var file_internal_agent_wire_av_classic_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_internal_agent_wire_av_classic_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_internal_agent_wire_av_classic_proto_goTypes = []any{
-	(*Empty)(nil),       // 0: agent.v1.Empty
-	(*Parameter)(nil),   // 1: agent.v1.Parameter
-	(*Pick)(nil),        // 2: agent.v1.Pick
-	(*Model)(nil),       // 3: agent.v1.Model
-	(*User)(nil),        // 4: agent.v1.User
-	(*UserAction)(nil),  // 5: agent.v1.UserAction
-	(*Action)(nil),      // 6: agent.v1.Action
-	(*State)(nil),       // 7: agent.v1.State
-	(*Run)(nil),         // 8: agent.v1.Run
-	(*Client)(nil),      // 9: agent.v1.Client
-	(*Read)(nil),        // 10: agent.v1.Read
-	(*Write)(nil),       // 11: agent.v1.Write
-	(*Exec)(nil),        // 12: agent.v1.Exec
-	(*ReadOK)(nil),      // 13: agent.v1.ReadOK
-	(*ReadResult)(nil),  // 14: agent.v1.ReadResult
-	(*WriteResult)(nil), // 15: agent.v1.WriteResult
-	(*ExecResult)(nil),  // 16: agent.v1.ExecResult
-	(*ToolArgs)(nil),    // 17: agent.v1.ToolArgs
-	(*ToolResult)(nil),  // 18: agent.v1.ToolResult
-	(*ToolBody)(nil),    // 19: agent.v1.ToolBody
-	(*Tool)(nil),        // 20: agent.v1.Tool
-	(*Text)(nil),        // 21: agent.v1.Text
-	(*Card)(nil),        // 22: agent.v1.Card
-	(*Update)(nil),      // 23: agent.v1.Update
-	(*Server)(nil),      // 24: agent.v1.Server
+	(AgentMode)(0),      // 0: agent.v1.AgentMode
+	(*Empty)(nil),       // 1: agent.v1.Empty
+	(*Parameter)(nil),   // 2: agent.v1.Parameter
+	(*Pick)(nil),        // 3: agent.v1.Pick
+	(*Model)(nil),       // 4: agent.v1.Model
+	(*User)(nil),        // 5: agent.v1.User
+	(*UserAction)(nil),  // 6: agent.v1.UserAction
+	(*Action)(nil),      // 7: agent.v1.Action
+	(*State)(nil),       // 8: agent.v1.State
+	(*Run)(nil),         // 9: agent.v1.Run
+	(*Client)(nil),      // 10: agent.v1.Client
+	(*Read)(nil),        // 11: agent.v1.Read
+	(*Write)(nil),       // 12: agent.v1.Write
+	(*Exec)(nil),        // 13: agent.v1.Exec
+	(*ReadOK)(nil),      // 14: agent.v1.ReadOK
+	(*ReadResult)(nil),  // 15: agent.v1.ReadResult
+	(*WriteResult)(nil), // 16: agent.v1.WriteResult
+	(*ExecResult)(nil),  // 17: agent.v1.ExecResult
+	(*ToolArgs)(nil),    // 18: agent.v1.ToolArgs
+	(*ToolResult)(nil),  // 19: agent.v1.ToolResult
+	(*ToolBody)(nil),    // 20: agent.v1.ToolBody
+	(*Tool)(nil),        // 21: agent.v1.Tool
+	(*Text)(nil),        // 22: agent.v1.Text
+	(*Card)(nil),        // 23: agent.v1.Card
+	(*Update)(nil),      // 24: agent.v1.Update
+	(*Server)(nil),      // 25: agent.v1.Server
 }
 var file_internal_agent_wire_av_classic_proto_depIdxs = []int32{
-	1,  // 0: agent.v1.Pick.parameters:type_name -> agent.v1.Parameter
-	4,  // 1: agent.v1.UserAction.user_message:type_name -> agent.v1.User
-	5,  // 2: agent.v1.Action.user_message_action:type_name -> agent.v1.UserAction
-	0,  // 3: agent.v1.Action.cancel_action:type_name -> agent.v1.Empty
-	7,  // 4: agent.v1.Run.conversation_state:type_name -> agent.v1.State
-	6,  // 5: agent.v1.Run.action:type_name -> agent.v1.Action
-	3,  // 6: agent.v1.Run.model_details:type_name -> agent.v1.Model
-	2,  // 7: agent.v1.Run.requested_model:type_name -> agent.v1.Pick
-	8,  // 8: agent.v1.Client.run_request:type_name -> agent.v1.Run
-	16, // 9: agent.v1.Client.exec_client_message:type_name -> agent.v1.ExecResult
-	6,  // 10: agent.v1.Client.conversation_action:type_name -> agent.v1.Action
-	0,  // 11: agent.v1.Client.client_heartbeat:type_name -> agent.v1.Empty
-	0,  // 12: agent.v1.Client.prewarm_request:type_name -> agent.v1.Empty
-	11, // 13: agent.v1.Exec.write_args:type_name -> agent.v1.Write
-	10, // 14: agent.v1.Exec.read_args:type_name -> agent.v1.Read
-	13, // 15: agent.v1.ReadResult.success:type_name -> agent.v1.ReadOK
-	0,  // 16: agent.v1.ReadResult.error:type_name -> agent.v1.Empty
-	0,  // 17: agent.v1.ReadResult.rejected:type_name -> agent.v1.Empty
-	0,  // 18: agent.v1.ReadResult.permission_denied:type_name -> agent.v1.Empty
-	0,  // 19: agent.v1.WriteResult.success:type_name -> agent.v1.Empty
-	0,  // 20: agent.v1.WriteResult.permission_denied:type_name -> agent.v1.Empty
-	0,  // 21: agent.v1.WriteResult.error:type_name -> agent.v1.Empty
-	0,  // 22: agent.v1.WriteResult.rejected:type_name -> agent.v1.Empty
-	15, // 23: agent.v1.ExecResult.write_result:type_name -> agent.v1.WriteResult
-	14, // 24: agent.v1.ExecResult.read_result:type_name -> agent.v1.ReadResult
-	0,  // 25: agent.v1.ToolResult.success:type_name -> agent.v1.Empty
-	0,  // 26: agent.v1.ToolResult.read_error:type_name -> agent.v1.Empty
-	0,  // 27: agent.v1.ToolResult.edit_rejected:type_name -> agent.v1.Empty
-	17, // 28: agent.v1.ToolBody.args:type_name -> agent.v1.ToolArgs
-	19, // 29: agent.v1.Tool.read_tool_call:type_name -> agent.v1.ToolBody
-	19, // 30: agent.v1.Tool.edit_tool_call:type_name -> agent.v1.ToolBody
-	21, // 31: agent.v1.Update.text_delta:type_name -> agent.v1.Text
-	22, // 32: agent.v1.Update.tool_call_started:type_name -> agent.v1.Card
-	22, // 33: agent.v1.Update.tool_call_completed:type_name -> agent.v1.Card
-	0,  // 34: agent.v1.Update.heartbeat:type_name -> agent.v1.Empty
-	0,  // 35: agent.v1.Update.turn_ended:type_name -> agent.v1.Empty
-	23, // 36: agent.v1.Server.interaction_update:type_name -> agent.v1.Update
-	12, // 37: agent.v1.Server.exec_server_message:type_name -> agent.v1.Exec
-	38, // [38:38] is the sub-list for method output_type
-	38, // [38:38] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	2,  // 0: agent.v1.Pick.parameters:type_name -> agent.v1.Parameter
+	0,  // 1: agent.v1.User.mode:type_name -> agent.v1.AgentMode
+	5,  // 2: agent.v1.UserAction.user_message:type_name -> agent.v1.User
+	6,  // 3: agent.v1.Action.user_message_action:type_name -> agent.v1.UserAction
+	1,  // 4: agent.v1.Action.cancel_action:type_name -> agent.v1.Empty
+	0,  // 5: agent.v1.State.mode:type_name -> agent.v1.AgentMode
+	8,  // 6: agent.v1.Run.conversation_state:type_name -> agent.v1.State
+	7,  // 7: agent.v1.Run.action:type_name -> agent.v1.Action
+	4,  // 8: agent.v1.Run.model_details:type_name -> agent.v1.Model
+	3,  // 9: agent.v1.Run.requested_model:type_name -> agent.v1.Pick
+	9,  // 10: agent.v1.Client.run_request:type_name -> agent.v1.Run
+	17, // 11: agent.v1.Client.exec_client_message:type_name -> agent.v1.ExecResult
+	7,  // 12: agent.v1.Client.conversation_action:type_name -> agent.v1.Action
+	1,  // 13: agent.v1.Client.client_heartbeat:type_name -> agent.v1.Empty
+	1,  // 14: agent.v1.Client.prewarm_request:type_name -> agent.v1.Empty
+	12, // 15: agent.v1.Exec.write_args:type_name -> agent.v1.Write
+	11, // 16: agent.v1.Exec.read_args:type_name -> agent.v1.Read
+	14, // 17: agent.v1.ReadResult.success:type_name -> agent.v1.ReadOK
+	1,  // 18: agent.v1.ReadResult.error:type_name -> agent.v1.Empty
+	1,  // 19: agent.v1.ReadResult.rejected:type_name -> agent.v1.Empty
+	1,  // 20: agent.v1.ReadResult.permission_denied:type_name -> agent.v1.Empty
+	1,  // 21: agent.v1.WriteResult.success:type_name -> agent.v1.Empty
+	1,  // 22: agent.v1.WriteResult.permission_denied:type_name -> agent.v1.Empty
+	1,  // 23: agent.v1.WriteResult.error:type_name -> agent.v1.Empty
+	1,  // 24: agent.v1.WriteResult.rejected:type_name -> agent.v1.Empty
+	16, // 25: agent.v1.ExecResult.write_result:type_name -> agent.v1.WriteResult
+	15, // 26: agent.v1.ExecResult.read_result:type_name -> agent.v1.ReadResult
+	1,  // 27: agent.v1.ToolResult.success:type_name -> agent.v1.Empty
+	1,  // 28: agent.v1.ToolResult.read_error:type_name -> agent.v1.Empty
+	1,  // 29: agent.v1.ToolResult.edit_rejected:type_name -> agent.v1.Empty
+	18, // 30: agent.v1.ToolBody.args:type_name -> agent.v1.ToolArgs
+	20, // 31: agent.v1.Tool.read_tool_call:type_name -> agent.v1.ToolBody
+	20, // 32: agent.v1.Tool.edit_tool_call:type_name -> agent.v1.ToolBody
+	22, // 33: agent.v1.Update.text_delta:type_name -> agent.v1.Text
+	23, // 34: agent.v1.Update.tool_call_started:type_name -> agent.v1.Card
+	23, // 35: agent.v1.Update.tool_call_completed:type_name -> agent.v1.Card
+	1,  // 36: agent.v1.Update.heartbeat:type_name -> agent.v1.Empty
+	1,  // 37: agent.v1.Update.turn_ended:type_name -> agent.v1.Empty
+	24, // 38: agent.v1.Server.interaction_update:type_name -> agent.v1.Update
+	13, // 39: agent.v1.Server.exec_server_message:type_name -> agent.v1.Exec
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_internal_agent_wire_av_classic_proto_init() }
@@ -1674,6 +1791,8 @@ func file_internal_agent_wire_av_classic_proto_init() {
 	if File_internal_agent_wire_av_classic_proto != nil {
 		return
 	}
+	file_internal_agent_wire_av_classic_proto_msgTypes[7].OneofWrappers = []any{}
+	file_internal_agent_wire_av_classic_proto_msgTypes[8].OneofWrappers = []any{}
 	file_internal_agent_wire_av_classic_proto_msgTypes[17].OneofWrappers = []any{}
 	file_internal_agent_wire_av_classic_proto_msgTypes[20].OneofWrappers = []any{}
 	type x struct{}
@@ -1681,13 +1800,14 @@ func file_internal_agent_wire_av_classic_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_agent_wire_av_classic_proto_rawDesc), len(file_internal_agent_wire_av_classic_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_internal_agent_wire_av_classic_proto_goTypes,
 		DependencyIndexes: file_internal_agent_wire_av_classic_proto_depIdxs,
+		EnumInfos:         file_internal_agent_wire_av_classic_proto_enumTypes,
 		MessageInfos:      file_internal_agent_wire_av_classic_proto_msgTypes,
 	}.Build()
 	File_internal_agent_wire_av_classic_proto = out.File

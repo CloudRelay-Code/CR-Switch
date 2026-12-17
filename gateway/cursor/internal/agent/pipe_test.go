@@ -20,8 +20,69 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/agent/wire/ai"
+	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/externalapi"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestStopDrainsCanceledObservation(t *testing.T) {
+	started := make(chan struct{})
+	s, f := testService(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		close(started)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+			t.Error("leaked upstream stream")
+		}
+	})
+	observed, release := make(chan struct{}), make(chan struct{})
+	s.handler = externalapi.NewHandler(nil, func(record externalapi.Observation) {
+		if record.Result != "canceled" || len(record.Attempts) != 1 {
+			t.Error("missing cancellation")
+		}
+		close(observed)
+		<-release
+	})
+	req := nativeQuestion()
+	req.ModelId = proto.String("auto")
+	finished := make(chan error, 1)
+	go func() { finished <- s.stream(t.Context(), req, func(*ai.InferenceStreamResponse) error { return nil }) }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("request never started")
+	}
+	stopped := make(chan struct{})
+	go func() { s.Close(); close(stopped) }()
+	select {
+	case <-observed:
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("missing observation")
+	}
+	select {
+	case <-stopped:
+		t.Error("stopped before the observation was written")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release)
+	<-stopped
+	if <-finished == nil || f.count.Load() != 1 {
+		t.Error("stop replayed or lost the cancellation")
+	}
+}
+
+func TestStoppedIsFinalPipeEvent(t *testing.T) {
+	var messages bytes.Buffer
+	b := bus{out: &messages}
+	if b.emit(frame{Kind: "stopped"}) != nil {
+		t.Fatal("missing stopped")
+	}
+	if b.notify("endTurn", map[string]string{"turn": "late"}) == nil || bytes.Contains(messages.Bytes(), []byte("endTurn")) {
+		t.Fatal("late frame emitted")
+	}
+}
 
 func TestBusMatchesReplyIDs(t *testing.T) {
 	r, w := io.Pipe()
@@ -177,16 +238,22 @@ func TestSupervisedTurn(t *testing.T) {
 				reply = Menu{Revision: 9, Control: "native", Rows: []Item{{ID: "alpha", Label: "First", Auto: true}}}
 			case "authorize":
 				var g struct {
-					Turn, Selection, Locked string
-					ChannelIDs              []string
-					Revision                int
+					Turn, Selection, Locked, Protocol string
+					ChannelIDs                        []string
+					Revision                          int
 				}
-				if json.Unmarshal(event.Data, &g) != nil || g.Turn == "" || g.Selection != "alpha" || g.Locked != "" || strings.Join(g.ChannelIDs, ",") != "alpha" || g.Revision != 9 {
+				if json.Unmarshal(event.Data, &g) != nil || g.Protocol != "inference" || g.Turn == "" || g.Selection != "alpha" || g.Locked != "" || strings.Join(g.ChannelIDs, ",") != "alpha" || g.Revision != 9 {
 					t.Error("incorrect approval")
 				}
 				turn = g.Turn
 				reply = map[string]any{"revision": 9, "policy": map[string]any{"enabled": true, "strategy": "manual"},
 					"routes": []any{map[string]any{"id": "alpha", "model": "agent", "enabled": true, "baseUrl": upstream.URL, "protocol": "chat", "upstreamModel": "mock", "slots": []any{map[string]string{"id": "primary", "key": "SYNTHETIC-PRIVATE"}}}}}
+			case "confirm":
+				var slot struct{ Turn, Candidate string }
+				if json.Unmarshal(event.Data, &slot) != nil || slot.Turn != turn || slot.Candidate != "alpha/primary" {
+					t.Error("incorrect slot check")
+				}
+				reply = true
 			case "observation":
 				var o struct {
 					Turn, Result string

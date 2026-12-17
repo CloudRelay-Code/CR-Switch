@@ -484,7 +484,13 @@ func convertedStream(w http.ResponseWriter, resp *http.Response, group, baseURL 
 	p := newProjection(group, baseURL, id, includeUsage, markToken, emit)
 	for {
 		ev, err := readSSE(reader)
+		if agentJSON(w, ev, group, &result) {
+			return result
+		}
 		if obj := rawObject(ev.data); obj != nil || ev.name == "error" {
+			if sink, ok := w.(*agentSink); ok && group == "responses" {
+				sink.observeResponse(ev.name, obj)
+			}
 			if status, failed := providerEnvelopeFailure(obj, ev.name); failed {
 				result.failEnvelope(status)
 				p.usage.observe(group, obj)

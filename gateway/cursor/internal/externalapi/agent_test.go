@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/config"
-	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/routing"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +11,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/config"
+	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/routing"
 )
+
+func testInvocation(send func(json.RawMessage) error) Invocation {
+	return Invocation{Confirm: func(string, string) bool { return true }, Send: send, Finish: func() error { return nil }}
+}
 
 func TestAgentFailover(t *testing.T) {
 	for _, tc := range []struct {
@@ -53,7 +58,7 @@ func TestAgentFailover(t *testing.T) {
 		turn := NewTurn(NewHandler(func() config.Snapshot { return s }, nil), tc.ch)
 		err := turn.Invoke(t.Context(), s, map[string]json.RawMessage{
 			"messages": json.RawMessage(`[{"role":"user","content":"synthetic"}]`),
-		}, func(json.RawMessage) error { return nil })
+		}, testInvocation(func(json.RawMessage) error { return nil }))
 		u.Close()
 		if (err == nil) != tc.ok || int(n.Load()) != tc.count {
 			t.Fatalf("%+v calls=%d err=%v", tc, n.Load(), err)
@@ -93,14 +98,14 @@ func TestAgentAutoLocksWinningSlotAcrossCalls(t *testing.T) {
 	turn := NewTurn(NewHandler(nil, func(o Observation) { obs = append(obs, o) }), "auto")
 	body := rawObject([]byte(matrixRequest))
 	send := func(json.RawMessage) error { return nil }
-	if err := turn.Invoke(t.Context(), s, body, send); err != nil {
+	if err := turn.Invoke(t.Context(), s, body, testInvocation(send)); err != nil {
 		t.Fatal(err)
 	}
 	id, locked := turn.Scope()
 	if id == "" || locked != "b/A" {
 		t.Fatal(id, locked)
 	}
-	if err := turn.Invoke(t.Context(), s, body, send); err == nil || strings.Contains(err.Error(), "private") {
+	if err := turn.Invoke(t.Context(), s, body, testInvocation(send)); err == nil || strings.Contains(err.Error(), "private") {
 		t.Fatal("tool continuation must fail closed")
 	}
 	mu.Lock()
@@ -130,7 +135,7 @@ func TestAgentProtocols(t *testing.T) {
 			s.Routes[0].Model = "agent"
 			turn := NewTurn(NewHandler(nil, nil), "provider")
 			var raw strings.Builder
-			err := turn.Invoke(t.Context(), s, rawObject([]byte(matrixRequest)), func(d json.RawMessage) error { raw.Write(d); return nil })
+			err := turn.Invoke(t.Context(), s, rawObject([]byte(matrixRequest)), testInvocation(func(d json.RawMessage) error { raw.Write(d); return nil }))
 			usage := turn.Usage()
 			if err != nil || n.Load() != 1 || !strings.Contains(raw.String(), "lookup") || usage.InputTokens == nil || usage.OutputTokens == nil {
 				t.Fatalf("got %v, %s, %+v", err, raw.String(), usage)
@@ -161,7 +166,7 @@ func TestAgentDoesNotReplayBufferedTools(t *testing.T) {
 			s := matrixSnap(u.URL, p)
 			s.Routes[0].Model = "agent"
 			turn := NewTurn(NewHandler(nil, nil), "auto")
-			_ = turn.Invoke(t.Context(), s, rawObject([]byte(matrixRequest)), func(json.RawMessage) error { return nil })
+			_ = turn.Invoke(t.Context(), s, rawObject([]byte(matrixRequest)), testInvocation(func(json.RawMessage) error { return nil }))
 			if _, lock := turn.Scope(); calls.Load() != 1 || lock == "" {
 				t.Errorf("%d calls lock=%s", calls.Load(), lock)
 			}
@@ -190,7 +195,7 @@ func TestAgentCancelAndRetryBound(t *testing.T) {
 		if tc.unsafe {
 			body["store"] = json.RawMessage("true")
 		}
-		err := turn.Invoke(ctx, s, body, func(json.RawMessage) error { return nil })
+		err := turn.Invoke(ctx, s, body, testInvocation(func(json.RawMessage) error { return nil }))
 		cancel()
 		u.Close()
 		if err == nil || calls.Load() != tc.want {
@@ -212,10 +217,10 @@ func TestAgentStandaloneSignatureIsPinned(t *testing.T) {
 	s.Routes[0].Model = "agent"
 	turn := NewTurn(NewHandler(nil, nil), "auto")
 	var delivered bool
-	err := turn.Invoke(t.Context(), s, rawObject([]byte(matrixRequest)), func(frame json.RawMessage) error {
+	err := turn.Invoke(t.Context(), s, rawObject([]byte(matrixRequest)), testInvocation(func(frame json.RawMessage) error {
 		delivered = strings.Contains(string(frame), "sig-example")
 		return nil
-	})
+	}))
 	if _, locked := turn.Scope(); err == nil || !delivered || n.Load() != 1 || locked != "provider/A" {
 		t.Fatalf("got %d calls with lock=%s delivered=%v err=%v", n.Load(), locked, delivered, err)
 	}

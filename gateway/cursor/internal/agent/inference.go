@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"math"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -18,7 +19,18 @@ type inferenceInput = ai.RunInferenceClientMessage
 type inferenceOutput = ai.RunInferenceServerMessage
 type inferenceSender = func(*ai.InferenceStreamResponse) error
 
+// A prewarmed connection can carry a real user turn later. Ignore auxiliary
+// model work without reserving the turn or authorizing a provider.
+func localInference(req *ai.InferenceStreamRequest) bool {
+	return req.GetInferenceReason() == ai.InferenceReason_INFERENCE_REASON_UNSPECIFIED &&
+		req.GetAutomationId() == "" && !req.GetAutomationConversationCall() &&
+		req.GetParentAgentToolCallId() == "" && req.GetSubagentType() == ""
+}
+
 func (s *Service) ready(ctx context.Context, run *ai.RunInferenceRunRequest) (*inferenceOutput, error) {
+	if run.GetSubagentTypeName() != "" || strings.EqualFold(run.GetAgentMode(), "multitask") || strings.EqualFold(run.GetTurnAgentMode(), "multitask") {
+		return nil, errDenied
+	}
 	menu, err := s.menu(ctx)
 	if err != nil {
 		return nil, err
@@ -74,28 +86,37 @@ func inferenceHeartbeat(seq uint64) *inferenceOutput {
 	return &inferenceOutput{Message: &ai.RunInferenceServerMessage_Heartbeat{Heartbeat: &ai.RunInferenceHeartbeat{ClientSeqAcked: seq}}}
 }
 
-// Both the handshake and the first InvokeModel may carry a selection. Never
-// reinterpret a concrete menu ID as Auto or silently replace it with another.
+// The picker can send "channel:effort" and then echo RunReady's base ID.
+// Preserve the full variant for strict menu validation. A concrete ID always
+// wins over an empty or Auto field, and distinct picks must never be merged.
+func mergeModelID(id, next string) (string, error) {
+	switch {
+	case next == "" || next == id:
+		return id, nil
+	case id == "" || id == "auto" || strings.HasPrefix(next, id+":"):
+		return next, nil
+	case next == "auto" || strings.HasPrefix(id, next+":"):
+		return id, nil
+	default:
+		return "", errSelection
+	}
+}
+
 func requestedModel(run *ai.RunInferenceRunRequest, req *ai.InferenceStreamRequest) (*ai.InferenceRequestedModel, error) {
 	if run.GetConversationId() != "" && req.GetConversationId() != "" && run.GetConversationId() != req.GetConversationId() {
 		return nil, errHistory
 	}
 	chosen := new(ai.InferenceRequestedModel)
 	for _, p := range []*ai.InferenceRequestedModel{run.GetRequestedModel(), req.GetRequestedModel(), {ModelId: req.GetModelId()}} {
-		id := p.GetModelId()
-		if id == "" {
+		if p.GetModelId() == "" {
 			continue
 		}
-		if chosen.ModelId == "" || chosen.ModelId == "auto" {
-			chosen = p
-			continue
+		id, err := mergeModelID(chosen.ModelId, p.GetModelId())
+		if err != nil {
+			return nil, err
 		}
-		if id != "auto" && id != chosen.ModelId {
-			return nil, errSelection
-		}
-		if id == chosen.ModelId && len(p.Parameters) > 0 {
-			chosen = p
-		}
+		chosen.ModelId = id
+		chosen.Parameters = append(chosen.Parameters, p.GetParameters()...)
 	}
 	return chosen, nil
 }
@@ -203,6 +224,13 @@ func (s *Service) serveInference(parent context.Context, in <-chan *inferenceInp
 				if len(active) >= 16 || len(completed)+len(active) >= 4096 {
 					return connect.NewError(connect.CodeResourceExhausted, errors.New("invocation_limit"))
 				}
+				if c.GetPurpose() != ai.RunInferenceInvocationPurpose_RUN_INFERENCE_INVOCATION_PURPOSE_UNSPECIFIED || !localInference(c.Request) {
+					completed[id] = true
+					if err := send(inferenceEnd(id, errDenied)); err != nil {
+						return rpcError(err)
+					}
+					continue
+				}
 				if c.DeltaBase != nil || c.CompressedRequest != nil {
 					return connect.NewError(connect.CodeUnimplemented, errors.New("full_request_required"))
 				}
@@ -232,7 +260,7 @@ func (s *Service) inferenceWorker(ctx context.Context, run *ai.RunInferenceRunRe
 			return
 		case job := <-work:
 			err := job.ctx.Err()
-			if err == nil && (failed || len(job.req.GetMessages()) == 0) {
+			if err == nil && (failed || len(job.req.GetMessages()) == 0 || g != nil && len(g.pending) == 0) {
 				err = errHistory
 			}
 			if id := job.req.GetConversationId(); id != "" {
@@ -241,11 +269,18 @@ func (s *Service) inferenceWorker(ctx context.Context, run *ai.RunInferenceRunRe
 				}
 				conversation = id
 			}
-			if id := job.req.GetTurnUnitId(); id != "" {
-				if unit != "" && unit != id {
-					err = errHistory
+			id := job.req.GetTurnUnitId()
+			if unit != "" && id != "" && unit != id {
+				err = errHistory
+			}
+			if err == nil {
+				turn := requestKey{conversation, "", inferenceUnit}
+				if unit == "" {
+					unit, turn.id = id, id
 				}
-				unit = id
+				s.mu.Lock()
+				err = s.reserveLocked(turn, requestKey{conversation, job.id, inferenceCall}, requestKey{conversation, job.req.GetInvocationId(), inferenceCall})
+				s.mu.Unlock()
 			}
 			if err == nil && g == nil {
 				var requested *ai.InferenceRequestedModel

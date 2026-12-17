@@ -29,11 +29,16 @@ type bus struct {
 	mu      sync.Mutex
 	out     io.Writer
 	done    <-chan struct{}
+	stopped bool
 }
 
 func (b *bus) emit(f frame) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.stopped {
+		return io.ErrClosedPipe
+	}
+	b.stopped = f.Kind == "stopped"
 	return json.NewEncoder(b.out).Encode(f)
 }
 func (b *bus) deliver(f frame) {

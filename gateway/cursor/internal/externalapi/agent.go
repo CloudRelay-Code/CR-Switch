@@ -24,6 +24,8 @@ type agentSink struct {
 	header                  http.Header
 	send                    func(json.RawMessage) error
 	started, done, toolSeen bool
+	finish                  string
+	refused                 bool
 }
 
 func (w *agentSink) Header() http.Header { return w.header }
@@ -45,12 +47,17 @@ func (w *agentSink) Write(p []byte) (int, error) {
 	// Provider signatures may be emitted in a standalone delta. The
 	// originating slot owns them just as it owns prior reasoning text.
 	business := nativeBusinessEvent("chat_completions", ev.name, obj)
-	if !business {
-		for _, choice := range rawArray(obj["choices"]) {
-			if rawString(rawObject(choice["delta"])["reasoning_signature"]) != "" {
-				business = true
-				break
-			}
+	for _, choice := range rawArray(obj["choices"]) {
+		delta := rawObject(choice["delta"])
+		business = business || rawString(delta["reasoning_signature"]) != ""
+		w.refused = w.refused || rawString(delta["refusal"]) != ""
+		w.toolSeen = w.toolSeen || len(rawArray(delta["tool_calls"])) != 0
+		reason := rawString(choice["finish_reason"])
+		if w.finish != "" && (business || reason != "") {
+			return 0, errors.New("after_terminal")
+		}
+		if reason != "" {
+			w.finish = reason
 		}
 	}
 	if business {
@@ -60,6 +67,65 @@ func (w *agentSink) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+// The final reason may be an otherwise empty delta. A complete JSON payload
+// alone does not authorize execution after truncation, refusal or filtering.
+func (w *agentSink) complete() bool {
+	return w.done && w.started && (!w.toolSeen || w.finish == "tool_calls" && !w.refused)
+}
+
+// Some endpoints respond to a streaming request with an ordinary 200 JSON
+// error. Treating it as a dropped connection would replay parameter errors.
+func agentJSON(w http.ResponseWriter, ev sseEvent, group string, result *callResult) bool {
+	if _, agent := w.(*agentSink); !agent || len(ev.data) != 0 || !bytes.HasPrefix(bytes.TrimSpace(ev.wire), []byte("{")) {
+		return false
+	}
+	obj := rawObject(ev.wire)
+	result.usage.observe(group, obj)
+	if status, failed := providerEnvelopeFailure(obj, ""); failed {
+		result.failEnvelope(status)
+	} else {
+		result.code = "invalid_upstream_response"
+	}
+	return true
+}
+
+// A Responses terminal can revoke a tool that was already projected as
+// partial Chat deltas. Reject the whole batch before returning it to Cursor.
+func (w *agentSink) observeResponse(name string, obj map[string]json.RawMessage) {
+	if t := rawString(obj["type"]); t != "" {
+		name = t
+	}
+	check := func(item map[string]json.RawMessage) {
+		if rawString(item["type"]) == "function_call" {
+			w.toolSeen = true
+			if status := rawString(item["status"]); status != "" && status != "completed" {
+				w.refused = true
+			}
+		}
+	}
+	switch name {
+	case "response.output_item.done":
+		check(rawObject(obj["item"]))
+	case "response.completed", "response.incomplete":
+		r := rawObject(obj["response"])
+		if status := rawString(r["status"]); name != "response.completed" || status != "" && status != "completed" {
+			w.refused = true
+		}
+		for _, item := range rawArray(r["output"]) {
+			check(item)
+		}
+	}
+}
+
+// Invocation keeps both boundaries inside the router's attempt. Confirm runs
+// after admission to the slot. Finish validates the entire batch before the
+// attempt can be observed as successful or pinned for a continuation.
+type Invocation struct {
+	Confirm func(turn, candidate string) bool
+	Send    func(json.RawMessage) error
+	Finish  func() error
 }
 
 // Turn holds only a per-turn ID, routing scope and the last usage. The
@@ -80,10 +146,10 @@ func (t *Turn) Scope() (string, string) {
 	defer t.mu.Unlock()
 	return t.id, t.locked
 }
-func (t *Turn) Invoke(ctx context.Context, s config.Snapshot, body map[string]json.RawMessage, send func(json.RawMessage) error) error {
+func (t *Turn) Invoke(ctx context.Context, s config.Snapshot, body map[string]json.RawMessage, stream Invocation) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.closed || body == nil || send == nil {
+	if t.closed || body == nil || stream.Send == nil || stream.Confirm == nil || stream.Finish == nil {
 		return errors.New("invalid_invocation")
 	}
 	t.usage = Usage{}
@@ -114,9 +180,15 @@ func (t *Turn) Invoke(ctx context.Context, s config.Snapshot, body map[string]js
 		return err
 	}
 	success := false
+	var validationErr error
 	code := "no_eligible_slot"
 	err = t.h.router.Run(ctx, plan, safe, func(c config.Candidate) model.Outcome {
-		w := &agentSink{header: make(http.Header), send: send}
+		if !stream.Confirm(t.id, c.ID()) || ctx.Err() != nil {
+			code = "grant_denied"
+			record.ErrorCode = code
+			return model.Outcome{}
+		}
+		w := &agentSink{header: make(http.Header), send: stream.Send}
 		w.header.Set("X-Request-ID", id)
 		begin := time.Now()
 		result := t.h.attempt(w, req, protocolChat, true, body, c, s.StreamIdleTimeout, begin)
@@ -128,7 +200,11 @@ func (t *Turn) Invoke(ctx context.Context, s config.Snapshot, body map[string]js
 		if emitted {
 			t.locked = c.ID()
 		}
-		success = ctx.Err() == nil && result.code == "" && w.done && w.started
+		success = ctx.Err() == nil && result.code == "" && w.complete()
+		if success {
+			validationErr = stream.Finish()
+			success = validationErr == nil
+		}
 		code = result.code
 		if !success && code == "" {
 			code = "invalid_stream"
@@ -154,6 +230,9 @@ func (t *Turn) Invoke(ctx context.Context, s config.Snapshot, body map[string]js
 	})
 	if err != nil {
 		return err
+	}
+	if validationErr != nil {
+		return validationErr
 	}
 	if !success {
 		return errors.New(code)

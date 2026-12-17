@@ -139,7 +139,9 @@ func start(parent context.Context, peer Peer, local http.Handler) (*instance, er
 		}
 		src, err := netip.ParseAddrPort(r.RemoteAddr)
 		dst := ln.Addr().(*net.TCPAddr)
-		if err != nil || !src.Addr().IsLoopback() || !peer(r.Context(), src.Port(), uint16(dst.Port)) {
+		// Both OS ownership queries match the exact IPv4 pair, including
+		// 127.0.0.1 as the source. A different loopback alias is a different socket.
+		if err != nil || src.Addr() != netip.AddrFrom4([4]byte{127, 0, 0, 1}) || !peer(r.Context(), src.Port(), uint16(dst.Port)) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}

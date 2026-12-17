@@ -54,6 +54,8 @@ func testService(t *testing.T, serve func(int, http.ResponseWriter, *http.Reques
 		switch kind {
 		case "catalog":
 			*out.(*Menu) = f.menu
+		case "confirm":
+			*out.(*bool) = true
 		case "authorize":
 			g := data.(map[string]any)
 			f.grants = append(f.grants, g)

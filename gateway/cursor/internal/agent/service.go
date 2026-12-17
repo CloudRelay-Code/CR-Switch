@@ -23,8 +23,9 @@ type Service struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	mu            sync.Mutex
+	inflight      sync.WaitGroup
 	streams       map[*grant]*streamState
-	seenStreams   map[streamKey]bool
+	seenRequests  map[requestKey]bool
 	conversations map[string]*conversation
 	uploads       map[string]*upload
 	finished      map[string]bool
@@ -42,10 +43,9 @@ func newService(ask Ask, emit func(string, any) error) *Service {
 func (s *Service) Close() {
 	s.cancel()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	clear(s.conversations)
 	s.historyBytes = 0
-	clear(s.seenStreams)
+	clear(s.seenRequests)
 	for id, u := range s.uploads {
 		s.dropUpload(id, u)
 	}
@@ -56,6 +56,10 @@ func (s *Service) Close() {
 		}
 		delete(s.streams, g)
 	}
+	s.mu.Unlock()
+	// The supervisor drains observations up to the stopped frame. A canceled
+	// provider call can still be serializing its final usage at this point.
+	s.inflight.Wait()
 }
 
 func (s *Service) linked(parent context.Context) (context.Context, context.CancelFunc) {
@@ -70,7 +74,7 @@ func codeOrNil(code string) any {
 		return nil
 	case "upstream_auth", "upstream_quota", "upstream_rate_limit", "upstream_unavailable", "upstream_rejected",
 		"invalid_stream", "no_eligible_slot", "stream_interrupted", "canceled", "upstream_timeout",
-		"invalid_upstream", "invalid_request", "invalid_upstream_response", "client_write_failed":
+		"invalid_upstream", "invalid_request", "invalid_upstream_response", "client_write_failed", "grant_denied":
 		return code
 	default:
 		return "unknown"
@@ -113,6 +117,7 @@ var errDenied = errors.New("grant_denied")
 
 type grant struct {
 	turn        *externalapi.Turn
+	protocol    string
 	revision    int64
 	selection   string
 	ids         []string
@@ -145,6 +150,7 @@ func (s *Service) begin(ctx context.Context, requested *ai.InferenceRequestedMod
 		return nil, err
 	}
 	g.effort = effort
+	g.protocol = "inference"
 	return g, nil
 }
 
@@ -159,7 +165,7 @@ func (s *Service) end(g *grant) {
 // binds a slot, the parent sends back only that slot, even after a menu edit.
 func (g *grant) snapshot(ctx context.Context, ask Ask) (config.Snapshot, error) {
 	turn, locked := g.turn.Scope()
-	request := map[string]any{"turn": turn, "revision": g.revision, "selection": g.selection, "channelIds": g.ids, "locked": locked}
+	request := map[string]any{"turn": turn, "protocol": g.protocol, "revision": g.revision, "selection": g.selection, "channelIds": g.ids, "locked": locked}
 	var snap config.Snapshot
 	if ctx.Err() != nil || ask(ctx, "authorize", request, &snap) != nil || snap.Revision != g.revision || len(snap.Routes) == 0 {
 		return config.Snapshot{}, errDenied
@@ -183,9 +189,14 @@ func (g *grant) snapshot(ctx context.Context, ask Ask) (config.Snapshot, error) 
 }
 
 func (s *Service) invoke(ctx context.Context, g *grant, req *ai.InferenceStreamRequest, d *delta) ([]*ai.InferenceToolCall, error) {
+	s.mu.Lock()
 	if s.ctx.Err() != nil {
+		s.mu.Unlock()
 		return nil, context.Canceled
 	}
+	s.inflight.Add(1)
+	s.mu.Unlock()
+	defer s.inflight.Done()
 	snap, err := g.snapshot(ctx, s.ask)
 	if err != nil {
 		return nil, err
@@ -215,12 +226,35 @@ func (s *Service) invoke(ctx context.Context, g *grant, req *ai.InferenceStreamR
 	for _, tool := range req.Tools {
 		d.allowed[tool.Name] = true
 	}
-	if err := g.turn.Invoke(ctx, snap, body, d.push); err != nil {
+	var calls []*ai.InferenceToolCall
+	denied := false
+	stream := externalapi.Invocation{
+		Send: d.push,
+		Confirm: func(turn, candidate string) bool {
+			var ok bool
+			request := map[string]string{"turn": turn, "candidate": candidate}
+			denied = s.ctx.Err() != nil || s.ask(ctx, "confirm", request, &ok) != nil || !ok
+			return !denied
+		},
+		Finish: func() error {
+			var err error
+			calls, err = g.finish(d)
+			return err
+		},
+	}
+	if err := g.turn.Invoke(ctx, snap, body, stream); err != nil {
+		if denied && ctx.Err() == nil {
+			return nil, errDenied
+		}
 		return nil, err
 	}
 	if ctx.Err() != nil || s.ctx.Err() != nil {
 		return nil, context.Canceled
 	}
+	return calls, nil
+}
+
+func (g *grant) finish(d *delta) ([]*ai.InferenceToolCall, error) {
 	calls, err := d.finish()
 	if err != nil {
 		return nil, err

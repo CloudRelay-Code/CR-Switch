@@ -38,8 +38,128 @@ func TestClassicTool(t *testing.T) {
 
 func classicRun(id string) *av.Client {
 	return &av.Client{RunRequest: &av.Run{RunId: id, ConversationId: "session", RequestedModel: &av.Pick{ModelId: "A"},
-		Action: &av.Action{UserMessageAction: &av.UserAction{UserMessage: &av.User{Text: "local question"}}}}}
+		Action: &av.Action{UserMessageAction: &av.UserAction{UserMessage: &av.User{Text: "local question", Mode: av.AgentMode_AGENT_MODE_AGENT}}}}}
 }
+
+func TestClassicLimitsFileToolsToTheCurrentMode(t *testing.T) {
+	// Wire numbers come from agent.v1.UserMessage.mode (4) and
+	// ConversationStateStructure.mode (10) on the desktop.
+	for _, tc := range []struct {
+		name        string
+		user, state byte
+		write       bool
+	}{
+		{"agent", 1, 0, true},
+		{"agent from state", 0, 1, true},
+		{"ask overrides agent", 2, 1, false},
+		{"plan", 3, 0, false},
+		{"ask from state", 0, 2, false},
+		{"unspecified", 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, f := testService(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				if !bytes.Contains(body, []byte(`"name":"Read"`)) || bytes.Contains(body, []byte(`"name":"Write"`)) != tc.write {
+					t.Error("wrong file tool list for mode")
+				}
+				nativeResponse(w)
+			})
+			req := classicRun("mode")
+			run := req.RunRequest
+			run.ConversationState = &av.State{}
+			merge := proto.UnmarshalOptions{Merge: true}
+			if merge.Unmarshal([]byte{0x20, tc.user}, run.Action.UserMessageAction.UserMessage) != nil ||
+				merge.Unmarshal([]byte{0x50, tc.state}, run.ConversationState) != nil {
+				t.Fatal("invalid mode fixture")
+			}
+			in := make(chan *av.Client, 1)
+			in <- req
+			close(in)
+			if err := s.serveClassic(t.Context(), in, func(*av.Server) error { return nil }); err != nil || f.count.Load() != 1 {
+				t.Fatalf("lost text call: %v", err)
+			}
+		})
+	}
+}
+
+func TestClassicHonorsConcreteSelectionAcrossBothFields(t *testing.T) {
+	for _, tc := range []struct{ pick, detail, want string }{
+		{"auto", "B", "B"}, {"", "A", "A"}, {"A", "auto", "A"}, {"A:high", "A", "A"},
+		{"auto", "removed", ""}, {"B", "removed", ""}, {"A", "B", ""}, {"A:high", "A:low", ""},
+	} {
+		t.Run(tc.pick+"-"+tc.detail, func(t *testing.T) {
+			s, f := testService(t, nil)
+			req := classicRun("choice")
+			req.RunRequest.RequestedModel.ModelId = tc.pick
+			req.RunRequest.ModelDetails = &av.Model{ModelId: tc.detail}
+			in := make(chan *av.Client, 1)
+			in <- req
+			close(in)
+			err := s.serveClassic(t.Context(), in, func(*av.Server) error { return nil })
+			if tc.want == "" {
+				if err == nil || f.count.Load() != 0 || len(f.grants) != 0 {
+					t.Fatal("conflicting or stale selection authorized")
+				}
+			} else if err != nil || f.count.Load() != 1 || len(f.grants) != 1 || f.grants[0]["selection"] != tc.want {
+				t.Fatalf("lost concrete model selection: %v", err)
+			}
+		})
+	}
+}
+
+func TestClassicRejectsDelegatedTasksBeforeAuthorization(t *testing.T) {
+	for _, delegated := range []bool{true, false} {
+		s, f := testService(t, nil)
+		req := classicRun("delegated")
+		// AgentRunRequest.subagent_type_name (#11) or UserMessage.mode=MULTITASK.
+		msg, data := proto.Message(req.RunRequest), []byte{0x5a, 3, 'a', 'u', 'x'}
+		if !delegated {
+			msg, data = req.RunRequest.Action.UserMessageAction.UserMessage, []byte{0x20, 7}
+		}
+		if err := (proto.UnmarshalOptions{Merge: true}).Unmarshal(data, msg); err != nil {
+			t.Fatal(err)
+		}
+		in := make(chan *av.Client, 1)
+		in <- req
+		close(in)
+		if err := s.serveClassic(t.Context(), in, func(*av.Server) error { return nil }); err == nil || len(f.grants) != 0 || f.count.Load() != 0 {
+			t.Errorf("authorized delegated task (subagent=%t)", delegated)
+		}
+	}
+}
+
+func TestClassicReconnectRejectsReusedRunOrUserMessage(t *testing.T) {
+	for _, tc := range []struct{ name, conversation, run, nextRun, message string }{
+		{"absent conversation", "", "same", "same", ""},
+		{"absent run", "chat", "", "", "msg"},
+		{"new run ID", "chat", "one", "two", "msg"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, f := testService(t, nil)
+			call := func(id string) error {
+				req := classicRun(id)
+				req.RunRequest.ConversationId = tc.conversation
+				if tc.message != "" {
+					data := append([]byte{0x12, byte(len(tc.message))}, tc.message...) // UserMessage.message_id
+					if err := (proto.UnmarshalOptions{Merge: true}).Unmarshal(data, req.RunRequest.Action.UserMessageAction.UserMessage); err != nil {
+						t.Fatal(err)
+					}
+				}
+				in := make(chan *av.Client, 1)
+				in <- req
+				close(in)
+				return s.serveClassic(t.Context(), in, func(*av.Server) error { return nil })
+			}
+			if err := call(tc.run); err != nil {
+				t.Fatal(err)
+			}
+			if call(tc.nextRun) == nil || f.count.Load() != 1 || len(f.grants) != 1 {
+				t.Fatal("replayed legacy user action")
+			}
+		})
+	}
+}
+
 func readResult(x *av.Exec) *av.Client {
 	return &av.Client{ExecClientMessage: &av.ExecResult{Id: x.Id, ExecId: x.ExecId, ReadResult: &av.ReadResult{Success: &av.ReadOK{Path: "file.txt", Content: "SYNTHETIC-PRIVATE"}}}}
 }
@@ -136,6 +256,11 @@ data: [DONE]
 	}
 	if f.count.Load() != 4 || len(f.ended) != 2 || f.ended[0] == f.ended[1] {
 		t.Fatal("turn boundaries")
+	}
+	for _, g := range f.grants {
+		if g["protocol"] != "classic" {
+			t.Fatal("classic call was authorized as another protocol")
+		}
 	}
 	in <- next
 	if err := s.serveClassic(ctx, in, send); err == nil || f.count.Load() != 4 {
