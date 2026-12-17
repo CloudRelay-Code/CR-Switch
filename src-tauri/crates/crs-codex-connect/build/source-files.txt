@@ -314,6 +314,9 @@ docs/release-notes/v4.0.52-zh.md
 docs/release-notes/v4.0.53-en.md
 docs/release-notes/v4.0.53-ja.md
 docs/release-notes/v4.0.53-zh.md
+docs/release-notes/v4.0.54-en.md
+docs/release-notes/v4.0.54-ja.md
+docs/release-notes/v4.0.54-zh.md
 docs/release-notes/v4.0.6-en.md
 docs/release-notes/v4.0.6-ja.md
 docs/release-notes/v4.0.6-zh.md
@@ -1366,6 +1369,7 @@ src/components/cloudrelay/CloudRelayGroupDialog.tsx
 src/components/cloudrelay/CloudRelayKeyBadges.tsx
 src/components/cloudrelay/CloudRelayLoginDialog.tsx
 src/components/cloudrelay/CloudRelayPage.tsx
+src/components/cloudrelay/CloudRelayRechargeDialog.tsx
 src/components/cloudrelay/CloudRelayStart.tsx
 src/components/cloudrelay/ProviderKeyPicker.tsx
 src/components/cloudrelay/console/AccountHub.tsx
@@ -2153,6 +2157,7 @@ src/whats-new/4.0.5.json
 src/whats-new/4.0.51.json
 src/whats-new/4.0.52.json
 src/whats-new/4.0.53.json
+src/whats-new/4.0.54.json
 src/whats-new/4.0.6.json
 src/whats-new/4.0.7.json
 src/whats-new/4.0.8.json
