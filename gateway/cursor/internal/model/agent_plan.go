@@ -2,6 +2,7 @@ package model
 
 import (
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/config"
+	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/modelcontext"
 	"github.com/CloudRelay-Code/CR-Switch/gateway/cursor/internal/routing"
 )
 
@@ -11,6 +12,9 @@ func (r *Router) AgentPlan(s config.Snapshot, q routing.Request, channel, locked
 	rows := make([]config.Route, 0, len(s.Routes))
 	for _, row := range s.Routes {
 		if channel == "auto" || row.ID == channel {
+			if row.Metrics == nil {
+				row.Metrics = agentMetrics(row)
+			}
 			rows = append(rows, row)
 		}
 	}
@@ -44,4 +48,25 @@ func (r *Router) AgentPlan(s config.Snapshot, q routing.Request, channel, locked
 		p.Candidates = append(p.Candidates, grouped[id]...)
 	}
 	return p
+}
+
+func agentMetrics(r config.Route) *routing.CandidateInput {
+	c := modelcontext.Capabilities(r.UpstreamModel)
+	if c == nil || c.Source == "family_estimate" {
+		return nil
+	}
+	caps := []string{r.Provider()}
+	if c.SupportsTools {
+		caps = append(caps, "tools")
+	}
+	if c.SupportsVision {
+		caps = append(caps, "vision")
+	}
+	if c.SupportsThinking {
+		caps = append(caps, "thinking")
+	}
+	if c.SupportsAudio {
+		caps = append(caps, "audio")
+	}
+	return &routing.CandidateInput{Available: true, Capabilities: caps}
 }

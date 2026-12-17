@@ -31,3 +31,15 @@ func TestAgentOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentRejectsUnsupportedCapability(t *testing.T) {
+	s := config.Snapshot{Revision: 1, Policy: routing.Policy{Enabled: true, Strategy: "manual"}}
+	for _, name := range []string{"deepseek-v4-flash", "custom-unknown"} {
+		s.Routes = append(s.Routes, config.Route{ID: name, UpstreamModel: name, Model: "agent", Enabled: true, Protocol: "chat", Slots: []config.Slot{{ID: "primary", Key: "fake"}}})
+	}
+	q := routing.Request{Requirements: []routing.Requirement{{Capability: "vision", Required: true}}}
+	var r Router
+	if got := r.AgentPlan(s, q, "auto", "").Candidates; len(got) != 1 || got[0].Route.ID != "custom-unknown" {
+		t.Fatalf("wanted only unknown-compatible route, got %d", len(got))
+	}
+}
