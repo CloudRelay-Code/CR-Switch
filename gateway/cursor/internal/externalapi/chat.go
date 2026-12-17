@@ -498,6 +498,13 @@ func convertedStream(w http.ResponseWriter, resp *http.Response, group, baseURL 
 		if processErr := p.consume(ev); processErr != nil {
 			err = processErr
 		}
+		// A tool may be buffered before its ID or arguments arrive. The
+		// desktop bridge must not switch providers past this boundary.
+		if len(p.toolOrder) != 0 {
+			if sink, ok := w.(*agentSink); ok {
+				sink.toolSeen = true
+			}
+		}
 		result.usage = p.usage
 		if errors.Is(err, io.EOF) && group == "messages" && p.messageBoundary.complete() {
 			p.terminal = true
