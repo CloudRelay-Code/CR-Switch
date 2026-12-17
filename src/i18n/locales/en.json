@@ -4619,6 +4619,7 @@
       "permissionNotice": "Your operating system may ask you to authorize the installation.",
       "linuxDependencies": "APT may download missing dependencies from the repositories configured on your system.",
       "claudeApt": "The official Claude package registers its APT update repository by default and respects an existing setting that disables it.",
+      "downloadComplete": "Download complete",
       "phase": {
         "queued": "Queued",
         "downloading": "Downloading the package",

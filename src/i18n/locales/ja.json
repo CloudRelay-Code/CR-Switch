@@ -4619,6 +4619,7 @@
       "permissionNotice": "インストール時に OS が許可を求めることがあります。",
       "linuxDependencies": "不足している依存パッケージは、APT がシステムに設定されたリポジトリから取得します。",
       "claudeApt": "Claude の公式パッケージは既定で APT 更新用リポジトリを登録します。すでに無効化している場合は、その設定が維持されます。",
+      "downloadComplete": "ダウンロード完了",
       "phase": {
         "queued": "待機中",
         "downloading": "パッケージをダウンロード中",

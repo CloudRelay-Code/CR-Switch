@@ -4573,6 +4573,7 @@
       "permissionNotice": "İşletim sisteminiz yükleme izni isteyebilir.",
       "linuxDependencies": "APT eksik bağımlılıkları sisteminizde yapılandırılmış depolardan indirebilir.",
       "claudeApt": "Claude'un resmî paketi varsayılan olarak kendi APT güncelleme deposunu kaydeder ve bu depoyu devre dışı bırakan mevcut ayarı korur.",
+      "downloadComplete": "İndirme tamamlandı",
       "phase": {
         "queued": "Sırada",
         "downloading": "Paket indiriliyor",

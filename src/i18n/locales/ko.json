@@ -4619,6 +4619,7 @@
       "permissionNotice": "운영 체제에서 설치 권한을 요청할 수 있습니다.",
       "linuxDependencies": "누락된 의존 패키지는 APT가 시스템에 설정된 저장소에서 다운로드할 수 있습니다.",
       "claudeApt": "Claude 공식 패키지는 기본적으로 APT 업데이트 저장소를 등록하며, 기존에 이 저장소를 비활성화한 설정을 유지합니다.",
+      "downloadComplete": "다운로드 완료",
       "phase": {
         "queued": "대기열에 추가됨",
         "downloading": "패키지 다운로드 중",

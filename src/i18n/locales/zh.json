@@ -4619,6 +4619,7 @@
       "permissionNotice": "系统可能会弹窗请求安装权限。",
       "linuxDependencies": "缺少的系统依赖由 APT 从本机已配置的软件源下载。",
       "claudeApt": "Claude 官方软件包默认注册其 APT 更新源，并保留已有的禁用设置。",
+      "downloadComplete": "下载完成",
       "phase": {
         "queued": "已排队",
         "downloading": "正在下载安装包",

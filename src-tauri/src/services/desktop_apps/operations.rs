@@ -130,8 +130,11 @@ impl Tracker {
         self.sequence += 1;
         old.phase = phase;
         old.sequence = self.sequence;
-        old.received = received;
-        old.total = total;
+        // Keep the last byte count through phases that only report status.
+        if phase == Phase::Downloading || total.is_some() {
+            old.received = received;
+            old.total = total;
+        }
         old.message = message;
         if !phase.active() {
             self.waiters.remove(token);
@@ -732,6 +735,30 @@ mod tests {
             .change(id, &first.id, Phase::Completed, 0, None, None)
             .is_none());
     }
+
+    #[test]
+    fn download_progress_survives_installation_checks_and_resets_on_fallback() {
+        let mut state = Tracker::default();
+        let id = DesktopAppId::ChatgptDesktop;
+        let op = state.begin(id, None).unwrap();
+        state.change(id, &op.id, Phase::Downloading, 10, Some(10), None);
+        let waiting = state
+            .change(id, &op.id, Phase::AwaitingExit, 0, None, None)
+            .unwrap();
+        assert_eq!((waiting.received, waiting.total), (10, Some(10)));
+
+        let fallback = state
+            .change(id, &op.id, Phase::Downloading, 0, Some(40), None)
+            .unwrap();
+        assert_eq!((fallback.received, fallback.total), (0, Some(40)));
+        state.change(id, &op.id, Phase::Verifying, 40, Some(40), None);
+
+        for phase in [Phase::Rechecking, Phase::Completed] {
+            let status = state.change(id, &op.id, phase, 0, None, None).unwrap();
+            assert_eq!((status.received, status.total), (40, Some(40)));
+        }
+    }
+
     #[test]
     fn codex_launch_and_update_exclude_each_other_until_completion() {
         let mut state = Tracker::default();

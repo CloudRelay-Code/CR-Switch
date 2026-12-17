@@ -4619,6 +4619,7 @@
       "permissionNotice": "作業系統可能會要求您授予安裝權限。",
       "linuxDependencies": "APT 會從本機設定的軟體來源下載缺少的相依套件。",
       "claudeApt": "Claude 官方套件預設會註冊其 APT 更新來源，並保留既有的停用設定。",
+      "downloadComplete": "下載完成",
       "phase": {
         "queued": "已加入佇列",
         "downloading": "正在下載安裝套件",

@@ -89,28 +89,61 @@ function OperationDetails({
   name: string;
   checking: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const phase =
     operation.phase === "completed" && checking
       ? "rechecking"
       : operation.phase;
   const downloading = phase === "downloading";
+  const total = operation.total || undefined;
+  const received = total
+    ? Math.min(operation.received, total)
+    : operation.received;
+  const downloaded = total !== undefined && received === total;
+  const showProgress =
+    downloading ||
+    (downloaded &&
+      (phase === "rechecking" || isDesktopActionActive(operation)));
+  const percent = total
+    ? new Intl.NumberFormat(i18n.language, { style: "percent" }).format(
+        Math.floor((received * 100) / total) / 100,
+      )
+    : null;
+
   return (
-    <div className="space-y-1 text-caption text-fg-2">
-      <div role="status">{t(`appsPage.desktop.phase.${phase}`, { name })}</div>
-      {downloading && (
-        <div className="flex items-center gap-2">
-          <progress
-            className="h-1.5 w-28 accent-current"
-            aria-label={t("appsPage.desktop.phase.downloading")}
-            value={operation.total ? operation.received : undefined}
-            max={operation.total ?? undefined}
-          />
-          <span className="font-mono tabular-nums">
-            {formatBytes(operation.received)}
-            {operation.total ? ` / ${formatBytes(operation.total)}` : ""}
-          </span>
+    <div className="max-w-lg space-y-1.5 text-caption text-fg-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div role="status">
+          {t(`appsPage.desktop.phase.${phase}`, { name })}
         </div>
+        {showProgress && (
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            {!downloading && (
+              <span>{t("appsPage.desktop.downloadComplete")}</span>
+            )}
+            <span className="whitespace-nowrap font-mono tabular-nums">
+              {formatBytes(received)}
+              {total ? ` / ${formatBytes(total)}` : ""}
+            </span>
+            {percent && (
+              <span className="font-mono font-medium tabular-nums text-fg-1">
+                {percent}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+      {showProgress && (
+        <progress
+          className="desktop-download-progress block h-2.5 w-full accent-primary"
+          aria-label={t(
+            downloading
+              ? "appsPage.desktop.phase.downloading"
+              : "appsPage.desktop.downloadComplete",
+          )}
+          value={total ? received : undefined}
+          max={total}
+        />
       )}
       {operation.message && (
         <div className="break-words">{operation.message}</div>
@@ -292,6 +325,8 @@ export function DesktopAppRow({
     localVersion = t("appsPage.installsFound", { count: installations.length });
   } else if (localError) {
     localVersion = t("appsPage.desktop.localUnknown");
+  } else if (active || state.recheckingLocal) {
+    localVersion = null;
   } else if (!status) {
     localVersion = (
       <Loader2

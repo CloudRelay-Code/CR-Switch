@@ -507,14 +507,31 @@ describe("Apps desktop clients", () => {
         desktopOperation("downloading", 2, { received: 1024, total: 4096 }),
       ),
     );
-    expect(desktopRow(chatgpt).getByRole("progressbar")).toHaveAttribute(
-      "value",
-      "1024",
-    );
+    const downloading = desktopRow(chatgpt).getByRole("progressbar", {
+      name: "appsPage.desktop.phase.downloading",
+    });
+    expect(downloading).toHaveAttribute("value", "1024");
+    expect(downloading).toHaveAttribute("max", "4096");
+    expect(
+      desktopRow(chatgpt).getByText("1.0 KB / 4.0 KB"),
+    ).toBeInTheDocument();
+    expect(desktopRow(chatgpt).getByText("25%")).toBeInTheDocument();
+
+    const fullDownload = { received: 4096, total: 4096 };
     act(() =>
       emitTauriEvent(
         "desktop-app-progress",
-        desktopOperation("awaitingExit", 3),
+        desktopOperation("verifying", 3, fullDownload),
+      ),
+    );
+    expect(
+      desktopRow(chatgpt).getByText("appsPage.desktop.phase.verifying"),
+    ).toBeInTheDocument();
+    expect(desktopRow(chatgpt).getByText("100%")).toBeInTheDocument();
+    act(() =>
+      emitTauriEvent(
+        "desktop-app-progress",
+        desktopOperation("awaitingExit", 4, fullDownload),
       ),
     );
     fireEvent.click(
@@ -530,18 +547,32 @@ describe("Apps desktop clients", () => {
     ).toBeInTheDocument();
     expect(desktopRow(chatgpt).getByText("7.1.0")).toBeInTheDocument();
     act(() =>
-      emitTauriEvent("desktop-app-progress", desktopOperation("rechecking", 4)),
+      emitTauriEvent(
+        "desktop-app-progress",
+        desktopOperation("rechecking", 5, fullDownload),
+      ),
     );
+    expect(
+      desktopRow(chatgpt).getByText("appsPage.desktop.phase.rechecking"),
+    ).toBeInTheDocument();
+    expect(
+      desktopRow(chatgpt).getByRole("progressbar", {
+        name: "appsPage.desktop.downloadComplete",
+      }),
+    ).toHaveAttribute("value", "4096");
     expect(
       desktopRow(chatgpt).queryByText("appsPage.desktop.phase.completed"),
     ).toBeNull();
     statuses[chatgpt] = desktopStatus(chatgpt, {
       installations: [desktopInstallation("native", { version: "7.2.0" })],
       remoteVersions: { native: "7.2.0" },
-      operation: desktopOperation("completed", 5),
+      operation: desktopOperation("completed", 6, fullDownload),
     });
     act(() =>
-      emitTauriEvent("desktop-app-progress", desktopOperation("completed", 5)),
+      emitTauriEvent(
+        "desktop-app-progress",
+        desktopOperation("completed", 6, fullDownload),
+      ),
     );
     await waitFor(() =>
       expect(desktopRow(chatgpt).getByText("7.2.0")).toBeInTheDocument(),
@@ -549,6 +580,27 @@ describe("Apps desktop clients", () => {
     expect(
       desktopRow(chatgpt).getByText("appsPage.desktop.upToDate"),
     ).toBeInTheDocument();
+    expect(desktopRow(chatgpt).queryByRole("progressbar")).toBeNull();
+  });
+
+  it("restores a finished download while checking a fresh installation", async () => {
+    statuses[chatgpt] = desktopStatus(chatgpt, {
+      operation: desktopOperation("rechecking", 8, {
+        received: 4096,
+        total: 4096,
+      }),
+    });
+    await renderApps();
+    const row = desktopRow(chatgpt);
+    expect(
+      row.getByText("appsPage.desktop.phase.rechecking"),
+    ).toBeInTheDocument();
+    expect(
+      row.getByRole("progressbar", {
+        name: "appsPage.desktop.downloadComplete",
+      }),
+    ).toHaveAttribute("value", "4096");
+    expect(row.queryByText("common.notInstalled")).toBeNull();
   });
 
   it.each(["failed", "cancelled"] as const)(

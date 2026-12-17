@@ -4619,6 +4619,7 @@
       "permissionNotice": "Das Betriebssystem kann Ihre Zustimmung zur Installation anfordern.",
       "linuxDependencies": "APT kann fehlende Abhängigkeiten aus den auf Ihrem System eingerichteten Paketquellen laden.",
       "claudeApt": "Das offizielle Claude-Paket richtet standardmäßig seine APT-Updatequelle ein. Eine vorhandene Einstellung, die diese Quelle deaktiviert, bleibt erhalten.",
+      "downloadComplete": "Download abgeschlossen",
       "phase": {
         "queued": "In der Warteschlange",
         "downloading": "Paket wird heruntergeladen",
