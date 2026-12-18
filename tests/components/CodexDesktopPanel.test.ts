@@ -129,9 +129,7 @@ it("shows the CloudRelay public entry and pairs over it from the remote page", a
   expect(
     within(panel).getByText(/^CloudRelay 公网/, { selector: "figcaption" }),
   ).toBeTruthy();
-  expect(
-    within(panel).getByRole("button", { name: "重新生成" }),
-  ).toBeTruthy();
+  expect(within(panel).getByRole("button", { name: "重新生成" })).toBeTruthy();
   fireEvent.click(
     within(panel).getByRole("switch", { name: "通过CloudRelay公网访问" }),
   );
