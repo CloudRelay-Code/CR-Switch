@@ -9,8 +9,8 @@ use async_trait::async_trait;
 use crs_codex_connect::remote_control::relay::RelayCredentials;
 use tauri::Manager;
 
-use crate::AppState;
 use crate::services::cloudrelay::{CloudRelayError, CloudRelayService};
+use crate::AppState;
 
 pub(crate) struct CloudRelayCredentials {
     app: tauri::AppHandle,
@@ -19,20 +19,24 @@ pub(crate) struct CloudRelayCredentials {
 impl CloudRelayCredentials {
     /// 在应用启动时调用：把手头的 CloudRelay 服务交给隧道客户端。
     pub(crate) fn install(app: &tauri::AppHandle) {
-        crs_codex_connect::remote_control::relay::configure_relay_credentials(Some(Arc::new(Self {
-            app: app.clone(),
-        })));
+        crs_codex_connect::remote_control::relay::configure_relay_credentials(Some(Arc::new(
+            Self { app: app.clone() },
+        )));
     }
 
     fn service(&self) -> Option<Arc<CloudRelayService>> {
-        self.app.try_state::<AppState>().map(|state| state.cloudrelay.clone())
+        self.app
+            .try_state::<AppState>()
+            .map(|state| state.cloudrelay.clone())
     }
 }
 
 #[async_trait]
 impl RelayCredentials for CloudRelayCredentials {
     async fn access_token(&self) -> anyhow::Result<String> {
-        let service = self.service().ok_or_else(|| anyhow::anyhow!("CR-Switch 尚未就绪"))?;
+        let service = self
+            .service()
+            .ok_or_else(|| anyhow::anyhow!("CR-Switch 尚未就绪"))?;
         service
             .current_access_token()
             .await
@@ -40,7 +44,9 @@ impl RelayCredentials for CloudRelayCredentials {
     }
 
     async fn refresh(&self) -> anyhow::Result<()> {
-        let service = self.service().ok_or_else(|| anyhow::anyhow!("CR-Switch 尚未就绪"))?;
+        let service = self
+            .service()
+            .ok_or_else(|| anyhow::anyhow!("CR-Switch 尚未就绪"))?;
         // 必须真的换一枚：relay 已经拒过一次，再拿同一枚去连只是重复一次 401。
         // current_access_token() 在令牌尚未临近过期时原样返回，等于什么都没做。
         service

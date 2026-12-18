@@ -520,8 +520,15 @@ impl CloudRelayService {
         let refresh_gate = self.refresh_gate.lock().await;
         let (revision, access, expires_soon) = {
             let state = self.state();
-            let session = state.session.as_ref().ok_or(CloudRelayError::SessionExpired)?;
-            (state.revision, session.access.clone(), session.expires_soon())
+            let session = state
+                .session
+                .as_ref()
+                .ok_or(CloudRelayError::SessionExpired)?;
+            (
+                state.revision,
+                session.access.clone(),
+                session.expires_soon(),
+            )
         };
         drop(refresh_gate);
         if expires_soon {
@@ -539,7 +546,10 @@ impl CloudRelayService {
         self.restore().await;
         let (revision, previous) = {
             let state = self.state();
-            let session = state.session.as_ref().ok_or(CloudRelayError::SessionExpired)?;
+            let session = state
+                .session
+                .as_ref()
+                .ok_or(CloudRelayError::SessionExpired)?;
             (state.revision, session.access.clone())
         };
         self.refresh_access(revision, &previous).await
