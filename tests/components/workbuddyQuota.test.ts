@@ -243,4 +243,15 @@ describe("workbuddyExpiryLine", () => {
       clock.mockRestore();
     }
   });
+
+  it("hides the expiry row in the auth center once all dated credits expire", () => {
+    const past = [
+      { credits: 10, expiresAt: Date.now() - DAY },
+      { credits: 120, expiresAt: null },
+    ];
+    const state = workbuddyQuotaState(t, withExpiries(past), false, "en");
+    expect(
+      state?.kind === "rows" && state.rows.map((row) => row.label),
+    ).toEqual(["体验版"]);
+  });
 });

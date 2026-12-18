@@ -484,7 +484,13 @@ func convertedStream(w http.ResponseWriter, resp *http.Response, group, baseURL 
 	p := newProjection(group, baseURL, id, includeUsage, markToken, emit)
 	for {
 		ev, err := readSSE(reader)
+		if agentJSON(w, ev, group, &result) {
+			return result
+		}
 		if obj := rawObject(ev.data); obj != nil || ev.name == "error" {
+			if sink, ok := w.(*agentSink); ok && group == "responses" {
+				sink.observeResponse(ev.name, obj)
+			}
 			if status, failed := providerEnvelopeFailure(obj, ev.name); failed {
 				result.failEnvelope(status)
 				p.usage.observe(group, obj)
@@ -497,6 +503,13 @@ func convertedStream(w http.ResponseWriter, resp *http.Response, group, baseURL 
 		}
 		if processErr := p.consume(ev); processErr != nil {
 			err = processErr
+		}
+		// A tool may be buffered before its ID or arguments arrive. The
+		// desktop bridge must not switch providers past this boundary.
+		if len(p.toolOrder) != 0 {
+			if sink, ok := w.(*agentSink); ok {
+				sink.toolSeen = true
+			}
 		}
 		result.usage = p.usage
 		if errors.Is(err, io.EOF) && group == "messages" && p.messageBoundary.complete() {

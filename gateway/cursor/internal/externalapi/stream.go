@@ -75,6 +75,9 @@ func nativeStream(w http.ResponseWriter, resp *http.Response, group string, idle
 	var messagesBoundary anthropicBoundary
 	for {
 		event, err := readSSE(reader)
+		if agentJSON(w, event, group, &result) {
+			return result
+		}
 		if len(event.wire) > 0 {
 			obj := rawObject(event.data)
 			kind := event.name
