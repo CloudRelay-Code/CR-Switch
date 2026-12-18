@@ -233,9 +233,21 @@ describe("workbuddyExpiryLine", () => {
   });
 
   it("adds an expiry row in the auth center", () => {
-    const state = workbuddyQuotaState(t, withExpiries(expiries), false, "en");
+    const upcoming = [{ credits: 10, expiresAt: Date.now() + 18 * DAY }];
+    const state = workbuddyQuotaState(t, withExpiries(upcoming), false, "en");
     expect(
       state?.kind === "rows" && state.rows.map((row) => row.label),
     ).toEqual(["体验版", "workbuddy.quota.expiry"]);
+  });
+
+  it("hides the expiry row in the auth center once all dated credits expire", () => {
+    const past = [
+      { credits: 10, expiresAt: Date.now() - DAY },
+      { credits: 120, expiresAt: null },
+    ];
+    const state = workbuddyQuotaState(t, withExpiries(past), false, "en");
+    expect(
+      state?.kind === "rows" && state.rows.map((row) => row.label),
+    ).toEqual(["体验版"]);
   });
 });
