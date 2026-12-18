@@ -122,6 +122,12 @@ fn kernel_verifies_the_exact_loopback_socket_and_instance() {
     let local = client.local_addr().unwrap().port();
     let remote = listener.local_addr().unwrap().port();
     assert!(peer::owns(&root, local, remote));
+    let unconnected = TcpListener::bind("127.0.0.1:0").unwrap();
+    assert!(!peer::owns(
+        &root,
+        local,
+        unconnected.local_addr().unwrap().port(),
+    ));
     root.birth.push('0');
     assert!(!peer::owns(&root, local, remote));
 }

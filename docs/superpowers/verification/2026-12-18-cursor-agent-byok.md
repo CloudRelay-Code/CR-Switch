@@ -53,7 +53,7 @@
 - Node 22.12.0、pnpm 10.12.3。Cursor 相关前端 10 个文件共 104 项通过，含本次 Agent 的 52 项。类型检查、改动文件 Prettier 和渲染构建通过。使用临时目录中的 Darwin 原生工具依赖，未改依赖锁。1000 × 650 的模拟 WebView 检查了八种语言与中文无卡界面，未见水平溢出，可滚到末尾。
 - [WorkBuddy 授权中心测试](../../../tests/components/workbuddyQuota.test.ts#L235) 在基线也会因固定日期过期而失败，现使用相对测试当天的日期，同时覆盖到期前显示和到期后隐藏两种情况。
 - PR 分支在 macOS arm64 上本地复测。前端 5,092 项通过，1 项失败。Rust 主项目 5,823 项、连接组件 259 项、Go Cursor 模块 454 项和 Python 30 项通过。Rust 另有 18 项按配置忽略。
-- 本次未修改 GitHub Actions 工作流。[CI 路径覆盖检查](../../../tests/config/ciWorkflow.test.ts#L347) 发现 `macos_full` 未包含 `src-tauri/src/services/cursor.rs` 和 `src-tauri/src/services/cursor_agent/**`，共涉及 6 个文件。单独修改 `scripts/packages/cursor_agent_schema.py` 也不会触发网关工作流。
+- 初版 PR 的 [CI 路径覆盖检查](../../../tests/config/ciWorkflow.test.ts#L347) 发现 macOS 全量检查漏掉 Cursor Agent 文件。合并前将这些文件加入 macOS 路径过滤，并将协议提取脚本加入网关工作流的触发路径。
 - `pnpm typecheck`、`pnpm format:check`、`pnpm knip`、`pnpm build:renderer`、`cargo fmt --check` 和 `cargo clippy --all-targets -- -D warnings` 均通过。保留了远端在打包前签名的流程，macOS 通用版辅助程序通过 `--verify`、`--check-installed` 和签名校验，Windows x86_64、arm64 辅助程序通过交叉构建和 `--verify`。
 - `prepare_cursor_byok.py` 构建并验证 macOS x86_64、arm64、通用版及 Windows x86_64、arm64 辅助程序的架构、校验值和声明。本机的 `lipo` 将第二个架构名解析成输入文件，相关打包脚本现分别核验两个架构。没有可用 Docker，未跑 Compose。
 - 本地测试包位于 `src-tauri/target/debug/bundle/macos/CR-Switch.app`。使用 Tauri CLI 2.12.4、嵌入的渲染产物和本机调试构建的 BundleCommit。校验资源哈希与许可文件，执行辅助程序 `--check-installed` 及 `codesign --verify --deep --strict`。采用本地 ad hoc 签名，仅供本机试用。与正在运行的正式应用共用应用标识，试用前应先正常退出原应用。

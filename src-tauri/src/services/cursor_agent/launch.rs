@@ -193,17 +193,23 @@ pub(super) fn command(
         return Err("cursorHelperPipe".into());
     }
     let addr = format!("http://127.0.0.1:{port}");
-    let previous = ["NO_PROXY", "no_proxy"]
+    #[cfg(windows)]
+    let bypass_vars = ["NO_PROXY"];
+    #[cfg(not(windows))]
+    let bypass_vars = ["NO_PROXY", "no_proxy"];
+    let previous = bypass_vars
         .into_iter()
         .filter_map(std::env::var_os)
         .map(|v| v.into_string().map_err(|_| CONFLICT))
         .collect::<Result<Vec<_>, _>>()?
         .join(",");
     let mut cmd = Command::new(exe);
-    cmd.arg(format!("--proxy-server={addr}"))
-        .env_remove("http_proxy")
+    // Windows environment names are case-insensitive. Set the canonical keys once.
+    #[cfg(not(windows))]
+    cmd.env_remove("http_proxy")
         .env_remove("https_proxy")
-        .env_remove("no_proxy")
+        .env_remove("no_proxy");
+    cmd.arg(format!("--proxy-server={addr}"))
         .env("HTTP_PROXY", &addr)
         .env("HTTPS_PROXY", &addr)
         .env("NODE_USE_ENV_PROXY", "1")
