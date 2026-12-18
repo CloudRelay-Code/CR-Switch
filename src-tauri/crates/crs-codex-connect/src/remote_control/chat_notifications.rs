@@ -24,7 +24,7 @@ const PROVIDERS: [Provider; 2] = [Provider::DingTalk, Provider::Feishu];
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-enum LinkNetwork { #[default] Lan, Tailscale, None }
+enum LinkNetwork { #[default] Lan, Tailscale, Relay, None }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -274,8 +274,13 @@ pub async fn dispatch(action: &str, provider: Option<Provider>, update: Option<U
 #[derive(Clone)]
 struct Notice { revision: String, kind: EventKind, thread: Uuid }
 
-fn link(network: LinkNetwork, thread: Uuid, lan_port: Option<u16>) -> Option<String> {
+fn link(network: LinkNetwork, thread: Uuid, lan_port: Option<u16>, relay_host: Option<&str>) -> Option<String> {
     if network == LinkNetwork::None { return None; }
+    // 公网入口：域名由隧道分配，和本机端口无关；隧道还没连上时没有可用地址。
+    if network == LinkNetwork::Relay {
+        let host = relay_host?;
+        return Some(format!("https://{host}/#thread={thread}"));
+    }
     let port = lan_port?;
     let address = super::tls::local_addresses().into_iter().find(|ip| super::tls::is_tailscale(ip) == (network == LinkNetwork::Tailscale))?;
     Some(format!("https://{}/#thread={thread}", std::net::SocketAddr::new(address, port)))
@@ -287,7 +292,8 @@ async fn deliver(client: &Client, provider: Provider, notice: Notice, lan_port: 
     let title = match notice.kind {
         EventKind::Waiting => "CR-Switch 等待处理", EventKind::Done => "CR-Switch 任务完成", EventKind::Failed => "CR-Switch 任务出错",
     };
-    let href = link(robot.link_network, notice.thread, lan_port);
+    let relay_host = super::relay_assigned_host();
+    let href = link(robot.link_network, notice.thread, lan_port, relay_host.as_deref());
     let label = if notice.kind == EventKind::Waiting { "查看并处理请求" } else { "查看会话" };
     let message = format!("会话 {}", &notice.thread.to_string()[..8]);
     let result = send(client, provider, &robot, title, &message, href.as_deref().map(|href| (label, href))).await;
@@ -430,8 +436,14 @@ mod tests {
         assert_eq!(kinds(changes(THREAD, None, &finished, false, true)), [EventKind::Failed]);
         assert!(changes(THREAD, None, &finished, false, false).is_empty());
         let thread = Uuid::parse_str(THREAD).unwrap();
-        assert!(link(LinkNetwork::None, thread, Some(57361)).is_none());
-        assert!(link(LinkNetwork::Lan, thread, None).is_none());
+        assert!(link(LinkNetwork::None, thread, Some(57361), Some("abc.remote.cloudrelay.cn")).is_none());
+        assert!(link(LinkNetwork::Lan, thread, None, None).is_none());
+        assert!(link(LinkNetwork::Relay, thread, Some(57361), None).is_none(), "隧道没连上时没有公网地址");
+        assert_eq!(
+            link(LinkNetwork::Relay, thread, None, Some("abc.remote.cloudrelay.cn")),
+            Some(format!("https://abc.remote.cloudrelay.cn/#thread={thread}")),
+            "公网链接只取决于隧道分配的域名，不需要局域网端口"
+        );
     }
 
     #[tokio::test]

@@ -171,7 +171,7 @@ pub(super) async fn verified_socket(
         .map_err(|e| e.to_string())?
 }
 
-pub(super) fn owns_mirror_peer(
+pub(super) fn owns_cdp_peer(
     app: &CodexInstallation,
     instance: &Instance,
     peer: std::net::SocketAddr,

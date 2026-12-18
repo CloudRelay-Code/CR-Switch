@@ -1622,6 +1622,13 @@ pub fn run() {
             commands::cloudrelay_change_key_group,
             commands::cloudrelay_logout,
             commands::cloudrelay_copy_key,
+            commands::cursor_agent_load,
+            commands::cursor_agent_save,
+            commands::cursor_agent_start,
+            commands::cursor_agent_stop,
+            commands::cursor_agent_status,
+            commands::cursor_agent_recent,
+            commands::cursor_agent_clear,
             commands::cursor_save_provider,
             commands::cursor_copy_provider_key,
             commands::cursor_add_backup_key,
@@ -2130,6 +2137,7 @@ pub fn run() {
             if !RESTART_REQUESTED.load(Ordering::SeqCst) {
                 cleanup_before_system_exit(app_handle);
             } else {
+                tauri::async_runtime::block_on(services::cursor_agent::shutdown());
                 tauri::async_runtime::block_on(codex_desktop::shutdown());
                 checkpoint_before_restart(app_handle);
             }
@@ -2162,6 +2170,7 @@ pub fn run() {
 /// 把接上代理的客户端都指回直连（模式和代理路由保留，下次启动再接上），再停止代理。
 /// 客户端不能一直指着代理：开机自启默认关闭，CC Switch 一关客户端就连不上了。
 pub async fn cleanup_before_exit(app_handle: &tauri::AppHandle) {
+    services::cursor_agent::shutdown().await;
     codex_desktop::shutdown().await;
     // 「添加账号」登到一半就退出：写回被临时清空的 agy 登录
     if let Some(agy) = app_handle.try_state::<commands::AgyAccountState>() {
@@ -2491,6 +2500,8 @@ fn checkpoint_before_restart(app_handle: &tauri::AppHandle) {
 /// 图标，而 macOS 的 NSStatusItem 操作要求主线程；`set_visible(false)` 走
 /// `run_item_main_thread` 代理，跨线程安全（见 `remove_tray_icon_before_exit`，
 /// macOS 上它不移除图标，免得重启后菜单栏位置丢失）。
+/// Both callers await cleanup_before_exit (including the Cursor helper) before
+/// entering this synchronous path on a runtime worker. Do not nest another block_on.
 pub fn restart_process(app_handle: &tauri::AppHandle) -> ! {
     checkpoint_before_restart(app_handle);
     remove_tray_icon_before_exit(app_handle);

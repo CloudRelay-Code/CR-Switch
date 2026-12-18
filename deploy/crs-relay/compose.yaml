@@ -1,0 +1,48 @@
+services:
+  relay:
+    image: crs-relay:local
+    build:
+      context: ../..
+      dockerfile: gateway/relay/Dockerfile
+    # The public host passed here must match the domain Caddy serves, or the
+    # hostnames the relay derives will not resolve to this deployment.
+    command:
+      - serve
+      - --listen
+      - 0.0.0.0:8080
+      - --public-host
+      - ${CRS_RELAY_DOMAIN:-remote.cloudrelay.cn}
+      - --relay-secret-file
+      - /run/secrets/relay-secret
+    secrets:
+      - relay-secret
+    restart: unless-stopped
+
+  caddy:
+    image: crs-relay-caddy:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      - relay
+    environment:
+      CRS_RELAY_DOMAIN: ${CRS_RELAY_DOMAIN:-remote.cloudrelay.cn}
+      CRS_ACME_EMAIL: ${CRS_ACME_EMAIL:?Set CRS_ACME_EMAIL to the certificate contact address}
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:?Set CF_DNS_API_TOKEN so the wildcard certificate can use DNS-01}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+secrets:
+  relay-secret:
+    file: ${CRS_RELAY_SECRET_FILE:?Set CRS_RELAY_SECRET_FILE to a file holding at least 32 bytes}
+
+volumes:
+  caddy-data:
+  caddy-config:

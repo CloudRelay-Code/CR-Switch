@@ -8,9 +8,10 @@
 //! 本模块负责开关、端口、令牌的持久化与服务的启停。服务跑在独立线程的 tokio 运行时里，
 //! 由管理器进程托管：管理器开着、开关打开时在线。
 //!
-//! 两个入口共用一个服务：
+//! 三个入口共用一个服务：
 //! - 本机回环 `127.0.0.1:port`（HTTP），认主令牌与设备令牌；
-//! - 局域网 / Tailscale `0.0.0.0:lan_port`（自签 HTTPS，默认关），只认配对过的设备令牌。
+//! - 局域网 / Tailscale `0.0.0.0:lan_port`（自签 HTTPS，默认关），只认配对过的设备令牌；
+//! - CloudRelay 公网隧道（默认关），只认配对过的设备令牌。
 
 pub mod chat_notifications;
 pub mod devices;
@@ -18,8 +19,8 @@ pub mod follower;
 pub mod headless;
 pub mod ipc;
 pub mod jiajia;
-pub mod mirror;
 pub mod patch;
+pub mod relay;
 pub mod server;
 pub mod service;
 pub mod sidecar;
@@ -60,6 +61,9 @@ pub struct RemoteControlState {
     pub lan_enabled: bool,
     #[serde(default = "default_lan_port")]
     pub lan_port: u16,
+    /// 允许经 CloudRelay 公网访问（relay 主动出站隧道，本机不开端口）。
+    #[serde(default)]
+    pub relay_enabled: bool,
     #[serde(default)]
     pub devices: Vec<devices::Device>,
 }
@@ -81,6 +85,7 @@ impl Default for RemoteControlState {
             token: String::new(),
             lan_enabled: false,
             lan_port: DEFAULT_LAN_PORT,
+            relay_enabled: false,
             devices: Vec::new(),
         }
     }
@@ -113,32 +118,6 @@ pub fn load_state_from(path: &std::path::Path) -> RemoteControlState {
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
-}
-
-/// 桌面镜像要 Codex 在后台、被别的窗口挡住时照常出画面。Chromium 默认会：
-/// 给被完全遮挡的窗口停帧 / 降帧、给后台渲染进程降优先级、节流后台计时器。焦点模拟（见 `mirror`）只骗过页面，
-/// 管不到窗口遮挡这一层，所以从 CR-Switch 启动 Codex 时就带上这三个开关。
-pub const MIRROR_LAUNCH_ARGS: &[&str] = &[
-    "--disable-backgrounding-occluded-windows",
-    "--disable-renderer-backgrounding",
-    "--disable-background-timer-throttling",
-];
-
-/// 已有的不重复加（用户可能自己在「Codex 额外启动参数」里写过）。
-pub fn append_mirror_launch_args(args: &mut Vec<String>) {
-    for flag in MIRROR_LAUNCH_ARGS {
-        if !args.iter().any(|arg| arg == flag) {
-            args.push((*flag).to_string());
-        }
-    }
-}
-
-/// 远程控制开着才加：这些开关让 Codex 在后台也照常耗电，没在用远程控制就不必。
-pub fn with_mirror_launch_args(mut args: Vec<String>) -> Vec<String> {
-    if load_state_from(&state_path()).enabled {
-        append_mirror_launch_args(&mut args);
-    }
-    args
 }
 
 pub fn save_state_to(path: &std::path::Path, state: &RemoteControlState) -> anyhow::Result<()> {
@@ -203,6 +182,14 @@ pub struct ListenOptions {
     pub port: u16,
     pub token: String,
     pub lan: Option<LanOptions>,
+    pub relay: Option<RelayOptions>,
+}
+
+/// 公网入口：一个只监听回环的内部端口，由 relay 隧道客户端转发进来。
+#[derive(Clone)]
+pub struct RelayOptions {
+    /// relay 对外域名（`https://remote.cloudrelay.cn` 的 host 部分）。
+    pub origin_host: String,
 }
 
 #[derive(Clone)]
@@ -221,6 +208,11 @@ impl ListenOptions {
                 (Some(a), Some(b)) => a.port == b.port && a.fingerprint == b.fingerprint,
                 _ => false,
             }
+            && match (&self.relay, &other.relay) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.origin_host == b.origin_host,
+                _ => false,
+            }
     }
 }
 
@@ -229,6 +221,11 @@ struct Running {
     port: u16,
     /// 局域网入口实际是否在听（端口被占时只有本机入口）。
     lan_listening: bool,
+    /// 公网入口的内部监听端口，以及握手后拿到的域名。
+    relay: Option<u16>,
+    relay_host: Arc<std::sync::RwLock<String>>,
+    /// 隧道重连循环；停机时一起收掉，免得旧端口的连接一直重试。
+    relay_tunnel: Option<tokio::task::JoinHandle<()>>,
     stop: tokio::sync::oneshot::Sender<()>,
     thread: std::thread::JoinHandle<()>,
 }
@@ -404,6 +401,10 @@ fn lan_error_slot() -> &'static Mutex<Option<String>> {
 }
 
 fn set_last_error(error: Option<String>) {
+    // 停服时顺手放下隧道上的「当前域名」，旧页面立刻失效。
+    if error.is_some() {
+        relay::set_tunnel_status(false, None);
+    }
     *last_error_slot().lock().unwrap_or_else(|e| e.into_inner()) = error;
 }
 
@@ -411,9 +412,18 @@ fn set_lan_error(error: Option<String>) {
     *lan_error_slot().lock().unwrap_or_else(|e| e.into_inner()) = error;
 }
 
+fn relay_error_slot() -> &'static Mutex<Option<String>> {
+    static SLOT: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+
+fn set_relay_error(error: Option<String>) {
+    *relay_error_slot().lock().unwrap_or_else(|e| e.into_inner()) = error;
+}
+
 /// 只开本机入口（测试与 example 用）。
 pub fn start(port: u16, token: &str) -> anyhow::Result<()> {
-    start_with(ListenOptions { port, token: token.to_string(), lan: None })
+    start_with(ListenOptions { port, token: token.to_string(), lan: None, relay: None })
 }
 
 /// 按给定参数启动服务；参数没变时什么也不做。
@@ -423,20 +433,28 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
     // 参数没变、且局域网入口（若要）确实在听时不用重启；上次端口被占就再试一次。
     if hosts.web
         .as_ref()
-        .is_some_and(|running| running.options.same_as(&options) && (options.lan.is_none() || running.lan_listening))
+        .is_some_and(|running| {
+            running.options.same_as(&options)
+                && (options.lan.is_none() || running.lan_listening)
+                && (options.relay.is_none() || running.relay.is_some())
+        })
     {
         return Ok(());
     }
     hosts.stop_web();
     hosts.stop_focus();
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<anyhow::Result<(u16, bool)>>();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<anyhow::Result<(u16, bool, Option<u16>)>>();
+    let (tunnel_tx, tunnel_rx) = std::sync::mpsc::channel::<Option<tokio::task::JoinHandle<()>>>();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let thread_options = options.clone();
     let focus_calls = hosts.focus_calls.clone();
+    let relay_host = Arc::new(std::sync::RwLock::new(String::new()));
+    let thread_relay_host = relay_host.clone();
     let thread = std::thread::Builder::new()
         .name(THREAD_NAME.into())
         .spawn(move || {
             let options = thread_options;
+            let relay_host = thread_relay_host;
             let runtime = match tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()
@@ -476,6 +494,21 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
                     },
                     None => None,
                 };
+                // 公网入口只绑回环：relay 隧道客户端在同一个运行时里把请求转进来。
+                let relay_listener = match &options.relay {
+                    Some(_) => match tokio::net::TcpListener::bind(("127.0.0.1", 0)).await {
+                        Ok(listener) => {
+                            let port = listener.local_addr()?.port();
+                            set_relay_error(None);
+                            Some((listener, port))
+                        }
+                        Err(error) => {
+                            set_relay_error(Some(format!("无法启动公网内部监听：{error}")));
+                            None
+                        }
+                    },
+                    None => None,
+                };
                 let service = service::RemoteService::new(service::ServiceConfig::detect());
                 // 加加的工具经本机入口转回来：先告诉它端口，再起后台循环（没配置过就什么也不做）。
                 let jiajia = service.jiajia();
@@ -487,10 +520,31 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
                     token: options.token.clone(),
                     port,
                     scope: server::Scope::Loopback,
+                    relay_host: relay_host.clone(),
                 });
-                let _ = ready_tx.send(Ok((port, lan_listener.is_some())));
+                let relay_tunnel = relay_listener
+                    .as_ref()
+                    .map(|(_, relay_port)| relay::spawn_supervisor(*relay_port, relay_host.clone()));
+                let _ = tunnel_tx.send(relay_tunnel);
+                let _ = ready_tx.send(Ok((port, lan_listener.is_some(), relay_listener.as_ref().map(|(_, port)| *port))));
                 let mut local_connections = tokio::task::JoinSet::new();
                 let mut lan_connections = tokio::task::JoinSet::new();
+                let mut relay_connections = tokio::task::JoinSet::new();
+                let relay_task = async {
+                    match relay_listener {
+                        Some((listener, relay_port)) => {
+                            let context = Arc::new(server::ServerContext {
+                                service: service.clone(),
+                                token: String::new(),
+                                port: relay_port,
+                                scope: server::Scope::Relay,
+                                relay_host: relay_host.clone(),
+                            });
+                            server::serve_with_connections(listener, context, &mut relay_connections).await
+                        }
+                        None => std::future::pending().await,
+                    }
+                };
                 let lan_task = async {
                     match lan_listener {
                         Some((listener, acceptor, lan_port)) => {
@@ -499,6 +553,7 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
                                 token: String::new(),
                                 port: lan_port,
                                 scope: server::Scope::Lan,
+                                relay_host: relay_host.clone(),
                             });
                             server::serve_tls_with_connections(listener, acceptor, context, &mut lan_connections).await
                         }
@@ -508,13 +563,16 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
                 tokio::select! {
                     _ = server::serve_with_connections(listener, local, &mut local_connections) => {}
                     _ = lan_task => {}
+                    _ = relay_task => {}
                     _ = stop_rx => {}
                 }
                 unregister_hosted(&service);
                 finish_shutdown(async {
                     local_connections.abort_all();
+                    relay_connections.abort_all();
                     lan_connections.shutdown().await;
                     local_connections.shutdown().await;
+                    relay_connections.shutdown().await;
                     let _drained = focus_calls.write().await;
                     service.shutdown().await;
                 }).await
@@ -526,14 +584,26 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
             }
         })
         .context("无法创建远程控制线程")?;
-    match ready_rx.recv_timeout(Duration::from_secs(10)) {
-        Ok(Ok((port, lan_listening))) => {
+    let ready = ready_rx.recv_timeout(Duration::from_secs(10));
+    // 隧道句柄可能比 ready 稍晚到（同一个线程里 send 顺序固定，这里只是别把 recv 卡死）。
+    let relay_tunnel = tunnel_rx.recv_timeout(Duration::from_secs(1)).ok().flatten();
+    match ready {
+        Ok(Ok((port, lan_listening, relay_port))) => {
             let lan_port = options.lan.as_ref().filter(|_| lan_listening).map(|lan| lan.port);
             let _ = crate::diagnostic_log::append_diagnostic_log(
                 "remote_control.started",
                 json!({ "port": port, "preferredPort": options.port, "lanPort": lan_port }),
             );
-            hosts.web = Some(Running { options, port, lan_listening, stop: stop_tx, thread });
+            hosts.web = Some(Running {
+                options,
+                port,
+                lan_listening,
+                relay: relay_port,
+                relay_host,
+                relay_tunnel,
+                stop: stop_tx,
+                thread,
+            });
             set_last_error(None);
             Ok(())
         }
@@ -552,6 +622,9 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
 }
 
 fn stop_running(running: Running) {
+    if let Some(tunnel) = running.relay_tunnel.as_ref() {
+        tunnel.abort();
+    }
     let _ = running.stop.send(());
     let _ = running.thread.join();
     let _ = crate::diagnostic_log::append_diagnostic_log("remote_control.stopped", json!({ "port": running.port }));
@@ -581,6 +654,33 @@ pub fn running_lan_port() -> Option<u16> {
         .and_then(|running| running.options.lan.as_ref().map(|lan| lan.port))
 }
 
+/// 公网入口的内部监听端口（relay 隧道客户端拨这个）。
+pub fn running_relay_port() -> Option<u16> {
+    hosts().lock().unwrap_or_else(|e| e.into_inner()).web.as_ref().and_then(|running| running.relay)
+}
+
+/// 隧道握手后写入分配到的公网域名；传空串表示会话已断（旧页面随即失效）。
+pub fn set_relay_assigned_host(host: &str) {
+    let hosts = hosts().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(running) = hosts.web.as_ref() {
+        *running.relay_host.write().unwrap_or_else(|e| e.into_inner()) = host.trim().to_ascii_lowercase();
+    }
+}
+
+/// 隧道握手后写进来的公网域名；还没连上时为空。
+pub fn relay_assigned_host() -> Option<String> {
+    let host = hosts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .web
+        .as_ref()?
+        .relay_host
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    (!host.is_empty()).then_some(host)
+}
+
 /// 按状态文件组装监听参数；局域网打开时准备好证书。
 fn options_from_state(state: &RemoteControlState) -> anyhow::Result<ListenOptions> {
     let lan = if state.lan_enabled {
@@ -589,7 +689,16 @@ fn options_from_state(state: &RemoteControlState) -> anyhow::Result<ListenOption
     } else {
         None
     };
-    Ok(ListenOptions { port: state.port, token: state.token.clone(), lan })
+    let relay = state.relay_enabled.then(|| RelayOptions { origin_host: relay_origin_host() });
+    Ok(ListenOptions { port: state.port, token: state.token.clone(), lan, relay })
+}
+
+/// 公网域名：CloudRelay 的 relay 服务在这里分配 `<id>.remote.cloudrelay.cn`。
+/// 桌面只知道自己的域名，从状态里学；没连上之前先用这个后缀做校验。
+pub fn relay_origin_host() -> String {
+    let configured = std::env::var("CRS_RELAY_ORIGIN_HOST").unwrap_or_default();
+    let host = configured.trim().to_ascii_lowercase();
+    if host.is_empty() { "remote.cloudrelay.cn".to_string() } else { host }
 }
 
 /// 按状态文件启停服务。
@@ -601,8 +710,14 @@ fn apply_state(state: &RemoteControlState) -> anyhow::Result<()> {
     set_lan_error(None);
     // 证书出问题只影响局域网入口，本机入口照常起。
     let options = options_from_state(state).unwrap_or_else(|error| {
+        // 证书坏了只关局域网入口，公网入口不依赖证书（TLS 在 relay 的 Caddy 上终止）。
         set_lan_error(Some(format!("准备局域网证书失败：{error:#}")));
-        ListenOptions { port: state.port, token: state.token.clone(), lan: None }
+        ListenOptions {
+            port: state.port,
+            token: state.token.clone(),
+            lan: None,
+            relay: state.relay_enabled.then(|| RelayOptions { origin_host: relay_origin_host() }),
+        }
     });
     start_with(options)
 }
@@ -662,6 +777,18 @@ pub fn set_lan_enabled(enabled: bool) -> anyhow::Result<Value> {
     Ok(status())
 }
 
+/// 打开 / 关闭公网访问。开关只改状态：隧道由 relay 客户端按状态自己拨号，
+/// 这里重启服务让内部监听随之起停。
+pub fn set_relay_enabled(enabled: bool) -> anyhow::Result<Value> {
+    let (state, ()) = update_state(|state| state.relay_enabled = enabled)?;
+    if !enabled {
+        devices::cancel_pairing();
+    }
+    set_relay_error(None);
+    apply_state(&state)?;
+    Ok(status())
+}
+
 /// 换一个新令牌：之前打开的页面立刻失效（配对设备不受影响）。
 pub fn reset_token() -> anyhow::Result<Value> {
     let (state, ()) = update_state(|state| state.token = generate_token())?;
@@ -686,8 +813,8 @@ fn lan_addresses(port: u16) -> Vec<Value> {
 /// 开始配对：生成配对码，返回带二维码的状态。
 pub fn start_pairing(role: &str) -> anyhow::Result<Value> {
     let role = devices::Role::parse(role)?;
-    if running_lan_port().is_none() {
-        anyhow::bail!("先打开局域网访问");
+    if running_lan_port().is_none() && running_relay_port().is_none() {
+        anyhow::bail!("先打开局域网访问或通过CloudRelay公网访问");
     }
     devices::start_pairing(role);
     Ok(status())
@@ -710,7 +837,7 @@ pub fn revoke_device(id: &str) -> anyhow::Result<Value> {
 }
 
 /// 管理器与 Codex 页面共用的动作分发：`status`、`enable`、`disable`、`setWeixinFocus {enabled}`、`resetToken`、`enableLan`、`disableLan`、
-/// `startPairing {role}`、`cancelPairing`、`setDeviceRole {id, role}`、`revokeDevice {id}`。
+/// `enableRelay`、`disableRelay`、`startPairing {role}`、`cancelPairing`、`setDeviceRole {id, role}`、`revokeDevice {id}`。
 pub fn dispatch(action: &str, args: &Value) -> anyhow::Result<Value> {
     let arg = |key: &str| -> anyhow::Result<&str> {
         args.get(key).and_then(Value::as_str).with_context(|| format!("缺少参数 {key}"))
@@ -725,6 +852,8 @@ pub fn dispatch(action: &str, args: &Value) -> anyhow::Result<Value> {
         "resetToken" => reset_token(),
         "enableLan" => set_lan_enabled(true),
         "disableLan" => set_lan_enabled(false),
+        "enableRelay" => set_relay_enabled(true),
+        "disableRelay" => set_relay_enabled(false),
         "startPairing" => start_pairing(arg("role")?),
         "cancelPairing" => Ok(cancel_pairing()),
         "setDeviceRole" => set_device_role(arg("id")?, arg("role")?),
@@ -791,10 +920,19 @@ pub fn status() -> Value {
     let lan_port = running_lan_port();
     let last_error = last_error_slot().lock().unwrap_or_else(|e| e.into_inner()).clone();
     let lan_error = lan_error_slot().lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let relay_port = running_relay_port();
+    let relay_host = relay_assigned_host();
+    let relay_error = relay_error_slot().lock().unwrap_or_else(|e| e.into_inner()).clone();
     let addresses = lan_port.map(lan_addresses).unwrap_or_default();
+    // 配对链接可以下发到任一入口：局域网地址 + 分配到的公网域名。
+    let mut pairing_addresses = addresses.clone();
+    if let Some(host) = &relay_host {
+        pairing_addresses.push(json!({ "address": host, "kind": "relay", "url": format!("https://{host}/") }));
+    }
     let fingerprint = lan_port.and_then(|_| tls::load_from(&tls::tls_path())).map(|cert| cert.fingerprint());
-    let pairing = lan_port.and(devices::current_pairing()).map(|pairing| {
-        let links: Vec<Value> = addresses
+    let reachable = lan_port.is_some() || relay_port.is_some();
+    let pairing = reachable.then(devices::current_pairing).flatten().map(|pairing| {
+        let links: Vec<Value> = pairing_addresses
             .iter()
             .filter_map(|address| {
                 let url = format!("{}#pair={}", address["url"].as_str()?, pairing.code);
@@ -817,6 +955,18 @@ pub fn status() -> Value {
             "addresses": addresses,
             "fingerprint": fingerprint,
             "error": if state.lan_enabled && state.enabled { lan_error } else { None },
+        },
+        "relay": {
+            "enabled": state.relay_enabled,
+            "running": relay_port.is_some(),
+            "connected": relay_port.is_some() && relay::tunnel_status().connected,
+            "host": relay_host,
+            "url": relay_host.as_ref().map(|host| format!("https://{host}/")),
+            "error": if state.relay_enabled && state.enabled {
+                relay_error.or_else(|| relay_port.map(|_| relay::tunnel_status().error).flatten())
+            } else {
+                None
+            },
         },
         "pairing": pairing,
         "devices": devices::list().iter().map(devices::Device::public).collect::<Vec<_>>(),

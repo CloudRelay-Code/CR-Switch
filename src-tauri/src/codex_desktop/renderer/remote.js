@@ -24,7 +24,7 @@
     robotEdit: null,
   };
   const crsRemoteRobotLabels = { dingtalk: "钉钉", feishu: "飞书" };
-  const crsRemoteRobotNetworks = [["lan", "局域网"], ["tailscale", "Tailscale"], ["none", "仅通知"]];
+  const crsRemoteRobotNetworks = [["lan", "局域网"], ["relay", "CloudRelay 公网"], ["tailscale", "Tailscale"], ["none", "仅通知"]];
 
   async function crsRemoteRequest(action, args = {}) {
     const result = await postJson("/remote-control", { action, ...args });
@@ -138,6 +138,13 @@
     return `<button type="button" class="crs-toggle" role="switch" aria-label="${escapeHtml(label)}" aria-checked="${String(on)}" data-enabled="${String(on)}" data-pending="${String(busy)}" data-crs-remote-action="${action}" ${busy ? "disabled" : ""}><span></span></button>`;
   }
 
+  /** 访问方式的短名；配对二维码和地址列表共用。 */
+  function crsRemoteLinkKind(kind) {
+    if (kind === "tailscale") return "Tailscale";
+    if (kind === "relay") return "CloudRelay 公网";
+    return "局域网";
+  }
+
   function crsRemoteRow(title, description, control = "", extra = "") {
     return `<div class="crs-row"${extra}>
       <div><div class="crs-row-title">${title}</div>${description ? `<div class="crs-row-description">${description}</div>` : ""}</div>
@@ -165,7 +172,7 @@
       </div>
       <div class="crs-remote-qrs">${links.map((link) => `<figure>
         ${link.qrSvg ? `<div class="crs-remote-qr">${qrImage(link.qrSvg)}</div>` : ""}
-        <figcaption>${link.kind === "tailscale" ? "Tailscale" : "局域网"} · <code>${escapeHtml(link.address)}</code></figcaption>
+        <figcaption>${crsRemoteLinkKind(link.kind)} · <code>${escapeHtml(link.address)}</code></figcaption>
       </figure>`).join("")}</div>
       <div class="crs-row-description">用手机相机扫码，在打开的页面里确认设备名称即可。扫不了码时，在手机浏览器打开上面的访问地址，再输入配对码。</div>
     </div>`;
@@ -202,7 +209,8 @@
   function crsRemoteRobotSection(data) {
     const state = crsRemotePageState;
     const robots = state.robots;
-    const note = !data.running ? "打开远程控制后开始监听任务通知。" : !data.lan?.running ? "要在手机上打开会话，请启用局域网访问并配对设备。" : "";
+    const reachable = Boolean(data.lan?.running || (data.relay?.enabled && data.relay?.host));
+    const note = !data.running ? "打开远程控制后开始监听任务通知。" : !reachable ? "要在手机上打开会话，请启用局域网访问或 CloudRelay 公网访问，并配对设备。" : "";
     const body = robots
       ? ["dingtalk", "feishu"].map((provider) => crsRemoteRobotRows(provider, robots[provider] || {})).join("")
       : crsRemoteRow("机器人", state.robotError ? "读取失败。" : "正在读取…",
@@ -211,7 +219,7 @@
       <h2 class="crs-settings-section-title">钉钉与飞书通知</h2>
       ${state.robotError ? `<div class="crs-remote-banner crs-remote-robot-error" data-tone="warn" role="alert">${escapeHtml(state.robotError)}</div>` : ""}
       <div class="crs-settings-card">
-        ${crsRemoteRow("任务通知", `任务完成、出错或等待审批时，向选定的群发送状态和会话短编号。启用局域网访问后，可从通知打开会话处理审批。${note ? `<br>${note}` : ""}`)}
+        ${crsRemoteRow("任务通知", `任务完成、出错或等待审批时，向选定的群发送状态和会话短编号。启用局域网或 CloudRelay 公网访问后，可从通知打开会话处理审批。${note ? `<br>${note}` : ""}`)}
         ${body}
       </div>
     </section>`;
@@ -252,21 +260,26 @@
       </div>
     </section>`;
     const addresses = Array.isArray(lan.addresses) ? lan.addresses : [];
+    const relay = data.relay || {};
     const phones = `<section class="crs-settings-section" aria-label="手机与其它设备">
       <h2 class="crs-settings-section-title">手机与其它设备</h2>
       <div class="crs-settings-card">
-        ${!data.enabled ? crsRemoteRow("先启用远程控制", "启用后，同一 Wi-Fi 或 Tailscale 网络里的手机才能配对访问。",
-          `<button type="button" class="crs-action-button" data-crs-remote-action="enable" ${busy ? "disabled" : ""}>启用远程控制</button>`) : `
-        ${crsRemoteRow("允许局域网访问", "同一 Wi-Fi 或同一 Tailscale 网络里的设备经 HTTPS 访问，只有配对过的设备能用。",
-          `${lan.running ? `<span class="crs-provider-badge" data-tone="active">端口 ${Number(lan.port)}</span>` : ""}${crsRemoteToggle(lan.enabled ? "disableLan" : "enableLan", Boolean(lan.enabled), "允许局域网访问")}`)}
+        ${!data.enabled ? crsRemoteRow("先启用远程控制", "启用后，同一 Wi-Fi、Tailscale，或经 CloudRelay 的公网地址都能配对访问。",
+          `<button type="button" class="crs-action-button" data-crs-remote-action="enable" ${busy ? "disabled" : ""}>启用远程控制</button>`) : ""}
+        ${data.enabled ? crsRemoteRow("允许局域网访问", "同一 Wi-Fi 或同一 Tailscale 网络里的设备经 HTTPS 访问，只有配对过的设备能用。",
+          `${lan.running ? `<span class="crs-provider-badge" data-tone="active">端口 ${Number(lan.port)}</span>` : ""}${crsRemoteToggle(lan.enabled ? "disableLan" : "enableLan", Boolean(lan.enabled), "允许局域网访问")}`) : ""}
+        ${data.enabled ? crsRemoteRow("通过CloudRelay公网访问", "不在同一 Wi-Fi、也没有 Tailscale 时，用分配到这台电脑的 <code>.remote.cloudrelay.cn</code> HTTPS 地址访问。请求经 CloudRelay 服务器转发，只有配对过的设备能用。",
+          `${relay.connected ? '<span class="crs-provider-badge" data-tone="active">已连接</span>' : relay.enabled ? '<span class="crs-provider-badge" data-tone="warn">正在连接</span>' : ""}${crsRemoteToggle(relay.enabled ? "disableRelay" : "enableRelay", Boolean(relay.enabled), "通过CloudRelay公网访问")}`) : ""}
         ${lan.running ? `
-          ${crsRemoteRow("访问地址", addresses.length
-            ? addresses.map((item) => `<span class="crs-remote-address"><code>${escapeHtml(item.url)}</code><span class="crs-provider-badge">${item.kind === "tailscale" ? "Tailscale" : "局域网"}</span></span>`).join("")
+          ${crsRemoteRow("局域网访问地址", addresses.length
+            ? addresses.map((item) => `<span class="crs-remote-address"><code>${escapeHtml(item.url)}</code><span class="crs-provider-badge">${crsRemoteLinkKind(item.kind)}</span></span>`).join("")
             : "没有找到可用的网络地址，检查一下是否连着 Wi-Fi。")}
-          ${lan.fingerprint ? crsRemoteRow("证书指纹", `<code class="crs-remote-fingerprint">${escapeHtml(lan.fingerprint)}</code><br>证书是这台电脑自己签的，手机第一次打开会提示不受信任。可以在浏览器的证书详情里核对这串指纹，一致再继续访问。`) : ""}
-          ${crsRemoteRow("添加设备", "选好权限后生成一次性配对码（5 分钟内有效），用手机相机扫码打开，确认后即配对完成。",
-            `${crsRemoteRoleSwitch(state.pairRole)}<button type="button" class="crs-action-button" data-crs-remote-action="startPairing" ${busy ? "disabled" : ""}>${data.pairing ? "重新生成" : "生成配对码"}</button>`)}
-          ${renderCrsRemotePairing(data.pairing)}` : ""}`}
+          ${lan.fingerprint ? crsRemoteRow("证书指纹", `<code class="crs-remote-fingerprint">${escapeHtml(lan.fingerprint)}</code><br>证书是这台电脑自己签的，手机第一次打开会提示不受信任。可以在浏览器的证书详情里核对这串指纹，一致再继续访问。`) : ""}` : ""}
+        ${relay.enabled && relay.host ? crsRemoteRow("公网访问地址", `<span class="crs-remote-address"><code>${escapeHtml(relay.url || `https://${relay.host}/`)}</code><span class="crs-provider-badge">CloudRelay</span></span><br>公网入口会一起放进下面的配对二维码，用手机蜂窝网络扫码就能验证。`) : ""}
+        ${relay.enabled && relay.error ? crsRemoteRow("公网访问状态", `<span class="crs-remote-address">${escapeHtml(relay.error)}</span>`) : ""}
+        ${(data.enabled && (lan.running || (relay.enabled && relay.host))) ? crsRemoteRow("添加设备", "选好权限后生成一次性配对码（5 分钟内有效），用手机相机扫码打开，确认后即配对完成。",
+          `${crsRemoteRoleSwitch(state.pairRole)}<button type="button" class="crs-action-button" data-crs-remote-action="startPairing" ${busy ? "disabled" : ""}>${data.pairing ? "重新生成" : "生成配对码"}</button>`)
+          + renderCrsRemotePairing(data.pairing) : ""}
       </div>
     </section>`;
     const deviceList = devices.length ? `<section class="crs-settings-section" aria-label="已配对设备">
@@ -282,7 +295,7 @@
       <div class="crs-settings-card">
         ${crsRemoteRow("会话在这里执行", "手机上的操作都落到这个 Codex 里。没打开的会话，手机发消息时会自动在这里打开。")}
         ${crsRemoteRow("审批与提问", "命令审批、模型提问会同时出现在这里和手机上，任一端处理即可。")}
-        ${crsRemoteRow("不在同一网络时", "在电脑和手机上都装 Tailscale 并登录同一账号，就能用 Tailscale 地址随时访问，不经过任何第三方服务器。")}
+        ${crsRemoteRow("不在同一网络时", "打开「通过CloudRelay公网访问」，用手机蜂窝网络扫码就能连上，不要求和电脑在同一个 Wi-Fi。也可以两边都装 Tailscale 走自己的私有网络，那样不经过 CloudRelay 服务器。")}
         ${crsRemoteRow("提醒", "手机页面开着时，需要审批、模型提问或一轮跑完会用标题、振动和系统通知提醒；页面关掉后收不到。")}
       </div>
     </section>`;
@@ -411,6 +424,8 @@
       case "disable":
       case "enableLan":
       case "disableLan":
+      case "enableRelay":
+      case "disableRelay":
       case "resetToken":
       case "cancelPairing":
         await crsRemoteRun(action);

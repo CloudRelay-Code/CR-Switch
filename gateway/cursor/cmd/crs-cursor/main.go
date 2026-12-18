@@ -24,7 +24,7 @@ var localCommands = map[string]func(io.Reader, io.Writer) error{}
 
 func run(args []string, input io.Reader, output io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected a command: version, init, serve, probe, preview")
+		return errors.New("expected a command: version, init, serve, probe, preview, agent")
 	}
 	if local := localCommands[args[0]]; local != nil {
 		if len(args) != 1 {

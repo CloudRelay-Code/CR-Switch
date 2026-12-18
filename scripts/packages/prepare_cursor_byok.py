@@ -94,6 +94,19 @@ def check_files(directory, target, signed_macos=False):
     return exe
 
 
+def check_agent(exe):
+    result = subprocess.run([exe, "agent"], input=b'{"kind":"check"}\n{"kind":"stop"}\n',
+                            capture_output=True, timeout=15)
+    if result.returncode or b"PRIVATE KEY" in result.stdout or result.stderr:
+        raise SystemExit("Cursor Agent offline check failed")
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    if [event["kind"] for event in events] != ["ready", "stopped"]:
+        raise SystemExit("Unexpected Cursor Agent lifetime")
+    ready = events[0]["data"]
+    if not 0 < ready["port"] <= 65535 or "BEGIN CERTIFICATE" not in ready["certPem"]:
+        raise SystemExit("Invalid Cursor Agent listener")
+
+
 def check_install(directory, target):
     exe = check_files(directory, target, signed_macos=TARGETS[target][0] == "darwin")
     result = subprocess.check_output([exe, "version"], timeout=15)
@@ -110,6 +123,7 @@ def check_install(directory, target):
     rows = json.loads(result)["models"]
     if [(row["id"], row["effectiveWindow"], row["knownWindow"]) for row in rows] != [("gpt-6.1-sol", 32000, 272000)]:
         raise SystemExit("Installed Cursor helper failed the offline model check")
+    check_agent(exe)
 
 
 def main():
@@ -145,7 +159,8 @@ def main():
         if len(slices) == 2:
             built = tmp / exe
             subprocess.run(["lipo", "-create", *slices, "-output", built], check=True)
-            subprocess.run(["lipo", built, "-verify_arch", "x86_64", "arm64"], check=True)
+            for machine in ("x86_64", "arm64"):
+                subprocess.run(["lipo", built, "-verify_arch", machine], check=True)
         check_architecture(built, goos, arch)
         built.chmod(0o755)
         if goos == "darwin" and sys.platform == "darwin":

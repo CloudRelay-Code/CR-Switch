@@ -40,6 +40,17 @@ pub fn with_test_credentials<T>(run: impl FnOnce() -> T) -> T {
     run()
 }
 
+/// Give every blocking worker of an isolated test runtime its own in-memory snapshot.
+#[cfg(all(test, any(target_os = "macos", windows)))]
+pub(crate) fn inherit_test_credentials(builder: &mut tokio::runtime::Builder) {
+    let snapshot = TEST_KEYS.with(|keys| keys.borrow().clone().expect("missing test credentials"));
+    builder.on_thread_start(move || {
+        TEST_KEYS.with(|keys| {
+            keys.replace(Some(snapshot.clone()));
+        });
+    });
+}
+
 pub(crate) fn read_secret(service: &str, account: &str) -> Result<Option<String>, AppError> {
     #[cfg(any(test, feature = "test-hooks"))]
     if let Some(result) = TEST_KEYS.with(|keys| {
@@ -359,7 +370,12 @@ fn resolve_key(
         .cursor_key_binding(&card.id, key_id)
         .map_err(|_| invalid("cursorCredentialNotBound"))?;
     let credential = state.cloudrelay.key_for_model_catalog(generation, key_id)?;
-    let base = endpoint(&credential.model_base_url, true)?;
+    check_managed_endpoint(card, &credential.model_base_url)?;
+    Ok(credential.secret)
+}
+
+pub(crate) fn check_managed_endpoint(card: &Provider, expected: &str) -> Result<(), AppError> {
+    let base = endpoint(expected, true)?;
     let card_base = endpoint(card.settings_config["baseUrl"].as_str().unwrap_or(""), true)?;
     let prefix = base.path().trim_end_matches('/');
     let path = card_base.path().trim_end_matches('/');
@@ -368,7 +384,7 @@ fn resolve_key(
     {
         return Err(invalid("cursorUntrustedEndpoint"));
     }
-    Ok(credential.secret)
+    Ok(())
 }
 
 pub(crate) fn add_backup(

@@ -196,7 +196,7 @@ fn invoke(script: &str, request: &serde_json::Value) -> Result<String, String> {
     powershell_result(output)
 }
 
-fn invoke_query(script: &str, request: &serde_json::Value) -> Result<String, String> {
+pub(crate) fn invoke_query(script: &str, request: &serde_json::Value) -> Result<String, String> {
     #[cfg(windows)]
     {
         let mut command = powershell_command(script, request)?;

@@ -10,16 +10,14 @@ pub(super) async fn start(
     let reserved = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .map_err(|e| e.to_string())?;
     let port = reserved.local_addr().map_err(|e| e.to_string())?.port();
-    let args = crs_codex_connect::remote_control::with_mirror_launch_args(vec![format!(
-        "--remote-debugging-port={port}"
-    )]);
+    let argument = format!("--remote-debugging-port={port}");
     drop(reserved);
 
     #[cfg(not(target_os = "windows"))]
     let pid = {
         use std::process::Stdio;
         let mut child = tokio::process::Command::new(&app.executable)
-            .args(&args)
+            .arg(&argument)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -39,8 +37,7 @@ pub(super) async fn start(
     let pid = {
         // The official registered AppX application must be activated in its package context.
         let aumid = app.app_user_model_id.clone();
-        let arguments = args.join(" "); // All arguments are fixed switches without spaces.
-        let activation = tokio::task::spawn_blocking(move || activate_packaged(&aumid, &arguments));
+        let activation = tokio::task::spawn_blocking(move || activate_packaged(&aumid, &argument));
         tokio::time::timeout(std::time::Duration::from_secs(10), activation)
             .await
             .map_err(|_| "Windows did not return a verified Codex activation in time")?
