@@ -330,6 +330,9 @@ docs/release-notes/v4.0.53-zh.md
 docs/release-notes/v4.0.54-en.md
 docs/release-notes/v4.0.54-ja.md
 docs/release-notes/v4.0.54-zh.md
+docs/release-notes/v4.0.55-en.md
+docs/release-notes/v4.0.55-ja.md
+docs/release-notes/v4.0.55-zh.md
 docs/release-notes/v4.0.6-en.md
 docs/release-notes/v4.0.6-ja.md
 docs/release-notes/v4.0.6-zh.md
@@ -2254,6 +2257,7 @@ src/whats-new/4.0.51.json
 src/whats-new/4.0.52.json
 src/whats-new/4.0.53.json
 src/whats-new/4.0.54.json
+src/whats-new/4.0.55.json
 src/whats-new/4.0.6.json
 src/whats-new/4.0.7.json
 src/whats-new/4.0.8.json
