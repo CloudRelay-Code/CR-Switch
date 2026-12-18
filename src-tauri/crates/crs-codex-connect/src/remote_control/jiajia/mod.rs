@@ -1094,8 +1094,7 @@ mod authorization_tests {
 
     #[test]
     fn one_turn_cannot_borrow_another_senders_role_or_weixin_identity() {
-        // 设备表是进程全局的：别的测试回收临时目录时会清空它。
-        let _serial = crate::remote_control::devices_test_lock();
+        let _serial = crate::remote_control::HOST_STATE_TEST_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let jiajia = Jiajia::new(dir.path().join("chat"), Weak::new());
         let code = devices::start_pairing(Role::Full);

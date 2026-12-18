@@ -14,10 +14,10 @@ on:
       - 'THIRD_PARTY_NOTICES.md'
       - 'src-tauri/src/codex_desktop/**'
       - 'src-tauri/crates/crs-codex-connect/**'
+      - 'gateway/cursor/**'
       - 'src-tauri/build/**'
       - 'src/codex-mobile.*'
       - 'vite.config.ts'
-      - 'gateway/cursor/**'
       - 'src-tauri/src/app_update.rs'
       - 'src-tauri/Cargo.*'
       - 'src-tauri/build.rs'
@@ -79,14 +79,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.26.11"
-          cache-dependency-path: gateway/cursor/go.sum
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.11"
+          cache-dependency-path: gateway/cursor/go.sum
       - name: Install the repository toolchain
         shell: bash
         run: rustup show active-toolchain
@@ -147,10 +147,6 @@ jobs:
           pattern: CR-Switch-*
           path: packages
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.26.11"
-          cache-dependency-path: gateway/cursor/go.sum
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version

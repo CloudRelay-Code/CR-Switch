@@ -1,4 +1,5 @@
 !define CRS_LICENSE_DIR "${__FILEDIR__}\..\.."
+
 !define CRS_CURSOR_SOURCE "${__FILEDIR__}\..\target\cursor-byok"
 
 !macro NSIS_HOOK_POSTINSTALL

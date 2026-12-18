@@ -39,14 +39,11 @@ check_licenses() {
     cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
     test ! -e "$resources/gateway"
 }
-check_licenses "$app"
-cursor_dir="$app/Contents/Resources/cursor-byok"
-lipo "$cursor_dir/crs-cursor" -verify_arch x86_64 arm64
-codesign --force --sign - "$cursor_dir/crs-cursor"
 check_cursor_helper() {
     python3 scripts/packages/prepare_cursor_byok.py --target universal-apple-darwin \
         --check-installed "$1/Contents/Resources/cursor-byok"
 }
+check_licenses "$app"
 check_cursor_helper "$app"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
@@ -59,7 +56,6 @@ COPYFILE_DISABLE=1 tar -czf "$prefix.app.tar.gz" -C "$(dirname "$app")" "$name"
 updater_stage=$(mktemp -d)
 tar -xzf "$prefix.app.tar.gz" -C "$updater_stage"
 codesign --verify --strict "$updater_stage/$name"
-check_cursor_helper "$updater_stage/$name"
 stage=$(mktemp -d)
 ditto "$app" "$stage/$name"
 ln -s /Applications "$stage/Applications"

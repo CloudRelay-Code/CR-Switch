@@ -644,6 +644,8 @@ mod tests {
     #[serial_test::serial]
     fn schema_admission_private_image_ignores_spilled_uncommitted_wal_frames() -> anyhow::Result<()>
     {
+        use std::io::{Read, Seek, SeekFrom};
+
         let home = tempfile::tempdir()?;
         let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
         let source = home.path().join(".cc-switch");
@@ -657,17 +659,21 @@ mod tests {
         let committed_len = fs::metadata(&wal)?.len();
         db.execute_batch("BEGIN IMMEDIATE; WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<256) INSERT INTO settings(key,value) SELECT 'uncommitted-'||i,hex(zeroblob(2048)) FROM seq;")?;
         assert!(fs::metadata(&wal)?.len() > committed_len);
-        let capture = || -> io::Result<Vec<Vec<u8>>> {
-            [path.clone(), wal.clone(), path.with_extension("db-shm")]
-                .iter()
-                .map(fs::read)
-                .collect()
+        let capture = || -> io::Result<[Vec<u8>; 3]> {
+            // SQLite reserves SHM bytes 120 through 127 for locks. Windows can
+            // block reads of those bytes while a writer holds them.
+            let mut shm = fs::File::open(path.with_extension("db-shm"))?;
+            let mut shm_bytes = vec![0; 120];
+            shm.read_exact(&mut shm_bytes)?;
+            shm.seek(SeekFrom::Start(128))?;
+            shm.read_to_end(&mut shm_bytes)?;
+            Ok([fs::read(&path)?, fs::read(&wal)?, shm_bytes])
         };
         let before = capture()?;
         import_profile(&source, &source, &dest)?;
         assert!(
             capture()? == before,
-            "CC source DB, WAL and SHM must stay byte-exact"
+            "CC source DB, WAL and SHM data must stay byte-exact"
         );
         db.execute_batch("ROLLBACK")?;
         let copy = Connection::open(dest.join(DB))?;

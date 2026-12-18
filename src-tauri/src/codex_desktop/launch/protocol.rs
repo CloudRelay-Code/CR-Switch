@@ -770,6 +770,7 @@ mod native_catalog_tests {
 
 #[cfg(test)]
 mod catalog_failure_tests {
+    #[cfg(target_os = "linux")]
     use super::*;
 
     #[cfg(target_os = "linux")]

@@ -2,9 +2,7 @@
 
 # CR-Switch
 
-CR-Switch (CRS) is a desktop app that CloudRelay built on CC-Switch, with CloudRelay API key import and first-time setup guidance. [Upstream CC-Switch project](https://github.com/farion1231/cc-switch)
-
-Sign in to CloudRelay to sync your API keys and see which clients each key supports. Enable a compatible configuration on your client's provider page to use the CloudRelay API in Claude Code, Codex, Gemini CLI, and other agent clients. CR-Switch fills in the connection settings, saving you the time of learning each client's configuration format.
+CR-Switch is an ad-free fork of [CC-Switch](https://github.com/farion1231/cc-switch).
 
 ### The All-in-One Manager for Claude Code, Claude Desktop, Codex, Gemini CLI, Grok Build, OpenCode, OpenClaw, Hermes Agent, Pi, MiniMax Code, Kimi Code & Oh My Pi
 

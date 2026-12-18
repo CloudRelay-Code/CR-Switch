@@ -33,8 +33,7 @@ pub(super) const BINDING_SQL: &str = "(key GLOB 'cr_switch/schema_admission/v1/*
 pub(crate) struct StartupDbIssue {
     pub(crate) reason: &'static str,
     pub(crate) path: PathBuf,
-    pub(crate) source_path: Option<PathBuf>,
-    pub(crate) target_path: PathBuf,
+    pub(crate) location: Box<DbLocation>,
     pub(crate) db_version: Option<i32>,
     pub(crate) detail: String,
 }
@@ -45,7 +44,7 @@ impl From<StartupDbIssue> for AppError {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct DbLocation {
     pub(crate) source: Option<PathBuf>,
     pub(crate) target: PathBuf,
@@ -72,8 +71,7 @@ impl DbLocation {
         StartupDbIssue {
             reason,
             path: path.to_owned(),
-            target_path: self.target.clone(),
-            source_path: self.source.clone(),
+            location: Box::new(self.clone()),
             db_version: None,
             detail: detail.into(),
         }

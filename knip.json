@@ -1,6 +1,8 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
-  "ignore": ["src/components/ui/**"],
-  "ignoreDependencies": ["@vitest/coverage-v8"]
+  "entry": ["scripts/packages/check-database-startup.mjs"],
+  "ignore": ["src/components/ui/**", "src-tauri/src/codex_desktop/renderer/**"],
+  "ignoreDependencies": ["@vitest/coverage-v8"],
+  "ignoreBinaries": ["WebKitWebDriver"]
 }

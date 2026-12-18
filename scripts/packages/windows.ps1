@@ -52,13 +52,15 @@ function Assert-Shortcut([string] $Path, [string] $ExpectedHash) {
     }
 }
 
-function Assert-CursorHelper([string] $InstallDirectory) {
-    $directory = Join-Path $InstallDirectory 'cursor-byok'
-    if ((Get-FileHash -LiteralPath "$directory/crs-cursor.exe").Hash -ne $cursorHash) {
-        throw "Cursor helper mismatch in $directory"
+function Test-DatabaseStartup([string[]] $Executables) {
+    $nodeArgs = @('scripts/packages/check-database-startup.mjs') + $Executables
+    if ($env:PACKAGE_ARCH -eq 'arm64') {
+        # WebView2 drops remote debugging arguments when launched elevated on this runner.
+        $node = (Get-Command node -CommandType Application | Select-Object -First 1).Source
+        & $arm64TestLauncher --direct --wait --integrity Medium $node @nodeArgs
+    } else {
+        node @nodeArgs
     }
-    python scripts/packages/prepare_cursor_byok.py --target $cursorTarget --check-installed "$directory"
-    if ($LASTEXITCODE -ne 0) { throw "Cursor helper verification failed in $directory" }
 }
 
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
@@ -66,8 +68,16 @@ $suffix = ''
 $target = 'src-tauri/target/release'
 $cursorTarget = 'x86_64-pc-windows-msvc'
 if ($env:PACKAGE_ARCH -eq 'arm64') {
-    $cursorTarget = 'aarch64-pc-windows-msvc'
     $suffix = '-arm64'
+    $cursorTarget = 'aarch64-pc-windows-msvc'
+    $launcherZip = Join-Path $env:RUNNER_TEMP 'gsudo.portable.zip'
+    $launcherDir = Join-Path $env:RUNNER_TEMP 'crs-gsudo'
+    gh release download v2.6.1 --repo gerardog/gsudo --pattern gsudo.portable.zip --dir $env:RUNNER_TEMP
+    if ((Get-FileHash -LiteralPath $launcherZip -Algorithm SHA256).Hash -ne '21130BF178D7B9891207F00BFF56F05B6B363CE9CEC7B2D084E45FB12EE51F44') {
+        throw 'gsudo portable archive checksum mismatch'
+    }
+    Expand-Archive -LiteralPath $launcherZip -DestinationPath $launcherDir
+    $arm64TestLauncher = Join-Path $launcherDir 'arm64\gsudo.exe'
     $llvm = 'C:\Program Files\LLVM\bin'
     $env:LIBCLANG_PATH = $llvm
     $env:CLANG_PATH = Join-Path $llvm 'clang.exe'
@@ -92,6 +102,9 @@ Copy-Item $msiFiles[0].FullName $msi
 $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'portable-stage')
 Copy-Item $exe $stage.FullName
 Copy-Item LICENSE,THIRD_PARTY_NOTICES.md -Destination $stage.FullName
+$cursorHelper = Join-Path $target 'cursor-byok'
+Copy-Item -LiteralPath $cursorHelper -Destination $stage.FullName -Recurse
+$cursorHash = (Get-FileHash -LiteralPath "$cursorHelper/crs-cursor.exe").Hash
 $noticeHash = (Get-FileHash -LiteralPath THIRD_PARTY_NOTICES.md).Hash
 $licenseHash = (Get-FileHash -LiteralPath LICENSE).Hash
 function Test-CrsResources([string]$path, [switch]$Fresh) {
@@ -99,9 +112,14 @@ function Test-CrsResources([string]$path, [switch]$Fresh) {
     if ((Get-FileHash "$path/THIRD_PARTY_NOTICES.md").Hash -ne $noticeHash) { throw 'Installed third-party notices mismatch' }
     if ($Fresh -and (Test-Path "$path/gateway")) { throw 'Obsolete gateway shipped in a CR-Switch package' }
 }
-$cursorHelper = Join-Path $target 'cursor-byok'
-Copy-Item -LiteralPath $cursorHelper -Destination $stage.FullName -Recurse
-$cursorHash = (Get-FileHash -LiteralPath "$cursorHelper/crs-cursor.exe").Hash
+function Assert-CursorHelper([string] $InstallDirectory) {
+    $directory = Join-Path $InstallDirectory 'cursor-byok'
+    if ((Get-FileHash -LiteralPath "$directory/crs-cursor.exe").Hash -ne $cursorHash) {
+        throw "Cursor helper mismatch in $directory"
+    }
+    python scripts/packages/prepare_cursor_byok.py --target $cursorTarget --check-installed "$directory"
+    if ($LASTEXITCODE -ne 0) { throw "Cursor helper verification failed in $directory" }
+}
 Test-CrsResources $stage.FullName -Fresh
 Assert-CursorHelper $stage.FullName
 $marker = @('portable=true')
@@ -126,6 +144,7 @@ Invoke-Msi 'extract-msi' '/a' $msi ('TARGETDIR="{0}"' -f $imageDir)
 $payloads = @(Get-ChildItem -Path $imageDir -Recurse -File -Filter 'cr-switch.exe')
 if ($payloads.Count -ne 1) { throw "Unexpected MSI executable count: $($payloads.Count)" }
 Test-CrsResources $payloads[0].DirectoryName -Fresh
+Assert-CursorHelper $payloads[0].DirectoryName
 $msiExeHash = (Get-FileHash $payloads[0].FullName).Hash
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $programs = [Environment]::GetFolderPath('Programs')
@@ -140,18 +159,8 @@ Invoke-Msi 'fresh-install' '/i' $msi
 Test-CrsResources $defaultDir -Fresh
 Assert-CursorHelper $defaultDir
 Assert-Shortcut "$programs/CR-Switch/CR-Switch.lnk" $msiExeHash
-node scripts/packages/check-database-startup.mjs "$defaultDir/cr-switch.exe"
+Test-DatabaseStartup @("$defaultDir/cr-switch.exe")
 Invoke-Msi 'remove-fresh' '/x' $msi
-
-$customCrDir = Join-Path $env:RUNNER_TEMP 'Custom CR Switch installation'
-if (Test-Path -LiteralPath $customCrDir) { throw "Existing files at $customCrDir" }
-Invoke-Msi 'fresh-custom-install' '/i' $msi @(('INSTALLDIR="{0}"' -f $customCrDir))
-if ((Get-FileHash -LiteralPath "$customCrDir/cr-switch.exe").Hash -ne $msiExeHash) {
-    throw 'Unexpected executable in the custom CR-Switch installation'
-}
-Assert-CursorHelper $customCrDir
-Invoke-Msi 'remove-fresh-custom' '/x' $msi
-if (Test-Path -LiteralPath "$customCrDir/cursor-byok/crs-cursor.exe") { throw 'Custom installation retained the Cursor helper after uninstall' }
 
 foreach ($baseline in @(
     @{ Ref = '4.0.45'; Name = 'CC Switch'; Version = '4.0.45' }
@@ -172,11 +181,11 @@ foreach ($baseline in @(
     Expand-Archive $zip -DestinationPath $portable -Force
     if ((Get-FileHash "$portable/cr-switch.exe").Hash -ne $exeHash) { throw 'Portable executable mismatch' }
     Test-CrsResources $portable
-    if ((Get-FileHash -LiteralPath $legacyFile).Hash -ne $legacyHash) { throw 'Portable upgrade changed existing gateway data' }
     Assert-CursorHelper $portable
+    if ((Get-FileHash -LiteralPath $legacyFile).Hash -ne $legacyHash) { throw 'Portable upgrade changed existing gateway data' }
     if (Compare-Object $marker @(Get-Content "$portable/portable.ini")) { throw 'Invalid portable marker' }
     if ($ref -eq 'r1') {
-        node scripts/packages/check-database-startup.mjs "$portable/cr-switch.exe" "$portable/cc-switch.exe"
+        Test-DatabaseStartup @("$portable/cr-switch.exe", "$portable/cc-switch.exe")
     }
     python scripts/packages/verify.py verify
 

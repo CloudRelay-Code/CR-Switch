@@ -20,9 +20,8 @@ pub(super) fn configure_connect_host(desktop_dir: Option<PathBuf>) {
 pub(crate) fn restore(app: &AppHandle) {
     configure_connect_host(None);
     app.manage(providers::Editors::default());
-    crs_codex_connect::restore();
-    // 公网访问要借用 CloudRelay 的登录凭证；必须在 restore() 拉起服务之前装好。
     relay_credentials::CloudRelayCredentials::install(app);
+    crs_codex_connect::restore();
     launch::restore(app);
 }
 

@@ -3,8 +3,6 @@
 use serde_json::{json, Map, Value};
 
 use crate::app_config::AppType;
-use crate::codex_config::codex_canonical_efforts;
-use crate::proxy::thinking_optimizer;
 use crate::services::cloudrelay::model_parameters::{lookup, ModelParameters};
 
 use super::{CloudRelayKey, Protocol};
@@ -66,33 +64,27 @@ pub(super) fn codex_model(
     let Some(p) = lookup(id) else { return row };
     row["contextWindow"] = json!(p.context_window);
     write_optional(&mut row, "inputModalities", input(p, TEXT_IMAGE));
-    let mut levels = codex_canonical_efforts(p.efforts(protocol));
-    let messages_can_disable = protocol == Protocol::Messages
+    let mut levels: Vec<_> = p.efforts(protocol).iter().map(String::as_str).collect();
+    let default_off = protocol == Protocol::Messages
         && p.adaptive_thinking == Some(true)
         && p.can_disable_thinking == Some(true)
-        && thinking_optimizer::uses_adaptive_thinking(id)
-        && !thinking_optimizer::thinking_cannot_be_disabled(id)
+        && p.default_reasoning_effort.is_none()
         && !levels.is_empty();
-    if messages_can_disable && !levels.contains(&"none") {
+    if default_off {
         levels.insert(0, "none");
     }
     if !levels.is_empty() {
         row["reasoningLevels"] = json!(levels);
-        let configured = p
-            .default_reasoning_effort
-            .as_deref()
-            .filter(|level| levels.contains(level));
-        let default =
-            if configured == Some("none") || (messages_can_disable && configured.is_none()) {
-                levels
-                    .iter()
-                    .copied()
-                    .find(|level| *level != "none")
-                    .or(configured)
-            } else {
-                configured
-            };
-        write_optional(&mut row, "defaultReasoningLevel", default);
+        let default = if default_off {
+            Some("none")
+        } else {
+            p.default_reasoning_effort.as_deref()
+        };
+        write_optional(
+            &mut row,
+            "defaultReasoningLevel",
+            default.filter(|level| levels.contains(level)),
+        );
     }
     if protocol == Protocol::Responses && platform == Some("openai") && id.starts_with("gpt-") {
         write_optional(&mut row, "fast", p.fast);
@@ -129,19 +121,6 @@ pub(super) fn keyed_model(app: &AppType, protocol: Protocol, id: &str, label: &s
             let levels = p.efforts(protocol);
             if !levels.is_empty() {
                 row["reasoning_options"] = json!([{"type": "effort", "values": levels}]);
-            }
-            // OpenCode V2 reads explicit variants from legacy provider declarations.
-            if matches!(protocol, Protocol::Responses | Protocol::Chat)
-                && p.reasoning == Some(true)
-                && p.can_disable_thinking == Some(true)
-                && levels.iter().any(|level| level == "none")
-                && levels.iter().any(|level| level != "none")
-            {
-                let variants = levels
-                    .iter()
-                    .map(|level| (level.clone(), json!({"reasoningEffort": level})))
-                    .collect::<Map<_, _>>();
-                row["variants"] = Value::Object(variants);
             }
         }
         AppType::ZCode => {

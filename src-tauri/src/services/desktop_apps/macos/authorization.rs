@@ -166,6 +166,8 @@ fn dispatch(resources: &Path, request: Request) -> Result<Vec<u8>> {
 
 #[cfg(any(feature = "macos-bundle-helper", test))]
 mod helper {
+    #![allow(dead_code)]
+
     use super::super::{
         archive, bundle, check_signature, compare, compatible, host_for_install, read_installation,
         running_at, single_component, transaction, validate_bundle,

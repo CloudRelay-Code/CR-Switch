@@ -9,7 +9,7 @@
     "resources": [],
     "windows": {
       "wix": {
-        "fragmentPaths": ["wix/licenses.wxs"],
+        "fragmentPaths": ["wix/licenses.wxs", "wix/cursor-helper.wxs"],
         "componentRefs": ["CrsLicenses", "CrsCursorHelperFiles"]
       },
       "nsis": { "installerHooks": "wix/licenses.nsh" }

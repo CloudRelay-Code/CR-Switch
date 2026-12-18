@@ -48,24 +48,48 @@ const success = <T>(payload: T) => HttpResponse.json(payload as any);
 
 export const handlers = [
   http.post(`${TAURI_ENDPOINT}/codex_desktop_request`, async ({ request }) => {
-    const { route, payload } = await withJson<{route: string; payload: { op?: string; key?: string; value?: unknown }}>(request.clone());
+    const { route, payload } = await withJson<{
+      route: string;
+      payload: { op?: string; key?: string; value?: unknown };
+    }>(request.clone());
     if (route !== "/enhancements") return;
     const device = getSettings();
-    const values: Record<string,unknown> = Object.fromEntries(desktopEnhancementCatalog.items.map(item=>[item.key,item.default]));
-    for (const builtin of desktopEnhancementCatalog.builtins) values[builtin.id] = builtin.default;
-    for (const row of desktopEnhancementCatalog.items) for (const entry of row.codexInputs || []) values[entry.id]=entry.default;
+    const values: Record<string, unknown> = Object.fromEntries(
+      desktopEnhancementCatalog.items.map((item) => [item.key, item.default]),
+    );
+    for (const builtin of desktopEnhancementCatalog.builtins)
+      values[builtin.id] = builtin.default;
+    for (const row of desktopEnhancementCatalog.items)
+      for (const entry of row.codexInputs || [])
+        values[entry.id] = entry.default;
     Object.assign(values, device.codexDesktopEnhancements || {}, {
       providerSyncEnabled: device.unifyCodexSessionHistory ?? false,
-      preserveCodexOfficialAuthOnSwitch: device.preserveCodexOfficialAuthOnSwitch ?? false,
-      codexProxyWithoutOfficialLogin: device.codexProxyWithoutOfficialLogin ?? false,
+      preserveCodexOfficialAuthOnSwitch:
+        device.preserveCodexOfficialAuthOnSwitch ?? false,
+      codexProxyWithoutOfficialLogin:
+        device.codexProxyWithoutOfficialLogin ?? false,
       codexQuotaProtection: device.codexQuotaProtection,
       codexSessionCompression: true,
     });
     if (payload.op === "set" && payload.key) {
-      values[payload.key]=payload.value;
-      setSettings({...device, codexDesktopEnhancements:{...device.codexDesktopEnhancements, [payload.key]:payload.value as number | boolean}});
+      values[payload.key] = payload.value;
+      setSettings({
+        ...device,
+        codexDesktopEnhancements: {
+          ...device.codexDesktopEnhancements,
+          [payload.key]: payload.value as number | boolean,
+        },
+      });
     }
-    return success({catalog: desktopEnhancementCatalog, values, statuses: {}, platform:"linux", mode:"direct", auth:"signedOut", hasHistoryBackup:false});
+    return success({
+      catalog: desktopEnhancementCatalog,
+      values,
+      statuses: {},
+      platform: "linux",
+      mode: "direct",
+      auth: "signedOut",
+      hasHistoryBackup: false,
+    });
   }),
   http.post(`${TAURI_ENDPOINT}/get_desktop_app_status`, async ({ request }) => {
     const { id } = await withJson<{ id: DesktopAppId }>(request);

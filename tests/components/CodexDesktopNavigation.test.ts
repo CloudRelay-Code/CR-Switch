@@ -6,16 +6,25 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import vm from "node:vm";
 
-const path = resolve(process.cwd(), "src-tauri/src/codex_desktop/renderer/navigation.js");
+const path = resolve(
+  process.cwd(),
+  "src-tauri/src/codex_desktop/renderer/navigation.js",
+);
 const source = existsSync(path) ? readFileSync(path, "utf8") : "";
 const functions = [
-  "crsNativeBackButton", "restoreCrsPageBackButton",
-  "syncCrsPageBackButton", "installCrsPageNavigationCloseHandler",
+  "crsNativeBackButton",
+  "restoreCrsPageBackButton",
+  "syncCrsPageBackButton",
+  "installCrsPageNavigationCloseHandler",
   "closeCrsPageAfterNativeNavigation",
-].map((name) => {
-  const match = source.match(new RegExp(`^  function ${name}\\([^]*?^  \\}`, "m"));
-  return match?.[0] || "";
-}).join("\n");
+]
+  .map((name) => {
+    const match = source.match(
+      new RegExp(`^  function ${name}\\([^]*?^  \\}`, "m"),
+    );
+    return match?.[0] || "";
+  })
+  .join("\n");
 
 class Element {
   attributes = new Map<string, string>();
@@ -24,12 +33,22 @@ class Element {
   thread = false;
   backIcon = false;
   constructor(attributes: Record<string, string> = {}) {
-    Object.entries(attributes).forEach(([key, value]) => this.attributes.set(key, value));
+    Object.entries(attributes).forEach(([key, value]) =>
+      this.attributes.set(key, value),
+    );
   }
-  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
-  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
-  removeAttribute(name: string) { this.attributes.delete(name); }
-  querySelector(_selector: string) { return this.backIcon ? {} : null; }
+  getAttribute(name: string) {
+    return this.attributes.get(name) ?? null;
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
+  }
+  removeAttribute(name: string) {
+    this.attributes.delete(name);
+  }
+  querySelector(_selector: string) {
+    return this.backIcon ? {} : null;
+  }
   closest(selector: string) {
     if (selector === "button") return this.button;
     if (selector === "[data-thread]") return this.thread ? this : null;
@@ -44,7 +63,14 @@ function harness(disabled = false, label = "返回") {
   let navigations = 0;
   const button = new Element({
     "aria-label": label,
-    ...(disabled ? { disabled: "", "aria-disabled": "true", tabindex: "-1", "data-disabled": "" } : {}),
+    ...(disabled
+      ? {
+          disabled: "",
+          "aria-disabled": "true",
+          tabindex: "-1",
+          "data-disabled": "",
+        }
+      : {}),
   });
   button.button = button;
   let current: Element | null = button;
@@ -52,21 +78,31 @@ function harness(disabled = false, label = "返回") {
   const timers = new Map<number, Function>();
   let timerId = 0;
   const context = vm.createContext({
-    setTimeout: (callback: Function) => { navigations++; timers.set(++timerId, callback); return timerId; },
+    setTimeout: (callback: Function) => {
+      navigations++;
+      timers.set(++timerId, callback);
+      return timerId;
+    },
     clearTimeout: (id: number) => timers.delete(id),
     window: {
-      addEventListener: (_: string, handler: Function) => listeners.add(handler),
-      removeEventListener: (_: string, handler: Function) => listeners.delete(handler),
-    }, Element, crsPageSelector: "#crs-desktop-panel",
+      addEventListener: (_: string, handler: Function) =>
+        listeners.add(handler),
+      removeEventListener: (_: string, handler: Function) =>
+        listeners.delete(handler),
+    },
+    Element,
+    crsPageSelector: "#crs-desktop-panel",
     selectors: { appHeader: ".header, .tint", sidebarThread: "[data-thread]" },
     document: {
-      querySelector: () => pageOpen ? pageNode : null,
+      querySelector: () => (pageOpen ? pageNode : null),
       querySelectorAll: (selector: string) => {
         assert.equal(selector, ".header button, .tint button");
         return current ? [current] : [];
       },
-      addEventListener: (_: string, handler: Function) => listeners.add(handler),
-      removeEventListener: (_: string, handler: Function) => listeners.delete(handler),
+      addEventListener: (_: string, handler: Function) =>
+        listeners.add(handler),
+      removeEventListener: (_: string, handler: Function) =>
+        listeners.delete(handler),
     },
     closeCrsPage: () => {
       closes++;
@@ -77,19 +113,41 @@ function harness(disabled = false, label = "返回") {
     },
   });
   vm.runInContext(functions, context);
-  const install = () => vm.runInContext("installCrsPageNavigationCloseHandler()", context);
+  const install = () =>
+    vm.runInContext("installCrsPageNavigationCloseHandler()", context);
   const click = (target: Element) => {
-    const event = { target, prevented: false, stopped: false,
-      preventDefault() { this.prevented = true; },
-      stopImmediatePropagation() { this.stopped = true; },
+    const event = {
+      target,
+      prevented: false,
+      stopped: false,
+      preventDefault() {
+        this.prevented = true;
+      },
+      stopImmediatePropagation() {
+        this.stopped = true;
+      },
     };
     listeners.forEach((listener) => listener(event));
     return event;
   };
-  return { button, install, click, listeners, context,
-    flushTimers: () => { const pending = [...timers.values()]; timers.clear(); pending.forEach((callback) => callback()); },
-    setPage: (open: boolean) => { pageOpen = open; pageNode = {}; },
-    setButton: (next: Element | null) => { current = next; },
+  return {
+    button,
+    install,
+    click,
+    listeners,
+    context,
+    flushTimers: () => {
+      const pending = [...timers.values()];
+      timers.clear();
+      pending.forEach((callback) => callback());
+    },
+    setPage: (open: boolean) => {
+      pageOpen = open;
+      pageNode = {};
+    },
+    setButton: (next: Element | null) => {
+      current = next;
+    },
     counts: () => ({ closes, navigations }),
   };
 }
@@ -148,7 +206,8 @@ test("native navigation keeps its new Back state after deferred page close and i
   thread.thread = true;
   assert.equal(h.click(thread).prevented, false);
   assert.equal(h.button.getAttribute("disabled"), "");
-  for (const name of ["disabled", "aria-disabled", "tabindex", "data-disabled"]) h.button.removeAttribute(name);
+  for (const name of ["disabled", "aria-disabled", "tabindex", "data-disabled"])
+    h.button.removeAttribute(name);
   h.install();
   assert.equal(h.context.window.__crsPageBackButtonState, null);
   h.flushTimers();
@@ -160,7 +219,11 @@ test("pending native navigation does not override a replacement Back button", ()
   const h = harness();
   h.install();
   vm.runInContext("closeCrsPageAfterNativeNavigation()", h.context);
-  const replacement = new Element({ "aria-label": "Back", disabled: "", "aria-disabled": "true" });
+  const replacement = new Element({
+    "aria-label": "Back",
+    disabled: "",
+    "aria-disabled": "true",
+  });
   h.setButton(replacement);
   h.install();
   h.flushTimers();
@@ -182,7 +245,10 @@ test("a navigation timer cannot close a replacement page", () => {
 test("closing and reopening a page cancels pending navigation close", () => {
   const h = harness(true);
   h.install();
-  vm.runInContext("closeCrsPageAfterNativeNavigation();closeCrsPage()", h.context);
+  vm.runInContext(
+    "closeCrsPageAfterNativeNavigation();closeCrsPage()",
+    h.context,
+  );
   h.setPage(true);
   h.install();
   assert.equal(h.button.getAttribute("disabled"), null);
@@ -201,7 +267,6 @@ test("localized Back is identified by its native unmirrored arrow", () => {
   }
 });
 
-
 type DesktopWindow = Window & {
   __crsDesktopRequest: ReturnType<typeof vi.fn>;
   __crsDesktopOpenPanel: ReturnType<typeof vi.fn>;
@@ -211,8 +276,10 @@ type DesktopWindow = Window & {
 };
 
 const desktop = window as unknown as DesktopWindow;
-const getEntry = () => within(document.body).getByRole("button", { name: "CR-Switch" });
-const getStatus = () => getEntry().querySelector("[data-status]")?.getAttribute("data-status");
+const getEntry = () =>
+  within(document.body).getByRole("button", { name: "CR-Switch" });
+const getStatus = () =>
+  getEntry().querySelector("[data-status]")?.getAttribute("data-status");
 const mount = () => window.eval(source);
 async function scan() {
   await vi.advanceTimersByTimeAsync(35);
@@ -222,13 +289,18 @@ beforeEach(() => {
   vi.useFakeTimers();
   document.body.replaceChildren();
   desktop.__crsDesktopIcon = "data:image/png;base64,AA==";
-  desktop.__crsDesktopRequest = vi.fn(async () => ({ status: "ok", version: "1" }));
+  desktop.__crsDesktopRequest = vi.fn(async () => ({
+    status: "ok",
+    version: "1",
+  }));
   desktop.__crsDesktopOpenPanel = vi.fn(() => {
     const panel = document.createElement("section");
     panel.id = "crs-desktop-panel";
     document.body.appendChild(panel);
   });
-  desktop.__crsDesktopClosePanel = vi.fn(() => document.getElementById("crs-desktop-panel")?.remove());
+  desktop.__crsDesktopClosePanel = vi.fn(() =>
+    document.getElementById("crs-desktop-panel")?.remove(),
+  );
 });
 
 afterEach(() => {
@@ -236,38 +308,57 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test.each(["Plugins", "插件"])("opens CRS immediately below the native %s row", async (plugins) => {
-  document.body.innerHTML = '<nav role="navigation"><button>Plugins</button></nav><aside class="app-shell-left-panel"><nav role="navigation"><div><button>New chat</button><button class="native-row">' + plugins + '</button><button>Scheduled</button></div></nav></aside>';
-  mount();
-  await scan();
-  const nav = document.querySelector("aside nav")!;
-  const button = getEntry();
-  expect(nav.querySelector(".native-row")?.nextElementSibling?.contains(button)).toBe(true);
-  expect(button).toHaveClass("native-row");
-  expect(button).toHaveTextContent("CR-Switch");
-  expect(button.querySelector("img")).toHaveAttribute("src", desktop.__crsDesktopIcon);
-  button.click();
-  await scan();
-  expect(desktop.__crsDesktopOpenPanel).toHaveBeenCalledTimes(1);
-  expect(button).toHaveAttribute("aria-current", "page");
-  within(nav as HTMLElement).getByText("Scheduled").click();
-  await scan();
-  expect(desktop.__crsDesktopClosePanel).toHaveBeenCalledTimes(1);
-  expect(button).not.toHaveAttribute("aria-current");
-});
+test.each(["Plugins", "插件"])(
+  "opens CRS immediately below the native %s row",
+  async (plugins) => {
+    document.body.innerHTML =
+      '<nav role="navigation"><button>Plugins</button></nav><aside class="app-shell-left-panel"><nav role="navigation"><div><button>New chat</button><button class="native-row">' +
+      plugins +
+      "</button><button>Scheduled</button></div></nav></aside>";
+    mount();
+    await scan();
+    const nav = document.querySelector("aside nav")!;
+    const button = getEntry();
+    expect(
+      nav.querySelector(".native-row")?.nextElementSibling?.contains(button),
+    ).toBe(true);
+    expect(button).toHaveClass("native-row");
+    expect(button).toHaveTextContent("CR-Switch");
+    expect(button.querySelector("img")).toHaveAttribute(
+      "src",
+      desktop.__crsDesktopIcon,
+    );
+    button.click();
+    await scan();
+    expect(desktop.__crsDesktopOpenPanel).toHaveBeenCalledTimes(1);
+    expect(button).toHaveAttribute("aria-current", "page");
+    within(nav as HTMLElement)
+      .getByText("Scheduled")
+      .click();
+    await scan();
+    expect(desktop.__crsDesktopClosePanel).toHaveBeenCalledTimes(1);
+    expect(button).not.toHaveAttribute("aria-current");
+  },
+);
 
 test("places a missing Plugins entry at the end of its group, then returns it below Plugins after a native remount", async () => {
-  document.body.innerHTML = '<aside class="app-shell-left-panel"><nav><div id="group"><button>New chat</button><button>Scheduled</button></div><div id="thread"><button data-app-action-sidebar-thread-id="123">A conversation</button></div></nav></aside>';
+  document.body.innerHTML =
+    '<aside class="app-shell-left-panel"><nav><div id="group"><button>New chat</button><button>Scheduled</button></div><div id="thread"><button data-app-action-sidebar-thread-id="123">A conversation</button></div></nav></aside>';
   mount();
   await scan();
   const group = document.getElementById("group")!;
   expect(group.lastElementChild?.contains(getEntry())).toBe(true);
-  group.innerHTML = '<button>New chat</button><button class="plugin"><svg><path d="M7.94562 14.0277L9.0"></path></svg></button><button>Scheduled</button>';
+  group.innerHTML =
+    '<button>New chat</button><button class="plugin"><svg><path d="M7.94562 14.0277L9.0"></path></svg></button><button>Scheduled</button>';
   await scan();
-  expect(group.querySelector(".plugin")?.nextElementSibling?.contains(getEntry())).toBe(true);
+  expect(
+    group.querySelector(".plugin")?.nextElementSibling?.contains(getEntry()),
+  ).toBe(true);
   mount();
   await scan();
-  expect(within(document.body).getAllByRole("button", { name: "CR-Switch" })).toHaveLength(1);
+  expect(
+    within(document.body).getAllByRole("button", { name: "CR-Switch" }),
+  ).toHaveLength(1);
   getEntry().click();
   expect(desktop.__crsDesktopOpenPanel).toHaveBeenCalledTimes(1);
 });
@@ -277,35 +368,50 @@ test("follows the visible Plugins row in a div-based Codex sidebar", async () =>
     <div class="app-shell-left-panel"><div data-sidebar-navigation-root>
       <nav><div><button>Scheduled</button><button>Plugins</button><button>Projects</button></div></nav>
     </div></div>`;
-  const plugins = within(document.querySelector("nav")!).getByRole("button", { name: "Plugins" });
+  const plugins = within(document.querySelector("nav")!).getByRole("button", {
+    name: "Plugins",
+  });
   plugins.hidden = true;
   mount();
   await scan();
-  expect(plugins.parentElement?.lastElementChild?.contains(getEntry())).toBe(true);
+  expect(plugins.parentElement?.lastElementChild?.contains(getEntry())).toBe(
+    true,
+  );
   plugins.hidden = false;
   await scan();
   expect(plugins.nextElementSibling?.contains(getEntry())).toBe(true);
 });
 
 test("shows only the icon and status on the native rail with its hover tooltip", async () => {
-  document.body.innerHTML = '<aside class="app-shell-left-panel"><nav data-app-navigation-rail><div><button data-sidebar-destination="builtin:projects"></button><button class="native-rail" data-sidebar-destination="builtin:plugins" data-slate-sidebar-peek-area="" aria-label="Plugins"></button><button data-sidebar-destination="builtin:library"></button></div></nav></aside>';
+  document.body.innerHTML =
+    '<aside class="app-shell-left-panel"><nav data-app-navigation-rail><div><button data-sidebar-destination="builtin:projects"></button><button class="native-rail" data-sidebar-destination="builtin:plugins" data-slate-sidebar-peek-area="" aria-label="Plugins"></button><button data-sidebar-destination="builtin:library"></button></div></nav></aside>';
   mount();
   await scan();
   const button = getEntry();
-  expect(document.querySelector(".native-rail")?.nextElementSibling?.contains(button)).toBe(true);
+  expect(
+    document
+      .querySelector(".native-rail")
+      ?.nextElementSibling?.contains(button),
+  ).toBe(true);
   expect(button.textContent?.trim()).toBe("");
   expect(button).not.toHaveAttribute("data-sidebar-destination");
   expect(button).not.toHaveAttribute("data-slate-sidebar-peek-area");
-  expect(button.querySelector("img")).toHaveAttribute("src", desktop.__crsDesktopIcon);
+  expect(button.querySelector("img")).toHaveAttribute(
+    "src",
+    desktop.__crsDesktopIcon,
+  );
   button.dispatchEvent(new Event("pointerenter"));
   await vi.advanceTimersByTimeAsync(151);
-  expect(within(document.body).getByRole("tooltip")).toHaveTextContent("CR-Switch");
+  expect(within(document.body).getByRole("tooltip")).toHaveTextContent(
+    "CR-Switch",
+  );
   button.dispatchEvent(new Event("pointerleave"));
   expect(within(document.body).queryByRole("tooltip")).toBeNull();
 });
 
 test("moves the single entry when the native sidebar expands and collapses without replacing its shell", async () => {
-  document.body.innerHTML = '<aside class="app-shell-left-panel"><nav data-app-navigation-rail><button data-sidebar-destination="builtin:projects" aria-label="Projects"></button></nav><nav role="navigation" hidden><button>Plugins</button></nav></aside>';
+  document.body.innerHTML =
+    '<aside class="app-shell-left-panel"><nav data-app-navigation-rail><button data-sidebar-destination="builtin:projects" aria-label="Projects"></button></nav><nav role="navigation" hidden><button>Plugins</button></nav></aside>';
   const wide = document.querySelector<HTMLElement>("nav[role=navigation]")!;
   const rail = document.querySelector("nav[data-app-navigation-rail]")!;
   mount();
@@ -320,12 +426,16 @@ test("moves the single entry when the native sidebar expands and collapses witho
 });
 
 test("reports only a successful backend round trip, drops the green dot after three failures, and recovers", async () => {
-  document.body.innerHTML = '<aside class="app-shell-left-panel"><nav role="navigation"><button>Plugins</button></nav></aside>';
+  document.body.innerHTML =
+    '<aside class="app-shell-left-panel"><nav role="navigation"><button>Plugins</button></nav></aside>';
   desktop.__crsDesktopRequest.mockResolvedValueOnce({ status: "failed" });
   mount();
   await scan();
   expect(getStatus()).not.toBe("ok");
-  expect(desktop.__crsDesktopRequest).toHaveBeenCalledWith("/backend/status", {});
+  expect(desktop.__crsDesktopRequest).toHaveBeenCalledWith(
+    "/backend/status",
+    {},
+  );
   await vi.advanceTimersByTimeAsync(5000);
   expect(getStatus()).toBe("ok");
   desktop.__crsDesktopRequest.mockRejectedValue(new Error("CRS closed"));
@@ -356,7 +466,9 @@ test("a native thread click while the panel is closed leaves navigation alone", 
 test("the native back control retains a dirty provider form when its user cancels", () => {
   const h = harness();
   h.install();
-  Object.assign(h.context.window, { __crsManagementPanel: { canLeave: () => false } });
+  Object.assign(h.context.window, {
+    __crsManagementPanel: { canLeave: () => false },
+  });
   const event = h.click(h.button);
   assert.ok(event.prevented && event.stopped);
   assert.deepEqual(h.counts(), { closes: 0, navigations: 0 });

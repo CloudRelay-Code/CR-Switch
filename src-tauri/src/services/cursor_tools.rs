@@ -850,8 +850,8 @@ pub(crate) fn model_enabled(state: &AppState, id: &str, model: &str) -> Result<b
     transact(&state.db, id, |_, card| {
         let v = version(state, card, id)?;
         Ok(card.saved.availability.get(model).is_none_or(|a| {
-            !a.manual_disabled
-                && !(a.auto_disabled && a.last.as_ref().is_some_and(|p| p.version == v))
+            !(a.manual_disabled
+                || a.auto_disabled && a.last.as_ref().is_some_and(|p| p.version == v))
         }))
     })
 }

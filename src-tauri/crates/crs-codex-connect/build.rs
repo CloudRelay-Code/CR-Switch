@@ -60,10 +60,8 @@ fn part_of_source(path: &str) -> bool {
                 ".github/workflows/",
                 "deploy/cr-switch-download/",
                 "deploy/crs-relay/",
-                "deploy/cursor-gateway/",
                 "docs/release-notes/",
                 "docs/guides/",
-                "docs/user-manual/",
             ]
             .iter()
             .any(|prefix| path.starts_with(prefix)))
