@@ -754,3 +754,51 @@ async fn cloudrelay_registration_creates_scoped_console_session() {
         Err(CloudRelayError::StaleSession)
     );
 }
+
+#[tokio::test]
+#[serial_test::serial(cursor_agent_session)]
+async fn cursor_agent_rejects_a_changed_account_even_with_the_same_cloudrelay_key_id() {
+    use crate::{database::Database, services::cursor_agent, AppState, AppType};
+    let fixture = Fixture::new().await;
+    let mut state = AppState::new(Arc::new(Database::memory().unwrap()));
+    state.cloudrelay = Arc::new(fixture.service());
+    let service = &state.cloudrelay;
+    let mut previous = None;
+    for account in [1, 2] {
+        fixture.mock.account.store(account, Ordering::SeqCst);
+        service
+            .login_password("user@example.test", "fixture-password")
+            .await
+            .unwrap();
+        // Keep the trusted model endpoint constant while the local login fixture changes
+        // accounts. No request to a model service is needed to validate an Agent profile.
+        let host = "https://relay.example.test";
+        {
+            let mut current = service.state();
+            current.capabilities.model_base_url = Some(host.into());
+            current.device.snapshot.as_mut().unwrap().model_base_url = Some(host.into());
+        }
+        if let Some(old) = previous.take() {
+            assert!(cursor_agent::save(&state, old).is_err());
+        }
+        let id = super::providers::card_id(service.account_origin(), &account.to_string(), "1");
+        let mut card: crate::provider::Provider = serde_json::from_value(json!({
+            "id":id,"name":"Managed card","meta":{"cloudrelay":{"keyId":"1"}},
+            "settingsConfig":{"baseUrl":format!("{host}/v1"),"upstreamProtocol":"responses","model":"fixture"}
+        })).unwrap();
+        state.db.save_provider(&AppType::Cursor, &card).unwrap();
+        let profile: cursor_agent::Profile = serde_json::from_value(json!({
+            "revision":account-1, "control":"native", "strategy":"manual", "retries":1,
+            "rows":[{"id":"","providerId":id,"model":"fixture","auto":false,"slotIds":["primary"]}]
+        }))
+        .unwrap();
+        let saved = cursor_agent::save(&state, profile).unwrap();
+        card.settings_config["baseUrl"] = json!("https://different.example.test/v1");
+        state.db.save_provider(&AppType::Cursor, &card).unwrap();
+        assert!(cursor_agent::save(&state, saved.clone()).is_err());
+        card.settings_config["baseUrl"] = json!(format!("{host}/v1"));
+        state.db.save_provider(&AppType::Cursor, &card).unwrap();
+        previous = Some(saved);
+        service.logout().await.unwrap();
+    }
+}

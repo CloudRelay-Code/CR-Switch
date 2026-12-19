@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::{
     LazyLock, RwLock,
-    atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering},
+    atomic::{AtomicU16, Ordering},
 };
 
 #[derive(Debug, Clone)]
@@ -15,10 +15,6 @@ pub struct HostPaths {
 }
 
 static PATHS: LazyLock<RwLock<Option<HostPaths>>> = LazyLock::new(|| RwLock::new(None));
-static MANAGEMENT_VISIBLE: AtomicBool = AtomicBool::new(true);
-static SURFACE_GENERATION: AtomicU64 = AtomicU64::new(1);
-static MIRROR_CHANGE: LazyLock<tokio::sync::watch::Sender<u64>> =
-    LazyLock::new(|| tokio::sync::watch::channel(0).0);
 #[derive(Clone)]
 pub(crate) struct DesktopTarget {
     pub port: u16,
@@ -64,37 +60,12 @@ pub fn set_desktop_port(port: Option<u16>) {
         .unwrap_or_else(|error| error.into_inner());
     *target = None;
     let port = port.unwrap_or(0);
-    if DESKTOP_PORT.swap(port, Ordering::AcqRel) != port {
-        MANAGEMENT_VISIBLE.store(true, Ordering::Release);
-        SURFACE_GENERATION.fetch_add(1, Ordering::AcqRel);
-        notify_mirror_change();
-    }
+    DESKTOP_PORT.store(port, Ordering::Release);
 }
 
 pub(crate) fn desktop_port() -> Option<u16> {
     let port = DESKTOP_PORT.load(Ordering::Acquire);
     (port != 0).then_some(port)
-}
-
-/// Called before presenting local management content and after clearing it on navigation.
-pub fn set_management_visible(visible: bool) {
-    if MANAGEMENT_VISIBLE.swap(visible, Ordering::AcqRel) != visible {
-        SURFACE_GENERATION.fetch_add(1, Ordering::AcqRel);
-        notify_mirror_change();
-    }
-}
-
-pub(crate) fn mirror_surface() -> Option<u64> {
-    let generation = SURFACE_GENERATION.load(Ordering::Acquire);
-    (!MANAGEMENT_VISIBLE.load(Ordering::Acquire)).then_some(generation)
-}
-
-pub(crate) fn notify_mirror_change() {
-    MIRROR_CHANGE.send_modify(|version| *version = version.wrapping_add(1));
-}
-
-pub(crate) fn mirror_changes() -> tokio::sync::watch::Receiver<u64> {
-    MIRROR_CHANGE.subscribe()
 }
 
 /// Publishes the exact inspected renderer. Each new socket is checked against that Codex PID.
@@ -106,8 +77,6 @@ pub fn bind_desktop_target(
     let mut target = DESKTOP_TARGET
         .write()
         .unwrap_or_else(|error| error.into_inner());
-    MANAGEMENT_VISIBLE.store(true, Ordering::Release);
-    SURFACE_GENERATION.fetch_add(1, Ordering::AcqRel);
     if port != 0
         && !target_id.is_empty()
         && target_id.len() <= 128
@@ -125,7 +94,6 @@ pub fn bind_desktop_target(
         DESKTOP_PORT.store(0, Ordering::Release);
         *target = None;
     }
-    notify_mirror_change();
 }
 
 pub(crate) fn desktop_target(port: u16) -> anyhow::Result<DesktopTarget> {

@@ -11,6 +11,11 @@ archive_hash=c0dde519fd2a43ddfc6a1eb76aec284d7d888fe281414f9177de3164d98ba4c7
 helper_hash=5c31312b5dd6bbfa4d3adf79360f0851b9369a72b5facf7f7b4df0906f4fcf67
 url='https://github.com/sparkle-project/Sparkle/releases/download/2.9.1/Sparkle-2.9.1.tar.xz'
 digest() { shasum -a 256 "$1" | awk '{ print $1 }'; }
+# Some Command Line Tools parse a second architecture as another input file.
+verify_universal() {
+    /usr/bin/lipo "$1" -verify_arch arm64
+    /usr/bin/lipo "$1" -verify_arch x86_64
+}
 
 mkdir -p "$cache_dir"
 for output in "$raw" "$dest"; do
@@ -20,12 +25,12 @@ for output in "$raw" "$dest"; do
     fi
 done
 if [[ -f "$raw" && $(digest "$raw") == "$helper_hash" ]]; then
-    /usr/bin/lipo "$raw" -verify_arch arm64 x86_64
+    verify_universal "$raw"
     install -m 755 "$raw" "$dest"
     exit 0
 fi
 if [[ -f "$dest" && $(digest "$dest") == "$helper_hash" ]]; then
-    /usr/bin/lipo "$dest" -verify_arch arm64 x86_64
+    verify_universal "$dest"
     install -m 755 "$dest" "$raw"
     chmod 755 "$dest"
     exit 0
@@ -42,6 +47,6 @@ fi
 [[ $(digest "$temp/Sparkle.tar.xz") == "$archive_hash" ]]
 tar -xJf "$temp/Sparkle.tar.xz" -C "$temp" ./bin/BinaryDelta
 [[ -f "$temp/bin/BinaryDelta" && ! -L "$temp/bin/BinaryDelta" && $(digest "$temp/bin/BinaryDelta") == "$helper_hash" ]]
-/usr/bin/lipo "$temp/bin/BinaryDelta" -verify_arch arm64 x86_64
+verify_universal "$temp/bin/BinaryDelta"
 install -m 755 "$temp/bin/BinaryDelta" "$raw"
 install -m 755 "$temp/bin/BinaryDelta" "$dest"

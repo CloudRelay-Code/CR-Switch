@@ -343,7 +343,11 @@ pub(crate) async fn preview_route(
     .await
 }
 
-fn selected(state: &AppState, choices: &[Selection], resolve: bool) -> Result<Value, AppError> {
+pub(crate) fn selected(
+    state: &AppState,
+    choices: &[Selection],
+    resolve: bool,
+) -> Result<Value, AppError> {
     if choices.len() > 512 {
         return Err(error("cursorGatewayInvalidSelection"));
     }

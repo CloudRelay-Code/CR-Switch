@@ -111,6 +111,8 @@ jobs:
               - "src-tauri/src/services/*_account.rs"
               - "src-tauri/src/services/cloudrelay/credentials.rs"
               - "src-tauri/src/services/codex_session_compression/archive.rs"
+              - "src-tauri/src/services/cursor.rs"
+              - "src-tauri/src/services/cursor_agent/**"
               - "src-tauri/src/services/desktop_apps/macos.rs"
               - "src-tauri/src/services/desktop_apps/macos/**"
               - "src-tauri/src/services/desktop_apps/mod.rs"

@@ -1,9 +1,21 @@
 name: Cursor personal gateway
 on:
   pull_request:
-    paths: ['gateway/cursor/**', 'deploy/cursor-gateway/**', 'THIRD_PARTY_NOTICES.md', 'scripts/packages/prepare_cursor_byok.py', '.github/workflows/cursor-gateway.yml']
+    paths:
+      - 'gateway/cursor/**'
+      - 'deploy/cursor-gateway/**'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'scripts/packages/prepare_cursor_byok.py'
+      - 'scripts/packages/cursor_agent_schema.py'
+      - '.github/workflows/cursor-gateway.yml'
   push:
-    paths: ['gateway/cursor/**', 'deploy/cursor-gateway/**', 'THIRD_PARTY_NOTICES.md', 'scripts/packages/prepare_cursor_byok.py', '.github/workflows/cursor-gateway.yml']
+    paths:
+      - 'gateway/cursor/**'
+      - 'deploy/cursor-gateway/**'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'scripts/packages/prepare_cursor_byok.py'
+      - 'scripts/packages/cursor_agent_schema.py'
+      - '.github/workflows/cursor-gateway.yml'
 permissions:
   contents: read
 jobs:

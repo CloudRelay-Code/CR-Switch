@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { CursorHelp } from "./CursorHelp";
+import { CursorAgentPanel } from "./CursorAgentPanel";
 import { CursorGatewayPanel } from "./CursorGatewayPanel";
 import { CursorModelTools } from "./CursorModelTools";
 import { CursorProfileImport } from "./CursorProfileImport";
@@ -17,6 +18,7 @@ export function CursorWorkspace({
         <p className="text-body text-fg-2">{t("cursor.directObservation")}</p>
       )}
       <CursorHelp />
+      <CursorAgentPanel providers={providers} />
       <CursorModelTools providers={providers} />
       <CursorProfileImport providers={providers} />
       <CursorGatewayPanel providers={providers} />

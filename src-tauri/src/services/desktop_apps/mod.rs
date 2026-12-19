@@ -79,6 +79,7 @@ pub(crate) struct CodexInstallation {
 
 #[cfg(target_os = "windows")]
 pub(crate) use platform::{
-    activate_registered_desktop, codex_socket_owner, ACTIVATE_REGISTERED_DESKTOP,
+    activate_registered_desktop, codex_socket_owner, invoke_query as windows_process_query,
+    ACTIVATE_REGISTERED_DESKTOP,
 };
 pub(crate) use platform::{codex_installation, codex_is_running};

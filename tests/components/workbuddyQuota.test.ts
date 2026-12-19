@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { TFunction } from "i18next";
 import type { WorkBuddyQuota } from "@/lib/api/auth";
 import { workbuddyCardLines } from "@/components/providers/workbuddyQuota";
@@ -233,9 +233,25 @@ describe("workbuddyExpiryLine", () => {
   });
 
   it("adds an expiry row in the auth center", () => {
-    const state = workbuddyQuotaState(t, withExpiries(expiries), false, "en");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const state = workbuddyQuotaState(t, withExpiries(expiries), false, "en");
+      expect(
+        state?.kind === "rows" && state.rows.map((row) => row.label),
+      ).toEqual(["体验版", "workbuddy.quota.expiry"]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("hides the expiry row in the auth center once all dated credits expire", () => {
+    const past = [
+      { credits: 10, expiresAt: Date.now() - DAY },
+      { credits: 120, expiresAt: null },
+    ];
+    const state = workbuddyQuotaState(t, withExpiries(past), false, "en");
     expect(
       state?.kind === "rows" && state.rows.map((row) => row.label),
-    ).toEqual(["体验版", "workbuddy.quota.expiry"]);
+    ).toEqual(["体验版"]);
   });
 });

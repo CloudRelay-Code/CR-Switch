@@ -11,6 +11,7 @@ pub mod codex_session_compression;
 pub mod coding_plan;
 pub mod config;
 pub(crate) mod cursor;
+pub(crate) mod cursor_agent;
 pub(crate) mod cursor_gateway;
 pub(crate) mod cursor_tools;
 pub(crate) mod desktop_apps;

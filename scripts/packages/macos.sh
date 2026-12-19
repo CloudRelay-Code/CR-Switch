@@ -17,7 +17,11 @@ if not any('crswitch' in entry['CFBundleURLSchemes'] for entry in types):
     raise SystemExit('Missing crswitch URL scheme')
 PY
 exe=$(get_plist :CFBundleExecutable "$plist")
-lipo "$app/Contents/MacOS/$exe" -verify_arch x86_64 arm64
+verify_universal() {
+    lipo "$1" -verify_arch x86_64
+    lipo "$1" -verify_arch arm64
+}
+verify_universal "$app/Contents/MacOS/$exe"
 helper_hashes="$PWD/src-tauri/resources/.desktop-app-helpers.sha256"
 check_desktop_helper() {
     local dir="$1/Contents/Resources/desktop-apps"
@@ -27,9 +31,9 @@ check_desktop_helper() {
     test -s "$dir/Sparkle-LICENSE.txt"
     test -s "$dir/Codex-App-Manager-LICENSE.txt"
     (cd "$dir" && /usr/bin/shasum -a 256 -c "$helper_hashes")
-    lipo "$dir/BundleCommit" -verify_arch x86_64 arm64
+    verify_universal "$dir/BundleCommit"
     codesign --verify --strict "$dir/BundleCommit"
-    lipo "$dir/BinaryDelta" -verify_arch x86_64 arm64
+    verify_universal "$dir/BinaryDelta"
     codesign --verify --strict "$dir/BinaryDelta"
 }
 check_desktop_helper "$app"
