@@ -110,7 +110,11 @@ fn run_observed(
             }
         }
     }
-    if plans.is_empty() && target.cloudrelay_edit.is_none() && !target.claim_route {
+    if plans.is_empty()
+        && target.cloudrelay_edit.is_none()
+        && target.agy_native.is_none()
+        && !target.claim_route
+    {
         commit_target(&target)?;
         return Ok(report);
     }
@@ -163,7 +167,7 @@ fn run_observed(
             if digest(current.as_deref()) == current_planned.pre {
                 record_claim_original(store, guard, &mut pending, index, current.as_deref())?;
                 // 已启用的 CloudRelay 原生文件可能含有受管凭据，不复制到设备备份。
-                if pending.target.cloudrelay_edit.is_none() {
+                if pending.target.allows_first_backup() {
                     ensure_first_write_backup(
                         store,
                         &current_planned.file.path,
@@ -357,13 +361,13 @@ pub fn recover(
     }
     for index in ready {
         let file = pending.files[index].clone();
-        if pending.target.claim_route || pending.target.cloudrelay_edit.is_none() {
+        if pending.target.claim_route || pending.target.allows_first_backup() {
             let current = read_current(&file.path)?;
             if pending.target.claim_route && digest(current.as_deref()) != file.pre {
                 return rollback_claim(store, guard, &mut pending, vec![file.path]).map(Some);
             }
             record_claim_original(store, guard, &mut pending, index, current.as_deref())?;
-            if pending.target.cloudrelay_edit.is_none() {
+            if pending.target.allows_first_backup() {
                 ensure_first_write_backup(store, &file.path, current.as_deref())?;
             }
         }
@@ -542,6 +546,21 @@ pub fn commit_target(
     app: &str,
     target: &PendingTarget,
 ) -> Result<(), AppError> {
+    if target.agy_native.is_some() {
+        if app != "agy"
+            || target.pointer.is_some()
+            || target.cloudrelay_edit.is_some()
+            || target.state.is_some()
+            || target.written.is_some()
+            || target.stack.is_some()
+            || target.claim_route
+            || target.claim_recovery.is_some()
+        {
+            return Err(AppError::Config("Invalid Antigravity switch target".into()));
+        }
+        crate::settings::select_agy_native()?;
+        return db.clear_agy_current();
+    }
     if let Some(edit) = &target.cloudrelay_edit {
         let edit: crate::services::cloudrelay::providers::save::EditTarget =
             serde_json::from_value(edit.clone()).map_err(|error| {

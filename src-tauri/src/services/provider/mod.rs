@@ -6308,6 +6308,9 @@ impl ProviderService {
             return Self::add_without_switching(state, app_type, provider);
         }
         let _native_guard = lock_native_provider_operations(state, &app_type);
+        if app_type == AppType::Agy {
+            crate::mode::controller::settle_locked(state, &app_type)?;
+        }
         Self::ensure_manual_provider(&app_type, &provider)?;
         if app_type == AppType::Kimi
             && crate::kimi_config::is_official_provider(&provider.settings_config)
@@ -6403,6 +6406,10 @@ impl ProviderService {
 
         // Save to database
         state.db.save_provider(&app_type, &provider)?;
+
+        if app_type == AppType::Agy && (!add_to_live || crate::settings::agy_follows_native()) {
+            return Ok(true);
+        }
 
         // Additive mode apps (OpenCode, OpenClaw, Hermes): optionally write to live config.
         if app_type.spec().additive {
