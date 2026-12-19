@@ -1302,6 +1302,25 @@ pub(crate) fn release_if_unused(state: &AppState, app: &AppType, id: &str) -> Re
     Ok(())
 }
 
+pub(crate) fn release_unused_agy_placements(state: &AppState) -> Result<(), AppError> {
+    let app = AppType::Agy;
+    let mut ids: std::collections::BTreeSet<String> = placements()?
+        .into_values()
+        .filter(|p| p.kind == PlacementKind::Direct && p.app_id == app.as_str())
+        .map(|p| p.projection.id)
+        .collect();
+    let rows = state.db.get_provider_rows(&app)?.readable;
+    ids.extend(
+        rows.values()
+            .filter(|p| managed_meta(p).is_some_and(|meta| meta.detached))
+            .map(|p| p.id.clone()),
+    );
+    for id in ids {
+        release_if_unused(state, &app, &id)?;
+    }
+    Ok(())
+}
+
 fn publish_catalog(
     state: &AppState,
     catalog: &CloudRelayCatalog,

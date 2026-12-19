@@ -4,6 +4,7 @@
 
 pub(crate) mod agy_direct;
 mod agy_editor;
+pub(crate) mod agy_native;
 pub(crate) mod claude_direct;
 mod claude_editor;
 pub(crate) mod claude_official;
@@ -6154,6 +6155,12 @@ impl ProviderService {
     ///
     /// 对于累加模式应用（OpenCode, OpenClaw），不存在"当前供应商"概念，直接返回空字符串。
     pub fn current(state: &AppState, app_type: AppType) -> Result<String, AppError> {
+        if app_type == AppType::Agy {
+            return match agy_native::selected_id(state)? {
+                Some(id) if state.db.provider_exists(&id, &app_type)? => Ok(id),
+                _ => Ok(String::new()),
+            };
+        }
         if app_type == AppType::Kimi {
             return crate::kimi_config::current_provider();
         }

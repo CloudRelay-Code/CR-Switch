@@ -1283,6 +1283,63 @@ async fn check_cloudrelay_activation_and_edits() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 
+    use crate::services::provider::agy_native::{restore, RestoreOutcome};
+    let agy_id = card_id(&origin, "1", "4");
+    let slot = placement_slot(&AppType::Agy, &agy_id, PlacementKind::Direct);
+    let pin = placements().unwrap()[&slot].pin_id.clone();
+    let reference = state.cloudrelay.placement_reference(&pin).unwrap();
+    let before = std::fs::read(crate::agy_config::gateway_config_path()).unwrap();
+    state.cloudrelay.unpin_key(&pin).unwrap();
+    let task_state = state.clone();
+    let unverified = tokio::task::spawn_blocking(move || restore(&task_state, None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(&unverified, RestoreOutcome::Confirm { .. }));
+    assert!(!serde_json::to_string(&unverified).unwrap().contains(AGY));
+    assert!(std::fs::read(crate::agy_config::gateway_config_path()).unwrap() == before);
+    assert!(placements().unwrap().contains_key(&slot));
+    state
+        .cloudrelay
+        .pin_reference(&pin, Some(&reference))
+        .unwrap();
+    let task_state = state.clone();
+    let outcome = tokio::task::spawn_blocking(move || restore(&task_state, None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(outcome, RestoreOutcome::Applied);
+    assert!(state.cloudrelay.placement_reference(&pin).is_none());
+    assert!(!placements().unwrap().contains_key(&slot));
+    assert!(state.db.provider_exists(&agy_id, &AppType::Agy).unwrap());
+    assert!(!crate::agy_config::live_gateway_enabled());
+    ProviderService::switch(&state, AppType::Agy, &agy_id).unwrap();
+    assert_ne!(placements().unwrap()[&slot].pin_id, pin);
+    assert!(crate::agy_config::live_gateway_enabled());
+    assert!(!ProviderService::read_live_settings(AppType::Agy)
+        .unwrap()
+        .to_string()
+        .contains(AGY));
+
+    // 模拟在共享文件发布后、释放托管引用前中断。恢复只清理 agy，不影响 Gemini。
+    let interrupted_state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        use crate::mode::operation::{self, failpoint};
+        use crate::services::provider::agy_native::resume_cleanup;
+        failpoint::crash_at(Some("published:0"));
+        let result = restore(&interrupted_state, None);
+        failpoint::crash_at(None);
+        assert!(result.is_err());
+        operation::recover_on_startup(&interrupted_state.db);
+        assert!(has_direct_placement(&AppType::Agy).unwrap());
+        resume_cleanup(&interrupted_state);
+        assert!(!has_direct_placement(&AppType::Agy).unwrap());
+        assert!(has_direct_placement(&AppType::Gemini).unwrap());
+    })
+    .await
+    .unwrap();
+    ProviderService::switch(&state, AppType::Agy, &agy_id).unwrap();
+
     check_direct_parameter_edit_recovery(&state, &origin).await;
     check_additive_parameter_edits(&state, &origin).await;
 
@@ -1299,6 +1356,20 @@ async fn check_cloudrelay_activation_and_edits() {
     save_additive_edit(&state, &pi, &before, edited, None);
     state.cloudrelay.logout().await.unwrap();
     reconcile(&state).await.unwrap();
+    let detached = state
+        .db
+        .get_provider_by_id(&agy_id, &AppType::Agy)
+        .unwrap()
+        .unwrap();
+    assert!(managed_meta(&detached).unwrap().detached);
+    let task_state = state.clone();
+    let result = tokio::task::spawn_blocking(move || restore(&task_state, None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(result, RestoreOutcome::Applied);
+    assert!(!placements().unwrap().contains_key(&slot));
+    assert!(!state.db.provider_exists(&agy_id, &AppType::Agy).unwrap());
     let claude = AppType::Claude;
     let route_slot = placement_slot(&claude, &id, PlacementKind::Route);
     let pin_id = placements().unwrap()[&route_slot].pin_id.clone();

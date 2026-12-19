@@ -782,6 +782,7 @@ pub fn run() {
             // 补完上次崩溃时写到一半的客户端文件（写前意图在 ~/.cr-switch/live-state.json），
             // 要在任何写客户端文件的启动步骤之前。
             crate::mode::operation::recover_on_startup(&app_state.db);
+            crate::services::provider::agy_native::resume_cleanup(&app_state);
             // 上次退出或崩溃前没来得及删的 Claude 空值墓碑（切换时给开着的会话写的）接着删
             if crate::mode::ownership::allows_automatic_route_writes(&app_state.db, &AppType::Claude)
                 .unwrap_or(false) {
@@ -1640,6 +1641,8 @@ pub fn run() {
             commands::add_provider_to_live_config,
             commands::remove_provider_from_live_config,
             commands::switch_provider,
+            commands::get_agy_login_mode,
+            commands::restore_agy_native_login,
             commands::import_default_config,
             commands::get_claude_desktop_status,
             commands::get_agy_desktop_status,
