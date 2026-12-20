@@ -886,6 +886,8 @@ src-tauri/src/services/agy_account/tests.rs
 src-tauri/src/services/auto_sync.rs
 src-tauri/src/services/backup_storage.rs
 src-tauri/src/services/balance.rs
+src-tauri/src/services/browser_callback.html
+src-tauri/src/services/browser_callback.rs
 src-tauri/src/services/claude_account/cc_lock.rs
 src-tauri/src/services/claude_account/identity.rs
 src-tauri/src/services/claude_account/layout.rs

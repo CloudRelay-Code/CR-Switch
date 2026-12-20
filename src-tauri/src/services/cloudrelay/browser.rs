@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{OriginalUri, State as AxumState};
-use axum::http::{header, HeaderMap, Method, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{header, HeaderMap, Method};
+use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -12,6 +12,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{oneshot, watch};
 use url::Url;
 
+use crate::services::browser_callback::{CallbackPage, LoginProvider};
 use crate::sync_utils::MutexExt;
 
 use super::api::CALLBACK_PATH;
@@ -112,38 +113,24 @@ async fn callback(
         (method == Method::GET && uri.path() == CALLBACK_PATH && host == Some(state.host.as_str()))
             .then(|| callback_result(uri.query()?, &state.nonce))
             .flatten();
-    let (status, message) = match result {
-        None => (
-            StatusCode::BAD_REQUEST,
-            "This CloudRelay sign-in callback is invalid.",
-        ),
+    let page = match result {
+        None => CallbackPage::Invalid,
         Some(result) => {
             let mut sender = state.result.lock_recover();
             if let Some(sender) = sender.take() {
-                let message = if result.is_ok() {
-                    "Authorization received. Return to CR-Switch to finish signing in."
+                let page = if result.is_ok() {
+                    CallbackPage::Received
                 } else {
-                    "Authorization cancelled. Return to CR-Switch."
+                    CallbackPage::Cancelled
                 };
                 let _ = sender.send(result);
-                (StatusCode::OK, message)
+                page
             } else {
-                (
-                    StatusCode::GONE,
-                    "This CloudRelay sign-in attempt has already ended.",
-                )
+                CallbackPage::Ended
             }
         }
     };
-    (
-        status,
-        [
-            (header::CACHE_CONTROL, "no-store"),
-            (header::REFERRER_POLICY, "no-referrer"),
-        ],
-        message,
-    )
-        .into_response()
+    page.response(LoginProvider::CloudRelay)
 }
 
 impl CloudRelayService {
