@@ -222,6 +222,9 @@
     "connectivityCheck": "Bağlantı kontrolü",
     "tabProvider": "Sağlayıcı",
     "tabUniversal": "Evrensel",
+    "recommendedFamily": "{{family}} ailesi · Önerilen",
+    "otherProviders": "Diğer sağlayıcılar",
+    "providerCount": "{{total}}",
     "noProviders": "Henüz sağlayıcı yok",
     "noProvidersDescription": "Zaten bir yapılandırmanız varsa “Mevcut Yapılandırmayı İçe Aktar” düğmesine tıklayın. Tüm veriler varsayılan sağlayıcıya güvenli bir şekilde kaydedilecektir.",
     "noProvidersDescriptionKeyFields": "Sağlayıcıların değiştirilmesi yalnızca anahtarın, uç noktanın ve modelin yerini alır; eklentiler ve diğer ayarlar yapılandırma dosyasında kalır ve her sağlayıcıya uygulanır",
@@ -1341,6 +1344,7 @@
   "cursor": {
     "appManagement": "Kullanıcının yönettiği masaüstü uygulaması",
     "savedCards": "Kaydedilen sağlayıcılar",
+    "availableGroups": "Kullanılabilir gruplar",
     "cardSaved": "Sağlayıcı kartı CRS'ye kaydedildi",
     "workspace": "Cursor sağlayıcıları",
     "directObservation": "Doğrudan sohbet isteklerini Cursor gönderir. CRS bu isteği gözlemlemedi.",

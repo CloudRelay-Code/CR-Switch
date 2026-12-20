@@ -1,4 +1,5 @@
 import { CursorHelpError } from "@/components/cursor/CursorHelp";
+import { useCursorConnectText } from "@/i18n/cursorConnect";
 import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -46,6 +47,7 @@ export function CursorProviderForm({
   showButtons = true,
 }: ProviderFormProps) {
   const { t } = useTranslation();
+  const ui = useCursorConnectText();
   const cloudRelay = useCloudRelayEditor();
   const fetchProviderModels = useProviderModelFetch();
   const initialConfig = initialData?.settingsConfig;
@@ -106,7 +108,7 @@ export function CursorProviderForm({
 
   const submit = form.handleSubmit(async (fields) => {
     if (saving.current) return;
-    if (!fields.name.trim() || !model.trim()) {
+    if (!fields.name.trim() || (cloudRelay && !model.trim())) {
       setError(t("cursor.fieldsRequired"));
       return;
     }
@@ -236,7 +238,7 @@ export function CursorProviderForm({
             htmlFor="cursor-model"
             className={cn(
               "block text-caption font-medium text-fg-1",
-              REQUIRED_LABEL,
+              cloudRelay && REQUIRED_LABEL,
             )}
           >
             {t("cursor.model")}
@@ -255,7 +257,9 @@ export function CursorProviderForm({
             </p>
           )}
           <p className="text-caption text-fg-2">
-            {t("cursor.unverifiedModel")}
+            {cloudRelay || model.trim()
+              ? t("cursor.unverifiedModel")
+              : ui.discover}
           </p>
         </div>
         {error && (

@@ -222,6 +222,9 @@
     "connectivityCheck": "检测连通",
     "tabProvider": "供应商",
     "tabUniversal": "统一供应商",
+    "recommendedFamily": "{{family}} 系列 · 推荐",
+    "otherProviders": "其他供应商",
+    "providerCount": "{{total}} 个",
     "noProviders": "还没有供应商",
     "noProvidersDescription": "如果你已有配置，请点击\"导入当前配置\"，所有数据将安全保存在 default 供应商中",
     "noProvidersDescriptionKeyFields": "切换供应商只替换 Key、请求地址和模型，插件等其他设置保留在配置文件里，对所有供应商生效",
@@ -1341,6 +1344,7 @@
   "cursor": {
     "appManagement": "由用户管理的桌面应用",
     "savedCards": "已保存的供应商",
+    "availableGroups": "可用分组",
     "cardSaved": "供应商卡片已保存到 CRS",
     "workspace": "Cursor 供应商",
     "directObservation": "直连聊天由 Cursor 发起。CRS 未观测到此请求。",

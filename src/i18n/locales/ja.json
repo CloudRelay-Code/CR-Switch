@@ -222,6 +222,9 @@
     "connectivityCheck": "接続チェック",
     "tabProvider": "プロバイダー",
     "tabUniversal": "統一プロバイダー",
+    "recommendedFamily": "{{family}}シリーズ · おすすめ",
+    "otherProviders": "その他のプロバイダー",
+    "providerCount": "{{total}}",
     "noProviders": "まだプロバイダーがありません",
     "noProvidersDescription": "既存の設定がある場合は「現在の設定をインポート」をクリックしてください。すべてのデータが default プロバイダーに安全に保存されます",
     "noProvidersDescriptionKeyFields": "プロバイダーを切り替えても置き換わるのはキー、リクエスト URL、モデルだけです。プラグインなどのその他の設定は設定ファイルに残り、すべてのプロバイダーに適用されます",
@@ -1341,6 +1344,7 @@
   "cursor": {
     "appManagement": "ユーザー管理のデスクトップアプリ",
     "savedCards": "保存したプロバイダー",
+    "availableGroups": "利用可能なグループ",
     "cardSaved": "プロバイダーカードを CRS に保存しました",
     "workspace": "Cursor プロバイダー",
     "directObservation": "直接接続のチャットは Cursor が送信します。CRS はこのリクエストを観測していません。",

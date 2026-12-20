@@ -333,6 +333,9 @@ docs/release-notes/v4.0.54-zh.md
 docs/release-notes/v4.0.55-en.md
 docs/release-notes/v4.0.55-ja.md
 docs/release-notes/v4.0.55-zh.md
+docs/release-notes/v4.0.56-en.md
+docs/release-notes/v4.0.56-ja.md
+docs/release-notes/v4.0.56-zh.md
 docs/release-notes/v4.0.6-en.md
 docs/release-notes/v4.0.6-ja.md
 docs/release-notes/v4.0.6-zh.md
@@ -345,6 +348,9 @@ docs/release-notes/v4.0.8-zh.md
 docs/release-notes/v4.0.9-en.md
 docs/release-notes/v4.0.9-ja.md
 docs/release-notes/v4.0.9-zh.md
+docs/user-manual/en/2-providers/2.7-cursor.md
+docs/user-manual/ja/2-providers/2.7-cursor.md
+docs/user-manual/zh/2-providers/2.7-cursor.md
 flatpak/README.md
 flatpak/com.cloudrelay.crswitch.desktop
 flatpak/com.cloudrelay.crswitch.metainfo.xml
@@ -1505,12 +1511,14 @@ src/components/cursor/CursorHelp.tsx
 src/components/cursor/CursorModelTools.tsx
 src/components/cursor/CursorObservationDetails.tsx
 src/components/cursor/CursorProfileImport.tsx
+src/components/cursor/CursorQuickConnect.tsx
 src/components/cursor/CursorReplacementReview.tsx
 src/components/cursor/CursorRoutingPolicy.tsx
 src/components/cursor/CursorSetupDialog.tsx
 src/components/cursor/CursorUsageSource.tsx
 src/components/cursor/CursorWorkspace.tsx
 src/components/cursor/cursorGatewayOptions.ts
+src/components/cursor/cursorGroups.ts
 src/components/cursor/useCursorAgent.ts
 src/components/deeplink/McpConfirmation.tsx
 src/components/deeplink/PromptConfirmation.tsx
@@ -1558,6 +1566,7 @@ src/components/providers/ProviderCardAccountLines.tsx
 src/components/providers/ProviderCardActions.tsx
 src/components/providers/ProviderEmptyState.tsx
 src/components/providers/ProviderList.tsx
+src/components/providers/ProviderSectionRows.tsx
 src/components/providers/WorkBuddyOfficialAccountLine.tsx
 src/components/providers/WorkBuddyQuotaFooter.tsx
 src/components/providers/editProviderStore.ts
@@ -1910,6 +1919,7 @@ src/hooks/useUsageCacheBridge.ts
 src/hooks/useUsageEventBridge.ts
 src/hooks/useZcode.ts
 src/i18n/cursorAgent.ts
+src/i18n/cursorConnect.ts
 src/i18n/cursorGateway.ts
 src/i18n/cursorProfiles.ts
 src/i18n/cursorTools.ts
@@ -2106,6 +2116,7 @@ src/lib/authLoginLink.ts
 src/lib/backgroundTaskNotice.ts
 src/lib/claudePlan.ts
 src/lib/clipboard.ts
+src/lib/cloudrelay/providerFamilies.ts
 src/lib/cloudrelay/recommendations.ts
 src/lib/copilot-model-options.ts
 src/lib/crSwitch.ts
@@ -2258,6 +2269,7 @@ src/whats-new/4.0.52.json
 src/whats-new/4.0.53.json
 src/whats-new/4.0.54.json
 src/whats-new/4.0.55.json
+src/whats-new/4.0.56.json
 src/whats-new/4.0.6.json
 src/whats-new/4.0.7.json
 src/whats-new/4.0.8.json
@@ -2626,6 +2638,7 @@ tests/lib/modelMetadata.test.ts
 tests/lib/modelsDevAutoSync.test.ts
 tests/lib/piPromptSlug.test.ts
 tests/lib/piPromptTemplate.test.ts
+tests/lib/providerFamilies.test.ts
 tests/lib/quotaManualOnly.test.tsx
 tests/lib/registeredCommands.test.ts
 tests/lib/requestOverrides.test.ts

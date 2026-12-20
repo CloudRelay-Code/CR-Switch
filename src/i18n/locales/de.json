@@ -222,6 +222,9 @@
     "connectivityCheck": "Verbindungsprüfung",
     "tabProvider": "Anbieter",
     "tabUniversal": "Universal",
+    "recommendedFamily": "{{family}}-Familie · Empfohlen",
+    "otherProviders": "Andere Anbieter",
+    "providerCount": "{{total}}",
     "noProviders": "Noch keine Anbieter",
     "noProvidersDescription": "Wenn Sie bereits eine Konfiguration haben, klicken Sie auf „Aktuelle Konfiguration importieren“ – alle Daten werden sicher in einem Standardanbieter gespeichert",
     "noProvidersDescriptionKeyFields": "Beim Wechsel des Anbieters werden nur Schlüssel, Endpunkt und Modell ersetzt; Plugins und andere Einstellungen bleiben in der Konfigurationsdatei und gelten für jeden Anbieter",
@@ -1341,6 +1344,7 @@
   "cursor": {
     "appManagement": "Selbst verwaltete Desktop-App",
     "savedCards": "Gespeicherte Anbieter",
+    "availableGroups": "Verfügbare Gruppen",
     "cardSaved": "Anbieterkarte in CRS gespeichert",
     "workspace": "Cursor-Anbieter",
     "directObservation": "Cursor sendet direkte Chatanfragen. CRS hat diese Anfrage nicht beobachtet.",

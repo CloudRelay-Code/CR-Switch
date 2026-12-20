@@ -87,6 +87,7 @@ export interface CardPresentation {
 export interface ProviderSection {
   key: string;
   title?: string;
+  readyTitle?: string;
   help?: { title: string; body: string };
   /** 标题后面一句常驻的灰字说明（DSH：Web 和 Desktop 共用这份列表） */
   note?: string;
@@ -98,7 +99,29 @@ export function buildCursorSections(
   providers: Provider[],
   t: TFunction,
   openSetup: (providerId: string) => void,
+  cursorCard?: (provider: Provider) => CardPresentation,
 ): ProviderSection[] {
+  if (cursorCard) {
+    return [
+      {
+        key: "cursor",
+        readyTitle: t("cursor.availableGroups"),
+        items: providers.map((provider) => ({
+          provider,
+          presentation: {
+            ...cursorCard(provider),
+            menuItems: [
+              {
+                key: "setupCursor",
+                label: t("cursor.setup.title"),
+                onSelect: () => openSetup(provider.id),
+              },
+            ],
+          },
+        })),
+      },
+    ];
+  }
   return [
     {
       key: "saved",

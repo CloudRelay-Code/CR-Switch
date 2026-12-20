@@ -4,6 +4,8 @@ import type { FetchedModel } from "./model-fetch";
 
 export interface CloudRelayKeyMetadata {
   name?: string | null;
+  groupId?: string | null;
+  cursorModels?: Record<string, "chat" | "responses">;
   groupName?: string | null;
   platform?: string | null;
   groupRateMultiplier?: string | null;
@@ -20,7 +22,6 @@ export function isCloudRelayReenableReason(
 
 export interface CloudRelayKey extends CloudRelayKeyMetadata {
   id: string;
-  groupId?: string | null;
   providerId?: string;
   // Local saved connections only. Missing means usage could not be determined.
   usedByApps?: AppId[];

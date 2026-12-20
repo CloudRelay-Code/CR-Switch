@@ -28,6 +28,10 @@ const ROOT_FILES: &[&str] = &[
     "README_ZH.md",
     "README_ZH-TW.md",
     "CHANGELOG.md",
+    "docs/user-manual/en/2-providers/2.7-cursor.md",
+    "docs/user-manual/ja/2-providers/2.7-cursor.md",
+    "docs/user-manual/zh/2-providers/2.7-cursor.md",
+
     "components.json",
     "knip.json",
     "package.json",

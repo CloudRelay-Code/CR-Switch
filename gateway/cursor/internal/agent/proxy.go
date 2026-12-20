@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -56,11 +57,17 @@ func sessionLeaf() (tls.Certificate, string, error) {
 		return tls.Certificate{}, "", err
 	}
 	now := time.Now()
+	// Cursor's Node 24 runtime requires a directly trusted self-signed
+	// endpoint to be recognizable as self-issued. A digitalSignature-only
+	// keyUsage prevents that classification. Use a named end entity with
+	// serverAuth EKU, a critical CA:false constraint and exact DNS SANs.
+	// The process receives only this leaf. There is no issuing CA.
 	leaf := &x509.Certificate{
+		Subject:      pkix.Name{CommonName: "CR-Switch local Cursor session"},
 		SerialNumber: serial, DNSNames: desktopHosts,
 		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true, IsCA: false,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, &key.PublicKey, key)
 	if err != nil {

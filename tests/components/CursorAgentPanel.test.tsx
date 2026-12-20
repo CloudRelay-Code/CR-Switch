@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CursorAgentPanel } from "@/components/cursor/CursorAgentPanel";
+import { ProviderList } from "@/components/providers/ProviderList";
+import { renderWithQueryClient } from "../utils/testQueryClient";
 import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
 import type {
   AgentProfile,
@@ -111,6 +113,7 @@ const history: AgentRecord[] = [
   },
 ];
 const ipc = {
+  get_unreadable_providers: vi.fn(),
   cursor_gateway_list: vi.fn(),
   cursor_agent_load: vi.fn(),
   cursor_agent_status: vi.fn(),
@@ -143,6 +146,7 @@ function deferred<T>() {
 describe("CursorAgentPanel", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    ipc.get_unreadable_providers.mockResolvedValue([]);
     ipc.cursor_gateway_list.mockResolvedValue([]);
     ipc.cursor_agent_load.mockResolvedValue(null);
     ipc.cursor_agent_status.mockResolvedValue(stopped);
@@ -155,6 +159,7 @@ describe("CursorAgentPanel", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    localStorage.removeItem("cursor.agent.client");
   });
 
   it("only reads local state on mount and explains manual and multi-card scope", async () => {
@@ -180,9 +185,15 @@ describe("CursorAgentPanel", () => {
       protocol: "classic",
     });
     const first = render(<CursorWorkspace providers={{}} />);
-    await screen.findByText("AgentService");
+    expect(
+      await screen.findByRole("button", { name: "断开连接" }),
+    ).toBeEnabled();
+    expect(screen.queryByText("AgentService")).toBeNull();
     first.unmount();
     render(<CursorWorkspace providers={{}} />);
+    expect(await screen.findByText("已启动")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "高级设置" }));
+    expect(await screen.findByText("AgentService")).toBeVisible();
     const panel = await screen.findByRole("region", {
       name: "桌面 Agent 代理",
     });
@@ -191,6 +202,593 @@ describe("CursorAgentPanel", () => {
     expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
     expect(ipc.cursor_agent_stop).not.toHaveBeenCalled();
     expect(ipc.cursor_agent_save).not.toHaveBeenCalled();
+  });
+
+  describe("Cursor home", () => {
+    const clients = [
+      { id: "old", name: "Cursor 3.9.9" },
+      { id: "grok", name: "Grok Build 4.0" },
+      { id: "new", name: "Cursor 3.17.8" },
+    ];
+    const quick = { providerId: "east" };
+    function Workspace({
+      providers,
+      onSync,
+      statusSlot,
+    }: {
+      providers: Record<string, Provider>;
+      onSync?: () => Promise<void>;
+      statusSlot?: HTMLElement;
+    }) {
+      return (
+        <CursorWorkspace
+          providers={providers}
+          onSync={onSync}
+          statusSlot={statusSlot}
+          renderList={(props) => (
+            <ProviderList
+              {...props}
+              providers={providers}
+              currentProviderId=""
+              appId="cursor"
+              onSwitch={() => {
+                throw Error("Cursor must use its own session");
+              }}
+              onEdit={vi.fn()}
+              onDuplicate={vi.fn()}
+              onDelete={vi.fn()}
+              onOpenWebsite={vi.fn()}
+            />
+          )}
+        />
+      );
+    }
+    const row = (name: string) =>
+      within(
+        screen
+          .getByRole("heading", { name })
+          .closest<HTMLElement>("[role=listitem]")!,
+      );
+    const connect = (name = "East") =>
+      row(name).getByRole("button", { name: "连接并启动 Cursor" });
+    const home = () =>
+      renderWithQueryClient(<Workspace providers={{ east, west }} />);
+    beforeEach(() => {
+      ipc.cursor_agent_status.mockResolvedValue({ ...stopped, clients });
+      ipc.cursor_agent_save.mockImplementation(({ profile }) =>
+        Promise.resolve({ ...profile, revision: profile.revision + 1 }),
+      );
+    });
+
+    it("connects with one click, waits for the committed revision, and never probes or publishes", async () => {
+      const pending = deferred<AgentProfile>();
+      ipc.cursor_agent_save.mockReturnValueOnce(pending.promise);
+      home();
+      await screen.findByTitle("Cursor 3.17.8");
+      await waitFor(() =>
+        expect(connect()).not.toHaveAttribute("aria-disabled"),
+      );
+      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "mode.names.direct mode.active" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(
+        screen.getByRole("button", { name: "mode.names.route" }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "mode.names.stack" }),
+      ).toBeVisible();
+      expect(screen.queryByText("桌面 Agent 代理")).toBeNull();
+      expect(screen.queryByText("个人网关")).toBeNull();
+      expect(screen.queryByRole("option", { name: "disabled" })).toBeNull();
+      expect(screen.queryByRole("option", { name: "catalog" })).toBeNull();
+      expect(ipc.cursor_agent_save).not.toHaveBeenCalled();
+      fireEvent.click(connect());
+      expect(ipc.cursor_agent_save).toHaveBeenCalledWith({
+        profile: {
+          revision: 0,
+          quick,
+          control: "native",
+          strategy: "manual",
+          retries: 5,
+          rows: [],
+        },
+      });
+      expect(connect()).toHaveAttribute("aria-disabled", "true");
+      expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
+      pending.resolve({ ...saved, quick, revision: 8 });
+      await screen.findByText("等待首次请求");
+      expect(ipc.cursor_agent_start).toHaveBeenCalledWith({
+        revision: 8,
+        client: "new",
+      });
+      expect(ipc.cursor_gateway_list).not.toHaveBeenCalled();
+      expect(JSON.stringify(invoke.mock.calls)).not.toContain("PRIVATE");
+    });
+
+    it("uses the card default, waits for the open editor and lets the user cancel", async () => {
+      ipc.cursor_model_tools_state.mockResolvedValue({
+        ...models,
+        models: [...models.models, { id: "beta", saved: true }],
+      });
+      ipc.cursor_agent_start.mockResolvedValue({ phase: "waitingForExit" });
+      renderWithQueryClient(
+        <Workspace
+          providers={{
+            east: {
+              ...east,
+              settingsConfig: { ...east.settingsConfig, model: "beta" },
+            },
+          }}
+        />,
+      );
+      expect(await screen.findByText("2 个模型")).toBeVisible();
+      fireEvent.click(connect());
+      expect(await screen.findByText(/两分钟内退出/)).toBeVisible();
+      expect(
+        row("East").queryByRole("button", { name: "切换到所选分组" }),
+      ).toBeNull();
+      expect(screen.queryByText(/在 Cursor 的模型菜单/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "取消" }));
+      await waitFor(() =>
+        expect(connect()).not.toHaveAttribute("aria-disabled"),
+      );
+      expect(ipc.cursor_agent_start).toHaveBeenCalledOnce();
+      expect(ipc.cursor_agent_stop).toHaveBeenCalledOnce();
+    });
+
+    it("selects a CloudRelay group once and publishes every usable model with no per-model choices", async () => {
+      const grouped = (id: string, groupId: string, groupName: string) => ({
+        ...east,
+        id,
+        name: "Key " + id,
+        meta: {
+          cloudrelay: {
+            groupId,
+            groupName,
+            cursorModels: {
+              alpha: "chat" as const,
+              beta: "responses" as const,
+              disabled: "chat" as const,
+            },
+          },
+        },
+      });
+      const onSync = vi.fn().mockResolvedValue(undefined);
+      ipc.cursor_model_tools_state.mockResolvedValue({
+        ...models,
+        models: [
+          ...models.models,
+          { id: "beta", saved: true },
+          { id: "outside", saved: true },
+        ],
+      });
+      renderWithQueryClient(
+        <Workspace
+          providers={{
+            east: grouped("east", "17", "高速组"),
+            second: grouped("second", "17", "高速组"),
+            west: grouped("west", "18", "通用组"),
+          }}
+          onSync={onSync}
+        />,
+      );
+      expect(await screen.findAllByText("2 个模型")).toHaveLength(3);
+      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(screen.getAllByRole("listitem")).toHaveLength(3);
+      expect(screen.getByText("cloudrelay.badges.group")).toBeInTheDocument();
+      expect(row("Key second").getByText("2 个模型")).toHaveAttribute(
+        "title",
+        "alpha\nbeta",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "同步分组" }));
+      await waitFor(() =>
+        expect(connect("Key second")).not.toHaveAttribute("aria-disabled"),
+      );
+      expect(onSync).toHaveBeenCalledOnce();
+      expect(ipc.cursor_agent_save).not.toHaveBeenCalled();
+      fireEvent.click(connect("Key second"));
+      await waitFor(() =>
+        expect(ipc.cursor_agent_start).toHaveBeenCalledOnce(),
+      );
+      expect(ipc.cursor_agent_save.mock.calls[0][0].profile.quick).toEqual({
+        providerId: "second",
+        groupId: "17",
+      });
+      expect(ipc.cursor_agent_save.mock.calls[0][0].profile.rows).toEqual([]);
+    });
+
+    it.each(["route", "stack"] as const)(
+      "only applies whole groups in %s on confirmation",
+      async (mode) => {
+        ipc.cursor_model_tools_state.mockResolvedValue({
+          ...models,
+          models: [...models.models, { id: "beta", saved: true }],
+        });
+        const header = document.createElement("div");
+        renderWithQueryClient(
+          <Workspace providers={{ east, west }} statusSlot={header} />,
+        );
+        await screen.findAllByText("2 个模型");
+        expect(within(header).getByRole("status")).toHaveTextContent(
+          "mode.noProvider",
+        );
+        const auto = mode === "route";
+        const add = auto
+          ? "providerCard.action.addToQueue"
+          : "providerCard.action.add";
+        fireEvent.click(
+          screen.getByRole("button", { name: "mode.names." + mode }),
+        );
+        const apply = screen.getByRole("button", {
+          name: "mode.activate." + mode,
+        });
+        expect(apply).toBeDisabled();
+        fireEvent.click(row("West").getByRole("button", { name: add }));
+        fireEvent.click(row("East").getByRole("button", { name: add }));
+        expect(screen.getByText("4 个模型")).toBeVisible();
+        expect(ipc.cursor_agent_save).not.toHaveBeenCalled();
+        expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
+        fireEvent.click(apply);
+        await waitFor(() =>
+          expect(ipc.cursor_agent_start).toHaveBeenCalledOnce(),
+        );
+        expect(ipc.cursor_agent_save.mock.calls[0][0].profile).toEqual({
+          revision: 0,
+          strategy: "manual",
+          retries: 5,
+          control: auto ? "auto" : "native",
+          rows: ["west", "east"].flatMap((providerId) =>
+            ["alpha", "beta"].map((model) => ({
+              providerId,
+              model,
+              auto,
+              id: "",
+              slotIds: ["primary"],
+            })),
+          ),
+        });
+        expect(within(header).getByRole("status")).toHaveTextContent(
+          "mode.names." + mode,
+        );
+      },
+    );
+
+    it("holds a draft if the selected key moves to another group during sync", async () => {
+      const card = (groupId: string) => ({
+        ...east,
+        meta: {
+          cloudrelay: {
+            groupId,
+            groupName: "Demo",
+            cursorModels: { alpha: "chat" as const },
+          },
+        },
+      });
+      const page = renderWithQueryClient(
+        <Workspace providers={{ east: card("17") }} />,
+      );
+      await screen.findByText("1 个模型");
+      fireEvent.click(screen.getByRole("button", { name: "mode.names.stack" }));
+      fireEvent.click(
+        row("East").getByRole("button", { name: "providerCard.action.add" }),
+      );
+      page.rerender(<Workspace providers={{ east: card("18") }} />);
+      await screen.findByText(/上次选择的分组/);
+      expect(
+        screen.getByRole("button", { name: "mode.activate.stack" }),
+      ).toBeDisabled();
+      expect(ipc.cursor_agent_save).not.toHaveBeenCalled();
+    });
+
+    it("finds groups by a non-default model and keeps manual setup under More", async () => {
+      const grouped = {
+        ...east,
+        meta: {
+          cloudrelay: {
+            groupId: "1",
+            groupName: "East Group",
+            cursorModels: {
+              alpha: "chat" as const,
+              "beta-special": "responses" as const,
+            },
+          },
+        },
+      };
+      ipc.cursor_model_tools_state.mockResolvedValue({
+        ...models,
+        models: [...models.models, { id: "beta-special", saved: true }],
+      });
+      renderWithQueryClient(<Workspace providers={{ east: grouped, west }} />);
+      await screen.findAllByText("2 个模型");
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      fireEvent.change(await screen.findByRole("textbox"), {
+        target: { value: "beta-special" },
+      });
+      expect(row("East").getByText("2 个模型")).toBeVisible();
+      expect(screen.queryByRole("heading", { name: "West" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "cursor.setup.title" }),
+      ).toBeNull();
+      fireEvent.keyDown(
+        row("East").getByRole("button", { name: "providerCard.action.more" }),
+        { key: "Enter" },
+      );
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "cursor.setup.title" }),
+      );
+      expect(
+        await screen.findByRole("dialog", { name: "cursor.setup.title" }),
+      ).toBeVisible();
+      expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
+    });
+
+    it("hot switches groups only when confirmed, preserving the original shared key", async () => {
+      ipc.cursor_agent_load.mockResolvedValue({
+        ...saved,
+        quick: { ...quick, model: "alpha", id: "legacy" },
+      });
+      ipc.cursor_agent_status.mockResolvedValue({ ...waiting, clients });
+      home();
+      await screen.findByText("已选择");
+      expect(ipc.cursor_agent_save).not.toHaveBeenCalled();
+      expect(row("East").getByText("已选择")).toBeVisible();
+      expect(screen.queryByText("providerCard.status.inUse")).toBeNull();
+      expect(screen.getByText(/CRS · 模型名/)).toBeVisible();
+      fireEvent.click(
+        row("West").getByRole("button", { name: "切换到所选分组" }),
+      );
+      await waitFor(() => expect(ipc.cursor_agent_save).toHaveBeenCalledOnce());
+      expect(ipc.cursor_agent_save.mock.calls[0][0].profile).toMatchObject({
+        revision: 4,
+        quick: { providerId: "west" },
+      });
+      expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
+      expect(ipc.cursor_agent_stop).not.toHaveBeenCalled();
+      expect(
+        invoke.mock.calls.some(
+          ([name]) => name === "cloudrelay_change_key_group",
+        ),
+      ).toBe(false);
+    });
+
+    it("never substitutes a backup, disabled card or another provider for a missing saved choice", async () => {
+      ipc.cursor_agent_load.mockResolvedValue({ ...saved, quick });
+      renderWithQueryClient(
+        <Workspace
+          providers={{
+            east: {
+              ...east,
+              settingsConfig: {
+                ...east.settingsConfig,
+                credentialRef: undefined,
+              },
+            },
+            west,
+          }}
+        />,
+      );
+      await screen.findByText(/上次选择的分组/);
+      expect(connect("West")).not.toHaveAttribute("aria-disabled");
+      fireEvent.click(
+        screen.getByRole("button", { name: /provider.otherProviders/ }),
+      );
+      expect(connect()).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(connect());
+      expect(ipc.cursor_agent_save).not.toHaveBeenCalled();
+      expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
+    });
+
+    it("does not start on failed saves or after leaving the workspace during a save", async () => {
+      const pending = deferred<AgentProfile>();
+      ipc.cursor_agent_save
+        .mockRejectedValueOnce("PRIVATE")
+        .mockReturnValueOnce(pending.promise);
+      const page = home();
+      await waitFor(() =>
+        expect(connect()).not.toHaveAttribute("aria-disabled"),
+      );
+      fireEvent.click(connect());
+      expect(await screen.findByRole("alert")).toHaveTextContent("保存失败");
+      expect(screen.queryByText(/PRIVATE/)).toBeNull();
+      fireEvent.click(connect());
+      page.unmount();
+      await act(async () => pending.resolve({ ...saved, quick }));
+      expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
+    });
+
+    it("does not confuse a menu request or a stale model rejection with a successful turn", async () => {
+      ipc.cursor_agent_load.mockResolvedValue({ ...saved, quick });
+      ipc.cursor_agent_status.mockResolvedValue({
+        ...waiting,
+        clients,
+        catalogRequested: true,
+      });
+      const page = home();
+      expect(await screen.findByText(/Cursor 已请求模型列表/)).toBeVisible();
+      expect(row("East").getByText("已选择")).toBeVisible();
+      page.unmount();
+      ipc.cursor_agent_status.mockResolvedValue({
+        ...waiting,
+        clients,
+        code: "cursorAgentSelection",
+      });
+      home();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "重新选择组内模型",
+      );
+      expect(screen.queryByText("providerCard.status.inUse")).toBeNull();
+      expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
+    });
+
+    it("only confirms the group that owns the successful request", async () => {
+      ipc.cursor_agent_load.mockResolvedValue({
+        ...saved,
+        quick: { ...quick, modelIds: { alpha: "new-channel" } },
+      });
+      ipc.cursor_agent_status.mockResolvedValue({
+        ...connected,
+        clients,
+        lastRequestId: "req-a",
+      });
+      ipc.cursor_agent_recent.mockResolvedValue(history);
+      const page = home();
+      await screen.findByText("已选择");
+      expect(
+        screen.queryByText(/最近请求|providerCard.status.inUse/),
+      ).toBeNull();
+      page.unmount();
+      ipc.cursor_agent_load.mockResolvedValue({
+        ...saved,
+        quick: { ...quick, modelIds: { beta: "B" } },
+      });
+      home();
+      expect(
+        await screen.findByText("providerCard.status.inUse"),
+      ).toBeVisible();
+    });
+
+    it("reports only the recorded request from this launch and its final provider", async () => {
+      ipc.cursor_agent_load.mockResolvedValue({ ...saved, quick });
+      ipc.cursor_agent_status.mockResolvedValue({
+        ...connected,
+        clients,
+        lastRequestId: "req-a",
+      });
+      ipc.cursor_agent_recent.mockResolvedValue(history);
+      home();
+      expect(await screen.findByText(/最近请求.*成功/)).toBeVisible();
+      expect(screen.getByText(/Other card.*beta.*600 ms/)).toBeVisible();
+      expect(screen.queryByText(/Old card|PRIVATE|流中断/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "断开连接" }));
+      await waitFor(() => expect(ipc.cursor_agent_stop).toHaveBeenCalledOnce());
+    });
+
+    it("does not show a successful connection for a failed model request or a past session", async () => {
+      ipc.cursor_agent_status.mockResolvedValue({
+        ...connected,
+        clients,
+        lastRequestId: "req-b",
+      });
+      ipc.cursor_agent_recent.mockResolvedValue(history);
+      const page = home();
+      expect(await screen.findByText(/最近请求.*流中断/)).toBeVisible();
+      expect(screen.queryByText(/PRIVATE|成功/)).toBeNull();
+      page.unmount();
+      ipc.cursor_agent_status.mockResolvedValue({ ...waiting, clients });
+      home();
+      await screen.findByText("等待首次请求");
+      expect(screen.queryByText(/最近请求|Other card/)).toBeNull();
+    });
+
+    it("updates the last result on request changes without reloading history every poll", async () => {
+      vi.useFakeTimers();
+      ipc.cursor_agent_status.mockResolvedValue({ ...waiting, clients });
+      await act(async () => {
+        home();
+      });
+      const reads = ipc.cursor_agent_recent.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      expect(ipc.cursor_agent_recent).toHaveBeenCalledTimes(reads);
+      ipc.cursor_agent_status.mockResolvedValue({
+        ...connected,
+        clients,
+        lastRequestId: "req-a",
+      });
+      ipc.cursor_agent_recent.mockResolvedValue(history);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(screen.getByText(/最近请求.*成功/)).toBeVisible();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      expect(ipc.cursor_agent_recent).toHaveBeenCalledTimes(reads + 1);
+    });
+
+    it("can reapply the same selection after a binding change without a restart", async () => {
+      ipc.cursor_agent_load.mockResolvedValue({ ...saved, quick });
+      ipc.cursor_agent_status
+        .mockResolvedValueOnce({
+          ...connected,
+          clients,
+          code: "cursorAgentBinding",
+        })
+        .mockResolvedValue({ ...connected, clients });
+      home();
+      expect(await screen.findByRole("alert")).toHaveTextContent("授权已变化");
+      fireEvent.click(
+        row("East").getByRole("button", { name: "切换到所选分组" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(ipc.cursor_agent_save).toHaveBeenCalledOnce();
+      expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
+    });
+
+    it("keeps the advanced editor independent and respects toolbar search", async () => {
+      ipc.cursor_agent_load.mockResolvedValue({ ...saved, quick });
+      home();
+      await screen.findByTitle("Cursor 3.17.8");
+      expect(row("West").getByRole("heading")).toBeVisible();
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      await waitFor(() => expect(screen.getByRole("textbox")).toBeVisible());
+      expect(screen.queryByText("桌面 Agent 代理")).toBeNull();
+      fireEvent.keyDown(window, { key: "Escape" });
+      fireEvent.click(screen.getByRole("button", { name: "高级设置" }));
+      expect(
+        await screen.findByRole("checkbox", { name: "East / alpha" }),
+      ).toBeChecked();
+      fireEvent.click(save());
+      await waitFor(() =>
+        expect(ipc.cursor_agent_save).toHaveBeenCalledWith({ profile: saved }),
+      );
+      expect(
+        ipc.cursor_agent_save.mock.calls[0][0].profile.quick,
+      ).toBeUndefined();
+      expect(ipc.cursor_agent_start).not.toHaveBeenCalled();
+    });
+
+    it("discovers the available models for an unconfigured custom endpoint on connect", async () => {
+      ipc.cursor_model_tools_state.mockResolvedValue({ ...models, models: [] });
+      ipc.cursor_agent_save.mockResolvedValue({
+        ...saved,
+        quick: {
+          ...quick,
+          model: "first",
+          modelIds: { first: "1", other: "2" },
+        },
+      });
+      renderWithQueryClient(<Workspace providers={{ east }} />);
+      expect(await screen.findByTitle(/自动获取模型列表/)).toBeVisible();
+      fireEvent.click(connect());
+      expect(await screen.findByText("2 个模型")).toBeVisible();
+      expect(screen.queryByRole("combobox", { name: "模型" })).toBeNull();
+      expect(ipc.cursor_agent_save.mock.calls[0][0].profile.quick).toEqual({
+        providerId: "east",
+      });
+    });
+
+    it("preserves the explicit installation choice on remount and ignores removed installations", async () => {
+      const page = home();
+      await screen.findByTitle("Cursor 3.17.8");
+      fireEvent.click(screen.getByRole("button", { name: "高级设置" }));
+      fireEvent.change(
+        await screen.findByRole("combobox", { name: "客户端" }),
+        { target: { value: "old" } },
+      );
+      page.unmount();
+      const second = home();
+      expect(await screen.findByTitle("Cursor 3.9.9")).toBeVisible();
+      second.unmount();
+      ipc.cursor_agent_status.mockResolvedValue({
+        ...stopped,
+        clients: clients.slice(1),
+      });
+      home();
+      expect(await screen.findByTitle("Cursor 3.17.8")).toBeVisible();
+    });
   });
 
   it("shows the single client without an inert selector and passes its public ID", async () => {

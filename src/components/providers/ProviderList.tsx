@@ -5,11 +5,12 @@ import {
   type DragEndEvent,
   type Modifier,
 } from "@dnd-kit/core";
+import { useSortable } from "@dnd-kit/sortable";
+import { providerFamily } from "@/lib/cloudrelay/providerFamilies";
 import {
-  SortableContext,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
+  groupProviderSections,
+  ProviderSectionRows,
+} from "./ProviderSectionRows";
 import {
   useCallback,
   useEffect,
@@ -172,6 +173,7 @@ interface ProviderListProps {
   onSetAsDefault?: (provider: Provider, modelId?: string) => void;
   /** 切换式应用必传：按模式 tab 算卡片 */
   switchMode?: SwitchModeProps;
+  cursorCard?: (provider: Provider) => CardPresentation;
   isLoading?: boolean;
   /** 搜索面板开关由页头按钮控制时传入；不传则列表自己管（只能 ⌘F 打开） */
   searchOpen?: boolean;
@@ -203,6 +205,7 @@ export function ProviderList({
   onCreate,
   onSetAsDefault,
   switchMode,
+  cursorCard,
   isLoading = false,
   searchOpen,
   onSearchOpenChange,
@@ -434,6 +437,7 @@ export function ProviderList({
           provider.meta?.cloudrelay?.name,
           provider.meta?.cloudrelay?.groupName,
           provider.meta?.cloudrelay?.platform,
+          ...Object.keys(provider.meta?.cloudrelay?.cursorModels ?? {}),
           provider.notes,
           provider.websiteUrl,
           extractProviderBaseUrl(provider.settingsConfig),
@@ -475,7 +479,12 @@ export function ProviderList({
 
   const sections = useMemo<ProviderSection[]>(() => {
     if (appHas(appId, "manualSetup")) {
-      return buildCursorSections(filteredProviders, t, setCursorSetupId);
+      return buildCursorSections(
+        filteredProviders,
+        t,
+        setCursorSetupId,
+        cursorCard,
+      );
     }
     if (switchMode) {
       // 队列按没过滤的全部供应商剔掉已不存在的 id：序号和上下移要按完整队列算，
@@ -587,6 +596,7 @@ export function ProviderList({
     });
   }, [
     switchMode,
+    cursorCard,
     appId,
     t,
     sortedProviders,
@@ -615,10 +625,20 @@ export function ProviderList({
     switchWorkBuddyAccount,
   ]);
 
-  const { sections: displaySections, dragGroups } = useMemo(
-    () => orderCloudRelaySections(sections, recommendedProviderIds),
-    [sections, recommendedProviderIds],
-  );
+  const { sections: displaySections, dragGroups } = useMemo(() => {
+    if (!cursorCard)
+      return orderCloudRelaySections(sections, recommendedProviderIds);
+    const families = new Map(
+      sortedProviders.map((p) => [p.id, providerFamily(p, appId)]),
+    );
+    const { displaySections, dragGroups } = groupProviderSections(
+      sections,
+      appId,
+      families,
+      null,
+    );
+    return { sections: displaySections, dragGroups };
+  }, [cursorCard, sections, appId, sortedProviders, recommendedProviderIds]);
 
   const handleDisplayedDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -992,20 +1012,15 @@ export function ProviderList({
                           {t("common.actions")}
                         </span>
                       </div>
-                      <SortableContext
-                        items={section.items.map((item) => item.provider.id)}
-                        strategy={verticalListSortingStrategy}
-                      >
-                        <div
-                          role="list"
-                          aria-label={section.title ?? t("usage.provider")}
-                          className="divide-y divide-border"
-                        >
-                          {section.items.map((item) =>
-                            renderCard(item.provider, item.presentation),
-                          )}
-                        </div>
-                      </SortableContext>
+                      <ProviderSectionRows
+                        key={appId}
+                        app={appId}
+                        section={section}
+                        searching={!!searchKeyword}
+                        renderItem={({ provider, presentation }) =>
+                          renderCard(provider, presentation)
+                        }
+                      />
                     </div>
                   )}
                 </section>

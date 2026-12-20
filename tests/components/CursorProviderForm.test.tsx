@@ -80,6 +80,21 @@ describe("Cursor provider editing through the standard dialogs", () => {
     expect(result.currentProviderId).toBe("");
     expect(current).not.toHaveBeenCalled();
   });
+  it("allows a whole custom group without entering a model ID", async () => {
+    const { saved, closed } = mountEditor();
+    fireEvent.change(await screen.findByLabelText("provider.name"), {
+      target: { value: "All models" },
+    });
+    fireEvent.change(screen.getByLabelText("cursor.baseUrl"), {
+      target: { value: "https://relay.example/v1" },
+    });
+    fireEvent.change(screen.getByLabelText("API Key"), {
+      target: { value: "fixture-private-key" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "common.add" }));
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(false));
+    expect(saved.mock.calls[0][0].provider.settingsConfig.model).toBe("");
+  });
   it("saves the first card and sends the typed key outside provider data and query caches", async () => {
     const { saved, closed, live, queryClient } = mountEditor();
     fireEvent.change(await screen.findByLabelText("provider.name"), {

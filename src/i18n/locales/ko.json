@@ -222,6 +222,9 @@
     "connectivityCheck": "연결 확인",
     "tabProvider": "공급자",
     "tabUniversal": "범용 공급자",
+    "recommendedFamily": "{{family}} 계열 · 추천",
+    "otherProviders": "기타 공급자",
+    "providerCount": "{{total}}",
     "noProviders": "아직 공급자가 없습니다.",
     "noProvidersDescription": "이미 설정이 있다면 \"현재 설정 가져오기\"를 클릭하세요. 모든 데이터는 \"default\" 공급자에 안전하게 저장됩니다.",
     "noProvidersDescriptionKeyFields": "공급자 전환은 키, 엔드포인트 및 모델만 대체합니다. 플러그인 및 기타 설정은 설정 파일에 유지되며 모든 공급자에 적용됩니다.",
@@ -1341,6 +1344,7 @@
   "cursor": {
     "appManagement": "사용자가 관리하는 데스크톱 앱",
     "savedCards": "저장된 공급자",
+    "availableGroups": "사용 가능한 그룹",
     "cardSaved": "CRS에 공급자 카드를 저장했습니다",
     "workspace": "Cursor 공급자",
     "directObservation": "직접 연결 채팅은 Cursor가 전송합니다. CRS에서 이 요청을 관측하지 못했습니다.",

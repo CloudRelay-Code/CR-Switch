@@ -222,6 +222,9 @@
     "connectivityCheck": "Connectivity check",
     "tabProvider": "Provider",
     "tabUniversal": "Universal",
+    "recommendedFamily": "{{family}} family · Recommended",
+    "otherProviders": "Other providers",
+    "providerCount": "{{total}}",
     "noProviders": "No providers yet",
     "noProvidersDescription": "If you already have a config, click \"Import Current Config\" — all data will be safely saved in a default provider",
     "noProvidersDescriptionKeyFields": "Switching providers only replaces the key, endpoint and model; plugins and other settings stay in the config file and apply to every provider",
@@ -1341,6 +1344,7 @@
   "cursor": {
     "appManagement": "User-managed desktop app",
     "savedCards": "Saved providers",
+    "availableGroups": "Available groups",
     "cardSaved": "Provider card saved in CRS",
     "workspace": "Cursor providers",
     "directObservation": "Cursor handles direct chats. CRS has not observed this request.",
