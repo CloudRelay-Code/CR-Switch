@@ -77,7 +77,9 @@ export function AgyNativeLogin({ token, onToken }: Props) {
       ? t("agy.native.active")
       : mode.data === "officialCard"
         ? t("agy.native.official")
-        : t("agy.native.action");
+        : canRestore
+          ? t("agy.native.action")
+          : null;
   return (
     <section
       data-testid="agy-native"
@@ -87,7 +89,7 @@ export function AgyNativeLogin({ token, onToken }: Props) {
       <span className="text-body font-medium text-fg-1">
         {t("agy.native.title")}
       </span>
-      {mode.isError ? (
+      {mode.isError || label === null ? (
         <>
           <span role="alert" className="text-fg-2">
             {t("agy.native.readFailed")}

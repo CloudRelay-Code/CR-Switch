@@ -1321,6 +1321,35 @@ pub(crate) fn release_unused_agy_placements(state: &AppState) -> Result<(), AppE
     Ok(())
 }
 
+/// 仅在启动时确认已切回本机登录、无未完成写入后调用。调用方持有发布锁，
+/// 避免把正在启用、还没保存 placement 的新引用当成孤立引用。
+pub(crate) fn resume_agy_cleanup(state: &AppState) -> Result<(), AppError> {
+    release_unused_agy_placements(state)?;
+
+    // 移除 placement 和解除引用分两次落盘，中间中断后只能从设备上的 pin 找回。
+    let live: std::collections::BTreeSet<_> = placements()?
+        .into_values()
+        .map(|placement| placement.pin_id)
+        .collect();
+    let prefix = placement_slot(&AppType::Agy, "", PlacementKind::Direct);
+    let orphaned: Vec<_> = state
+        .cloudrelay
+        .state()
+        .device
+        .pins
+        .keys()
+        .filter(|pin| pin.starts_with(&prefix) && !live.contains(*pin))
+        .cloned()
+        .collect();
+    if !orphaned.is_empty() {
+        for pin in orphaned {
+            state.cloudrelay.unpin_key(&pin)?;
+        }
+        state.cloudrelay.collect_unused_credentials();
+    }
+    Ok(())
+}
+
 fn publish_catalog(
     state: &AppState,
     catalog: &CloudRelayCatalog,

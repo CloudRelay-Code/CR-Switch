@@ -6150,8 +6150,9 @@ impl ProviderService {
     /// Get current provider ID
     ///
     /// 使用有效的当前供应商 ID（验证过存在性）。
-    /// 优先从本地 settings 读取，验证后 fallback 到数据库的 is_current 字段。
-    /// 这确保了云同步场景下多设备可以独立选择供应商，且返回的 ID 一定有效。
+    /// 通常优先读取本地 settings，验证后再回退到数据库的 is_current 字段。
+    /// Antigravity 仅在没有本地选择时回退。已切回本机登录或本地指针失效时返回空字符串，
+    /// 保留失效指针供核实，避免读取列表或取消确认时切到另一张卡。
     ///
     /// 对于累加模式应用（OpenCode, OpenClaw），不存在"当前供应商"概念，直接返回空字符串。
     pub fn current(state: &AppState, app_type: AppType) -> Result<String, AppError> {

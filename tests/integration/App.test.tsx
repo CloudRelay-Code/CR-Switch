@@ -483,25 +483,32 @@ describe("App integration with MSW", () => {
     },
   );
 
-  it("does not claim native login after an agy read failure", async () => {
-    let fail = true;
-    server.use(
-      http.post("http://tauri.local/get_agy_login_mode", () =>
-        fail
-          ? HttpResponse.json("AGY_READ_FAILED", { status: 500 })
-          : HttpResponse.json("officialCard"),
-      ),
-    );
-    await renderAgy();
-    const row = await screen.findByTestId("agy-native");
-    expect(
-      await within(row).findByText("无法读取 Antigravity 配置"),
-    ).toBeVisible();
-    expect(within(row).queryByText("当前使用")).toBeNull();
-    fail = false;
-    fireEvent.click(within(row).getByRole("button"));
-    expect(await within(row).findByText("官方模式")).toBeDisabled();
-  });
+  it.each([
+    { failure: "read failure", body: "AGY_READ_FAILED", status: 500 },
+    { failure: "unknown mode", body: "unknown", status: 200 },
+  ])(
+    "allows retry after an agy $failure without claiming native login",
+    async ({ body, status }) => {
+      let fail = true;
+      server.use(
+        http.post("http://tauri.local/get_agy_login_mode", () =>
+          fail
+            ? HttpResponse.json(body, { status })
+            : HttpResponse.json("officialCard"),
+        ),
+      );
+      await renderAgy();
+      const row = await screen.findByTestId("agy-native");
+      expect(
+        await within(row).findByText("无法读取 Antigravity 配置"),
+      ).toBeVisible();
+      expect(within(row).queryByText("当前使用")).toBeNull();
+      expect(within(row).queryByText("切回官方登录")).toBeNull();
+      fail = false;
+      fireEvent.click(within(row).getByRole("button"));
+      expect(await within(row).findByText("官方模式")).toBeDisabled();
+    },
+  );
 
   it("does not show the agy action for Claude", async () => {
     const { default: App } = await import("@/App");

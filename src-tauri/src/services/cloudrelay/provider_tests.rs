@@ -1085,6 +1085,85 @@ fn cloudrelay_activation_restores_the_route_projection_after_logout() {
     check_reconciled();
 }
 
+#[test]
+#[serial]
+fn agy_native_retries_interrupted_unpin_without_releasing_live_or_other_app_pins() {
+    use crate::services::provider::agy_native::resume_cleanup;
+    let home = TestHome::new();
+    let vault = Arc::new(Vault::default());
+    let origin = "https://relay.example";
+    let restart = || {
+        Arc::new(CloudRelayService::for_test(
+            origin,
+            home.path().join("device.json"),
+            vault.clone(),
+        ))
+    };
+    let mut state = AppState::new(Arc::new(Database::memory().unwrap()));
+    state.cloudrelay = restart();
+    let id = card_id(origin, "1", "1");
+    let direct = placement_slot(&AppType::Agy, &id, PlacementKind::Direct);
+    let other = placement_slot(&AppType::Gemini, &id, PlacementKind::Direct);
+    let pin = |slot: &str| format!("{slot}:{}", uuid::Uuid::new_v4());
+    let old_pin = pin(&direct);
+    let shared_pin = pin(&direct);
+    let other_pin = pin(&other);
+    let route_pin = pin(&placement_slot(&AppType::Agy, &id, PlacementKind::Route));
+    for (pin, reference) in [
+        (&old_pin, "old"),
+        (&shared_pin, "shared"),
+        (&other_pin, "shared"),
+        (&route_pin, "route"),
+    ] {
+        vault.store(reference, "fixture").unwrap();
+        state
+            .cloudrelay
+            .state()
+            .device
+            .references
+            .insert(reference.into(), Some(origin.into()));
+        state
+            .cloudrelay
+            .pin_reference(pin, Some(reference))
+            .unwrap();
+    }
+    let placement = |app: AppType, pin_id: &str| Placement {
+        app_id: app.as_str().into(),
+        kind: PlacementKind::Direct,
+        projection: Provider::with_id(id.clone(), "Fixture".into(), json!({}), None),
+        model_base_url: origin.into(),
+        pin_id: pin_id.into(),
+    };
+    edit_placements(|rows| {
+        rows.insert(direct.clone(), placement(AppType::Agy, &old_pin));
+        rows.insert(other.clone(), placement(AppType::Gemini, &other_pin));
+    })
+    .unwrap();
+    // 未明确切回，保留正在使用的直连配置和引用。
+    crate::settings::set_current_provider(&AppType::Agy, Some(&id)).unwrap();
+    resume_cleanup(&state);
+    assert!(placements().unwrap().contains_key(&direct));
+    assert!(state.cloudrelay.placement_reference(&old_pin).is_some());
+    assert!(state.cloudrelay.placement_reference(&shared_pin).is_some());
+
+    // 移除 placement 成功，但保存解除引用的操作失败。
+    crate::settings::select_agy_native().unwrap();
+    state.cloudrelay.state().device_writable = false;
+    resume_cleanup(&state);
+    assert!(!placements().unwrap().contains_key(&direct));
+    state.cloudrelay = restart();
+    assert!(state.cloudrelay.placement_reference(&old_pin).is_some());
+    resume_cleanup(&state);
+    state.cloudrelay = restart();
+    assert!(state.cloudrelay.placement_reference(&old_pin).is_none());
+    assert!(state.cloudrelay.placement_reference(&shared_pin).is_none());
+    assert!(vault.load("old").unwrap().is_none());
+    assert!(placements().unwrap().contains_key(&other));
+    assert!(state.cloudrelay.placement_reference(&other_pin).is_some());
+    assert!(state.cloudrelay.placement_reference(&route_pin).is_some());
+    assert!(vault.load("shared").unwrap().is_some());
+}
+
 #[tokio::test]
 #[serial]
 async fn cloudrelay_activation_switches_native_clients_without_persisting_keys() {

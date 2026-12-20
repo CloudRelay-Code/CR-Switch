@@ -228,6 +228,75 @@ fn agy_native_refuses_unreadable_config_and_late_changes() {
     let _pending = confirm(&state);
 }
 
+const EXTERNAL_EDIT: &str = r#"{"gateway":{"enabled":true,"unknown":true},"plugins":["new"]}"#;
+
+fn assert_external_edit_preserved(state: &AppState) {
+    assert_eq!(
+        fs::read_to_string(gateway_config_path()).unwrap(),
+        EXTERNAL_EDIT
+    );
+    assert!(!operation::has_pending("agy"));
+    assert!(!crate::settings::agy_follows_native());
+    assert_eq!(
+        ProviderService::current(state, AppType::Agy).unwrap(),
+        "key"
+    );
+}
+
+#[test]
+#[serial]
+fn agy_native_rejects_an_edit_after_the_publish_marker() {
+    let (_home, state) = fixture();
+    activate(&state);
+    failpoint::edit_before_agy_replace(EXTERNAL_EDIT);
+    let result = restore(&state, None);
+    assert!(result.is_err());
+    assert_external_edit_preserved(&state);
+}
+
+#[test]
+#[serial]
+fn agy_native_recovery_rechecks_before_replacing_the_file() {
+    let (_home, state) = fixture();
+    activate(&state);
+    failpoint::crash_at(Some("marked"));
+    let interrupted = restore(&state, None);
+    failpoint::crash_at(None);
+    assert!(interrupted.is_err());
+    failpoint::edit_before_agy_replace(EXTERNAL_EDIT);
+    let recovered = operation::settle(&state.db, "agy").unwrap();
+    assert_external_edit_preserved(&state);
+    assert!(matches!(
+        recovered,
+        Some(operation::RecoveryOutcome::Abandoned { .. })
+    ));
+}
+
+#[test]
+#[serial]
+fn agy_native_recovery_distinguishes_staged_and_published_files_after_an_edit() {
+    for point in ["marked", "published:0"] {
+        let (_home, state) = fixture();
+        activate(&state);
+        failpoint::crash_at(Some(point));
+        let interrupted = restore(&state, None);
+        failpoint::crash_at(None);
+        assert!(interrupted.is_err());
+        fs::write(gateway_config_path(), EXTERNAL_EDIT).unwrap();
+        operation::recover_on_startup(&state.db);
+        if point == "marked" {
+            assert_external_edit_preserved(&state);
+        } else {
+            assert_eq!(
+                fs::read_to_string(gateway_config_path()).unwrap(),
+                EXTERNAL_EDIT
+            );
+            assert!(crate::settings::agy_follows_native());
+            assert!(!operation::has_pending("agy"));
+        }
+    }
+}
+
 #[test]
 #[serial]
 fn agy_native_recovery_follows_publication() {

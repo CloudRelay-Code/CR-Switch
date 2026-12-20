@@ -260,6 +260,7 @@ pub(crate) fn restore(state: &AppState, token: Option<&str>) -> Result<RestoreOu
 }
 
 pub(crate) fn resume_cleanup(state: &AppState) {
+    let _publication = cloudrelay::lock_publication(state);
     let store = crate::live::engine::DeviceStore::for_device();
     if !crate::settings::agy_follows_native()
         || !matches!(crate::mode::state::pending(&store, "agy"), Ok(None))
@@ -267,8 +268,7 @@ pub(crate) fn resume_cleanup(state: &AppState) {
     {
         return;
     }
-    let _publication = cloudrelay::lock_publication(state);
-    if cloudrelay::release_unused_agy_placements(state).is_err() {
+    if cloudrelay::resume_agy_cleanup(state).is_err() {
         log::warn!("Antigravity CloudRelay cleanup incomplete");
     }
 }
