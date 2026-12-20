@@ -536,7 +536,9 @@ async fn cloudrelay_browser_pkce_callback_and_same_key_catalog() {
         .get(format!("{redirect}?code=fixture-code&state=wrong"))
         .send();
     let valid = async {
-        assert_eq!(response.await.unwrap().status(), StatusCode::BAD_REQUEST);
+        let invalid = response.await.unwrap();
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+        assert!(invalid.text().await.unwrap().contains("登录链接无效"));
         client
             .get(format!("{redirect}?code=fixture-code&state={state}"))
             .send()
@@ -546,6 +548,17 @@ async fn cloudrelay_browser_pkce_callback_and_same_key_catalog() {
     let (result, response) = tokio::join!(service.complete_browser(flow), valid);
     result.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()["content-type"],
+        "text/html; charset=utf-8"
+    );
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.headers()["referrer-policy"], "no-referrer");
+    let html = response.text().await.unwrap();
+    assert!(html.contains("CloudRelay") && html.contains("已收到授权"));
+    assert!(html.contains("Authorization received") && html.contains("CR-Switch"));
+    assert!(!html.contains("fixture-code") && !html.contains(state));
+    assert!(!html.contains("{{"));
     assert_eq!(service.catalog().keys.len(), 205);
     assert!(!service.status().can_use_console);
     assert_eq!(
@@ -569,6 +582,34 @@ async fn cloudrelay_browser_pkce_callback_and_same_key_catalog() {
     restored.logout().await.unwrap();
     assert_eq!(fixture.mock.browser_revocations.load(Ordering::SeqCst), 1);
     assert!(restored.catalog().keys.is_empty());
+}
+
+#[tokio::test]
+async fn cloudrelay_browser_denial_and_repeated_callback_show_distinct_pages() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    let flow = service.prepare_browser().await.unwrap();
+    let query: HashMap<_, _> = flow.url.query_pairs().into_owned().collect();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let request = || {
+        client
+            .get(&query["redirect_uri"])
+            .query(&[
+                ("state", query["state"].as_str()),
+                ("error", "access_denied"),
+            ])
+            .send()
+    };
+    let denied = request().await.unwrap();
+    assert_eq!(denied.status(), StatusCode::OK);
+    assert!(denied.text().await.unwrap().contains("授权已取消"));
+    let repeated = request().await.unwrap();
+    assert_eq!(repeated.status(), StatusCode::GONE);
+    assert!(repeated.text().await.unwrap().contains("本次登录已结束"));
+    assert!(matches!(
+        service.complete_browser(flow).await,
+        Err(CloudRelayError::BrowserDenied)
+    ));
 }
 
 #[tokio::test]
