@@ -291,6 +291,53 @@ describe("App integration with MSW", () => {
     return renderApp(App);
   }
 
+  it("hands the pending agy tray action to the main window exactly once", async () => {
+    const pending = [{ app: "agy", intent: "agyNative", token: "opaque" }];
+    const writes: unknown[] = [];
+    server.use(
+      http.post("http://tauri.local/take_tray_navigation", () =>
+        HttpResponse.json(pending.shift() ?? null),
+      ),
+      http.post(
+        "http://tauri.local/restore_agy_native_login",
+        async ({ request }) => {
+          writes.push(await request.json());
+          return HttpResponse.json({ kind: "applied" });
+        },
+      ),
+    );
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    const { default: App } = await import("@/App");
+    const { client } = renderApp(App);
+    await screen.findByTestId("confirm-dialog");
+    expect(screen.getByTestId("provider-list")).toHaveAttribute(
+      "data-app",
+      "agy",
+    );
+    expect(writes).toEqual([]);
+    fireEvent.click(screen.getByText("confirm-delete"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull(),
+    );
+    expect(writes).toEqual([{ token: "opaque" }]);
+    await waitFor(() => expect(toastSuccessMock).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(client.isFetching({ queryKey: ["providers", "agy"] })).toBe(0),
+    );
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    emitTauriEvent("provider-switched", { appType: "agy", providerId: "" });
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["providers", "agy"],
+      }),
+    );
+    invalidate.mockRestore();
+  });
+
   it("keeps native login above an empty agy list without enabling a card", async () => {
     await renderAgy();
     const row = await screen.findByTestId("agy-native");

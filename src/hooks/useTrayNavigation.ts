@@ -9,8 +9,9 @@ import { APP_IDS } from "@/config/appSpecs";
 export interface TrayNavigation {
   app?: AppId;
   section?: SettingsSection;
-  /** `needsRoute`：弹「需要路由」对话框；`add`：开始添加供应商 */
-  intent?: "needsRoute" | "add";
+  /** `needsRoute`：弹「需要路由」对话框；`add`：开始添加供应商；`agyNative`：确认切回官方登录 */
+  intent?: "needsRoute" | "add" | "agyNative";
+  token?: string;
   providerId?: string;
 }
 
@@ -18,6 +19,7 @@ interface RawTrayNavigation {
   app?: string;
   section?: string;
   intent?: string;
+  token?: string;
   providerId?: string;
 }
 
@@ -29,6 +31,11 @@ export function parseTrayNavigation(
   if (section) return { section };
   const app = APP_IDS.find((id) => id === raw.app);
   if (!app) return null;
+  if (raw.intent === "agyNative") {
+    if (app !== "agy" || typeof raw.token !== "string" || !raw.token.trim())
+      return { app };
+    return { app, intent: "agyNative", token: raw.token };
+  }
   const intent =
     raw.intent === "needsRoute" || raw.intent === "add"
       ? raw.intent

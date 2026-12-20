@@ -39,9 +39,9 @@ agy（CLI 和 Antigravity 桌面版）启动时读 `~/.gemini/config/config.json
 - **第三方卡**投影成网关（`live/project/agy.rs`）：地址去掉末尾的 `/v1beta` 或 `/v1`（agy 自己拼）；没填地址用 `https://generativelanguage.googleapis.com`；`genai` 协议自动加 `x-goog-api-key` 头（agy 一律发 `Authorization: Bearer`，只认这个头的中转靠它兜底）；`models` 只在卡上填了模型 ID 时写，没填由 agy 向网关的 `/v1beta/models` 或 `/v1/models` 自己取。
 - **官方卡**什么都不投影：清掉网关，agy 回到 Google 登录。绑了授权中心账号的官方卡，切换前先把 agy 的登录换成那个号。live 文件不存在时切到官方卡不会替它建空文件。
 - 行的形状沿用旧版（`env.GEMINI_API_KEY`、`env.GOOGLE_GEMINI_BASE_URL`），网关独有的选项放在行的 `gateway` 对象（`wireProtocol`、`models`、`defaultModel`、`customHeaders`、`caCertPath`）。旧卡 `config.model.name` 里的显示名网关不认，不投影。
-- 当前卡指针存在设备级的 `current_provider_agy`；在用的卡删不掉。live 里已有网关时，首启导入成一张第三方卡（`category: custom`）。深链接 `enabled=true` 导入后直接切过去。
+- 设备设置里的 `current_provider_agy` 指向实际选中的卡。首次使用仍沿用启动导入和首卡自动启用。用户主动选择列表顶部或托盘的「切回官方登录」后，CR-Switch 清除当前选择并在本机记住 `agy_follow_native`。保存、复制、同步和重启不会再次启用网关。主动切换卡或明确要求导入后立即切换，才恢复对应卡的配置。
 - CLI 每次启动都读这个文件；**桌面版只在启动时读**，切换后要重启桌面版。已经运行的 agy 进程不会热切换。
-- 托盘和 Gemini CLI 一样一行列供应商卡，点了直接切换；绑号的官方卡同时切 agy 登录，标题旁显示所绑账号，开了官方额度才查额度（只有 agy 现在登着的号会真的起 agy 查）。
+- 列表和托盘固定提供「官方登录」。它沿用本机 Google 登录，不依赖授权中心。自建官方卡仍可换号，托盘只勾选实际使用的项。固定入口遇到来源不明的网关或模型设置时，在主窗口询问是否移除。取消后原样保留。已失联的 CloudRelay 临时卡沿用最后一个引用释放后的清理规则。
 
 「打开终端」：
 

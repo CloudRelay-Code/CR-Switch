@@ -1124,6 +1124,11 @@ function App() {
       }
       if (!navigation.app) return;
       selectApp(navigation.app);
+      setAgyToken(
+        navigation.app === "agy" && navigation.intent === "agyNative"
+          ? (navigation.token ?? null)
+          : null,
+      );
       // 托盘先换应用：新应用那格还没报上来，按它实际生效的模式
       if (navigation.intent === "add") openAddProvider(undefined);
       if (navigation.intent === "needsRoute" && navigation.providerId) {

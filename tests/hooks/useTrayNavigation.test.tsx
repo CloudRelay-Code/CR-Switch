@@ -45,6 +45,23 @@ describe("parseTrayNavigation", () => {
     });
   });
 
+  it("accepts an agy confirmation only for Antigravity with a ticket", () => {
+    const ticket = { app: "agy", intent: "agyNative", token: "opaque" };
+    expect(parseTrayNavigation(ticket)).toEqual(ticket);
+    expect(parseTrayNavigation({ ...ticket, token: "" })).toEqual({
+      app: "agy",
+    });
+    expect(parseTrayNavigation({ ...ticket, token: "   " })).toEqual({
+      app: "agy",
+    });
+    expect(parseTrayNavigation({ ...ticket, app: "codex" })).toEqual({
+      app: "codex",
+    });
+    expect(parseTrayNavigation({ app: "agy", intent: "agyNative" })).toEqual({
+      app: "agy",
+    });
+  });
+
   it("drops unknown targets and incomplete needs-route requests", () => {
     expect(parseTrayNavigation(null)).toBeNull();
     expect(parseTrayNavigation({ app: "nope" })).toBeNull();

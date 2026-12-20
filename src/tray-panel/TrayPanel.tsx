@@ -356,6 +356,10 @@ function matches(row: PanelRow, query: string) {
   return haystack.includes(query);
 }
 
+function isAgyLoginRow(row: PanelRow) {
+  return row.id === "agy_native_login" || row.id === "nav:app:agy:native";
+}
+
 function SubRow({
   row,
   texts,
@@ -412,7 +416,12 @@ function SubRow({
         ) : null}
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-[13px] font-medium">
+        <span
+          className={cn(
+            "block text-[13px] font-medium",
+            isAgyLoginRow(row) ? "break-words" : "truncate",
+          )}
+        >
           {row.text}
         </span>
         {hint && (
@@ -454,8 +463,14 @@ function SubPanel({
   // 额度说明已经写在主面板的应用行下面
   const rows = app.rows.filter((row) => !row.id.endsWith(":quota"));
   const shown = needle
-    ? rows.filter((row) => row.kind === "provider" && matches(row, needle))
+    ? rows.filter(
+        (row) =>
+          isAgyLoginRow(row) ||
+          (row.kind === "provider" && matches(row, needle)),
+      )
     : rows;
+  const noMatch =
+    needle.length > 0 && !shown.some((row) => row.kind === "provider");
   const providerCount = rows.filter((row) => row.kind === "provider").length;
 
   return (
@@ -483,19 +498,18 @@ function SubPanel({
         </div>
       )}
       <div className="tp-scroll min-h-0 flex-1 px-1.5 pb-1.5">
-        {shown.length === 0 ? (
+        {shown.map((row, index) => (
+          <SubRow
+            key={`${row.id}-${index}`}
+            row={row}
+            texts={texts}
+            onAction={onAction}
+          />
+        ))}
+        {(shown.length === 0 || noMatch) && (
           <div className="px-3 py-4 text-center text-xs text-muted-foreground">
             {texts.noMatch}
           </div>
-        ) : (
-          shown.map((row, index) => (
-            <SubRow
-              key={`${row.id}-${index}`}
-              row={row}
-              texts={texts}
-              onAction={onAction}
-            />
-          ))
         )}
       </div>
     </>
