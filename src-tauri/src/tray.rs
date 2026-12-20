@@ -1723,6 +1723,11 @@ fn tray_selected_id(state: &AppState, app: &AppType) -> Result<Option<String>, A
     }
 }
 
+/// 菜单勾选和点击时跳过重复切换，都要求共享配置仍在使用所选卡。
+fn agy_card_in_use(mode: AgyMode) -> bool {
+    matches!(mode, AgyMode::Gateway | AgyMode::OfficialCard)
+}
+
 fn collect_app_snapshot(
     app_state: &AppState,
     texts: &TrayTexts,
@@ -1753,7 +1758,7 @@ fn collect_app_snapshot(
             log::warn!("{} 当前供应商不可读", app.as_str());
             return false;
         }
-        *app != AppType::Agy || matches!(agy_mode, Some(AgyMode::Gateway | AgyMode::OfficialCard))
+        *app != AppType::Agy || agy_mode.is_some_and(agy_card_in_use)
     });
     let mode = tray_mode(app_state, app);
 
@@ -3584,8 +3589,8 @@ enum ClickOutcome {
 
 /// 点一家供应商：切换照旧走 `ProviderService::switch`（里面先拿切换锁再看模式）。不再先关掉
 /// 自动故障转移（#6022）；点已勾着的那家不再写一次客户端文件。
-fn handle_provider_click(
-    app: &tauri::AppHandle,
+fn handle_provider_click<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     app_type: &AppType,
     provider_id: &str,
 ) -> Result<ClickOutcome, AppError> {
@@ -3594,7 +3599,8 @@ fn handle_provider_click(
     };
     let state = app_state.inner();
     let current = tray_selected_id(state, app_type)?;
-    if current.as_deref() == Some(provider_id) {
+    let selected = current.as_deref() == Some(provider_id);
+    if selected && *app_type != AppType::Agy {
         return Ok(ClickOutcome::Unchanged);
     }
     let mode = tray_mode(state, app_type);
@@ -3611,6 +3617,14 @@ fn handle_provider_click(
         .ok_or_else(|| AppError::Message(format!("供应商 {provider_id} 不存在")))?;
     if mode == TrayMode::Direct && provider_needs_routing(app_type, &provider) {
         return Ok(ClickOutcome::NeedsRoute);
+    }
+    if *app_type == AppType::Agy {
+        // 外部关闭网关后，选择指针还在，但点原卡应重新启用。配置不可读时先停止，避免换号或写文件。
+        let live = agy_native::snapshot_mode(current.as_deref(), selected.then_some(&provider))
+            .map_err(|_| AppError::Message(TrayTexts::current().agy_read_failed.to_owned()))?;
+        if selected && agy_card_in_use(live) {
+            return Ok(ClickOutcome::Unchanged);
+        }
     }
     if *app_type == AppType::Agy
         && !crate::services::cloudrelay::providers::reserved_id(provider_id)

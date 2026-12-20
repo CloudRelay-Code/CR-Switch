@@ -2104,6 +2104,72 @@ fn agy_native_panel_preserves_stale_selection_and_only_checks_verified_state() {
 
 #[test]
 #[serial_test::serial]
+fn agy_native_click_reapplies_an_unchecked_key_after_the_gateway_is_removed_or_disabled() {
+    use crate::services::agy_account::{keychain::AgyLoginStore, AgyAccountManager};
+    use std::sync::Arc;
+
+    struct NoLogin;
+    impl AgyLoginStore for NoLogin {
+        fn read(&self) -> Result<Option<String>, AppError> {
+            panic!("switching a key must not read a login")
+        }
+        fn write(&self, _: &str) -> Result<(), AppError> {
+            panic!("switching a key must not change a login")
+        }
+        fn delete(&self) -> Result<(), AppError> {
+            panic!("switching a key must not delete a login")
+        }
+    }
+
+    let home = crate::test_support::TestHome::new();
+    let accounts = AgyAccountManager::with_login_store(home.path().to_owned(), Arc::new(NoLogin));
+    let state = AppState::new(Arc::new(crate::database::Database::memory().unwrap()));
+    let app = AppType::Agy;
+    let key = Provider::with_id(
+        "key".into(),
+        "Relay".into(),
+        serde_json::json!({"env":{"GEMINI_API_KEY":"fixture"}}),
+        None,
+    );
+    crate::services::ProviderService::add(&state, app.clone(), key, true).unwrap();
+    let desktop = tauri::test::mock_builder()
+        .manage(state)
+        .manage(crate::commands::AgyAccountState(Arc::new(accounts)))
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let state = desktop.state::<AppState>();
+    let click = || handle_provider_click(desktop.handle(), &app, "key");
+    let path = crate::agy_config::gateway_config_path();
+    assert!(matches!(click().unwrap(), ClickOutcome::Unchanged));
+    for contents in ["{}", r#"{"gateway":{"enabled":false}}"#] {
+        std::fs::write(&path, contents).unwrap();
+        let panel = collect_panel_model(&state)
+            .unwrap()
+            .apps
+            .into_iter()
+            .find(|item| item.app == "agy")
+            .unwrap();
+        assert!(panel
+            .rows
+            .iter()
+            .any(|row| row.id == "prov:agy:key" && !row.checked));
+        assert_eq!(
+            agy_native::selected_id(&state).unwrap().as_deref(),
+            Some("key")
+        );
+        assert!(matches!(click().unwrap(), ClickOutcome::Switched { .. }));
+        assert!(crate::agy_config::live_gateway_enabled());
+        assert!(matches!(click().unwrap(), ClickOutcome::Unchanged));
+    }
+    for broken in ["{", ""] {
+        std::fs::write(&path, broken).unwrap();
+        assert!(click().is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+    }
+}
+
+#[test]
+#[serial_test::serial]
 fn agy_native_broken_config_invalidates_the_menu_without_checking_the_selected_card() {
     let _home = crate::test_support::TestHome::new();
     let state = AppState::new(std::sync::Arc::new(
