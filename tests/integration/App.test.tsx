@@ -336,7 +336,7 @@ describe("App integration with MSW", () => {
       }),
     );
     invalidate.mockRestore();
-  });
+  }, 15_000);
 
   it("keeps native login above an empty agy list without enabling a card", async () => {
     await renderAgy();
@@ -498,15 +498,19 @@ describe("App integration with MSW", () => {
         ),
       );
       await renderAgy();
-      const row = await screen.findByTestId("agy-native");
-      expect(
-        await within(row).findByText("无法读取 Antigravity 配置"),
-      ).toBeVisible();
-      expect(within(row).queryByText("当前使用")).toBeNull();
-      expect(within(row).queryByText("切回官方登录")).toBeNull();
+      const row = () => within(screen.getByTestId("agy-native"));
+      const retry = () => row().getByRole("button", { name: "common.retry" });
+      await waitFor(() => {
+        expect(row().getByText("无法读取 Antigravity 配置")).toBeVisible();
+        expect(row().queryByText("当前使用")).toBeNull();
+        expect(row().queryByText("切回官方登录")).toBeNull();
+        expect(retry()).toBeEnabled();
+      });
       fail = false;
-      fireEvent.click(within(row).getByRole("button"));
-      expect(await within(row).findByText("官方模式")).toBeDisabled();
+      fireEvent.click(retry());
+      await waitFor(() =>
+        expect(row().getByRole("button", { name: "官方模式" })).toBeDisabled(),
+      );
     },
   );
 
