@@ -5791,6 +5791,20 @@
     "activationHint": "ZCode tüm sağlayıcıları aynı anda kayıtlı tutar: kaydettiğinizde bu sağlayıcı ZCode'un listesine eklenir; etkili olması için ZCode'un sağlayıcı seçicisinden ona geçmeniz gerekir."
   },
   "agy": {
+    "native": {
+      "title": "Resmî giriş",
+      "action": "Resmî girişe dön",
+      "active": "Kullanımda",
+      "official": "Resmî mod",
+      "success": "Yeni agy oturumları için resmî mod etkin. Masaüstü uygulamasını yeniden başlatın. Gerekirse Antigravity üzerinden giriş yapın.",
+      "confirmTitle": "Mevcut ağ geçidi ve model ayarları kaldırılsın mı?",
+      "confirmBody": "Ayarların seçili karttan geldiği doğrulanamadı. Devam ederseniz ağ geçidi ve model ayarları paylaşılan yapılandırmadan kaldırılır. Gerekli haricî değişiklikleri önce kaydedin.",
+      "confirm": "Kaldır ve geri dön",
+      "readFailed": "Antigravity yapılandırması okunamıyor",
+      "failed": "Geçiş başarısız oldu. Antigravity ayarlarını kontrol edip yeniden deneyin.",
+      "stale": "Ayarlar değişti veya onay süresi doldu. Geçişi yeniden başlatın.",
+      "trayFailed": "Tepsi yenilenemedi. Yeniden açın."
+    },
     "official": {
       "switched": "「{{name}}」 hesabına geçildi. Antigravity çalışıyorsa değişikliğin geçerli olması için yeniden başlatın.",
       "switchFailed": "Antigravity hesabı değiştirilemedi"

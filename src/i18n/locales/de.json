@@ -5791,6 +5791,20 @@
     "activationHint": "In ZCode sind alle Anbieter gleichzeitig eingetragen: Beim Speichern wird dieser Anbieter in die Liste von ZCode aufgenommen. Damit er wirkt, wählen Sie ihn in ZCode in der Anbieterauswahl aus."
   },
   "agy": {
+    "native": {
+      "title": "Offizielle Anmeldung",
+      "action": "Zur offiziellen Anmeldung wechseln",
+      "active": "Aktiv",
+      "official": "Offizieller Modus",
+      "success": "Offizieller Modus für neue agy-Sitzungen aktiviert. Bitte die Desktop-App neu starten und bei Bedarf in Antigravity anmelden.",
+      "confirmTitle": "Aktuelle Gateway- und Modelleinstellungen entfernen?",
+      "confirmBody": "Die Einstellungen lassen sich der aktuellen Karte nicht eindeutig zuordnen. Wenn du fortfährst, werden sie aus der gemeinsamen Konfiguration entfernt. Sichere zuerst alle benötigten externen Änderungen.",
+      "confirm": "Entfernen und wechseln",
+      "readFailed": "Antigravity-Konfiguration nicht lesbar",
+      "failed": "Wechsel fehlgeschlagen. Prüfe die Antigravity-Konfiguration und versuche es erneut.",
+      "stale": "Einstellungen geändert oder Bestätigung abgelaufen. Bitte den Wechsel neu starten.",
+      "trayFailed": "Das Tray konnte nicht aktualisiert werden. Bitte erneut öffnen."
+    },
     "official": {
       "switched": "Zu „{{name}}“ gewechselt. Falls Antigravity läuft, starten Sie es neu, damit die Änderung wirksam wird.",
       "switchFailed": "Antigravity-Konto konnte nicht gewechselt werden"

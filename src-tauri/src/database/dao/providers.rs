@@ -579,6 +579,16 @@ impl Database {
         Ok(())
     }
 
+    pub(crate) fn clear_agy_current(&self) -> Result<(), AppError> {
+        let conn = lock_conn!(self.conn);
+        conn.execute(
+            "UPDATE providers SET is_current = 0 WHERE app_type = ?1 AND is_current = 1",
+            params![AppType::Agy],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     pub fn update_provider_settings_config(
         &self,
         app_type: &AppType,

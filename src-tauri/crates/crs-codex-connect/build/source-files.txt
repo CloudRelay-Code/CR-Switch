@@ -336,6 +336,9 @@ docs/release-notes/v4.0.55-zh.md
 docs/release-notes/v4.0.56-en.md
 docs/release-notes/v4.0.56-ja.md
 docs/release-notes/v4.0.56-zh.md
+docs/release-notes/v4.0.57-en.md
+docs/release-notes/v4.0.57-ja.md
+docs/release-notes/v4.0.57-zh.md
 docs/release-notes/v4.0.6-en.md
 docs/release-notes/v4.0.6-ja.md
 docs/release-notes/v4.0.6-zh.md
@@ -1242,6 +1245,8 @@ src-tauri/src/services/profile.rs
 src-tauri/src/services/prompt.rs
 src-tauri/src/services/provider/agy_direct.rs
 src-tauri/src/services/provider/agy_editor.rs
+src-tauri/src/services/provider/agy_native.rs
+src-tauri/src/services/provider/agy_native_tests.rs
 src-tauri/src/services/provider/claude_direct.rs
 src-tauri/src/services/provider/claude_editor.rs
 src-tauri/src/services/provider/claude_official.rs
@@ -1553,6 +1558,7 @@ src/components/prompts/PromptPanel.tsx
 src/components/prompts/promptUtils.tsx
 src/components/prompts/usePromptPageCommon.ts
 src/components/providers/AddProviderDialog.tsx
+src/components/providers/AgyNativeLogin.tsx
 src/components/providers/AuthSettingsPanel.tsx
 src/components/providers/CodexStaleClientsNotice.tsx
 src/components/providers/DshAccount.tsx
@@ -2270,6 +2276,7 @@ src/whats-new/4.0.53.json
 src/whats-new/4.0.54.json
 src/whats-new/4.0.55.json
 src/whats-new/4.0.56.json
+src/whats-new/4.0.57.json
 src/whats-new/4.0.6.json
 src/whats-new/4.0.7.json
 src/whats-new/4.0.8.json

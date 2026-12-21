@@ -1530,6 +1530,10 @@ pub fn should_import_default_config_on_startup(
         return Ok(false);
     }
 
+    if *app_type == AppType::Agy && crate::settings::agy_follows_native() {
+        return Ok(false);
+    }
+
     Ok(!state.db.has_any_provider_for_app(app_type)?)
 }
 

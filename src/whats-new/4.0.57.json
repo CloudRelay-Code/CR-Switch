@@ -1,0 +1,12 @@
+{
+  "version": "4.0.57",
+  "items": [
+    {
+      "type": "new",
+      "zh": "Antigravity 支持从列表和托盘切回官方登录。",
+      "zh-TW": "Antigravity 支援從清單和系統匣切回官方登入。",
+      "en": "Return to official Antigravity sign-in from the provider list or system tray.",
+      "ja": "一覧やトレイから Antigravity の公式ログインに戻せます。"
+    }
+  ]
+}

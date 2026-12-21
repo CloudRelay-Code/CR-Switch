@@ -5791,6 +5791,20 @@
     "activationHint": "ZCode 的供应商是叠加式的：保存后写入 ZCode 的供应商列表，但需要在 ZCode 应用的供应商选择器中手动切换到该供应商才会实际生效。"
   },
   "agy": {
+    "native": {
+      "title": "官方登录",
+      "action": "切回官方登录",
+      "active": "当前使用",
+      "official": "官方模式",
+      "success": "已切回官方模式。新开的 agy 会话立即生效，桌面版请重启。如未登录，请在 Antigravity 中登录。",
+      "confirmTitle": "移除当前网关和模型设置？",
+      "confirmBody": "无法确认这些设置来自当前卡片。继续会移除共享配置中的网关和模型设置。请先自行保存需要的外部修改。",
+      "confirm": "移除并切回",
+      "readFailed": "无法读取 Antigravity 配置",
+      "failed": "切回官方登录失败，请检查 Antigravity 配置后重试。",
+      "stale": "配置已变化或确认已过期，请重新切回。",
+      "trayFailed": "托盘刷新失败，请重新打开托盘。"
+    },
     "official": {
       "switched": "已切换到「{{name}}」，若 Antigravity 正在运行，重启后生效。",
       "switchFailed": "切换 Antigravity 账号失败"
