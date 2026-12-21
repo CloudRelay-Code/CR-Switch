@@ -55,8 +55,7 @@ pub(crate) fn bound_account_id(provider: &Provider) -> Option<String> {
 }
 
 /// 保存卡片。存的是当前卡时按新行重新投影 `config.json`（官方卡换了绑定账号时先换登录）；
-/// 还没有当前卡时（第一张卡）把它设成当前，和 Claude Code 新增第一个供应商一样。非当前卡
-/// 只存行，不碰文件和登录。
+/// 未主动切回本机登录时，第一张卡自动启用。非当前卡只存行，不改网关和登录。
 ///
 /// `editor` 有值时（编辑器底部显示了 `config.json`）先拆开：行去掉显示用的 `config.json`，
 /// 用户改过的全局设置写进 live；是当前卡时和关键字段在同一次写入里提交。
@@ -85,6 +84,7 @@ pub(crate) fn save_from_editor(
     let _sync_guard =
         (binding.is_some() && keychain::supported()).then(|| sync_mutex().blocking_lock());
     let _guard = lock_native_provider_operations(state, &app);
+    crate::mode::controller::settle_locked(state, &app)?;
     ProviderService::prepare_new_provider(&app, &mut provider)?;
     // 写文件前先校验，不合法的行连库都不进。
     projection(&provider)?;
@@ -93,7 +93,7 @@ pub(crate) fn save_from_editor(
     let current =
         crate::mode::current::provider_for(&state.db, &app, crate::mode::current::Purpose::Direct)?;
     let is_current = current.as_deref() == Some(provider.id.as_str());
-    if !is_current && current.is_some() {
+    if !is_current && (current.is_some() || crate::settings::agy_follows_native()) {
         state.db.save_provider(&app, &provider)?;
         let written = write_edits(&state.db, &edits);
         return ProviderService::keep_row_if_written(
@@ -128,6 +128,7 @@ pub(crate) fn switch(
     id: &str,
 ) -> Result<SwitchResult, AppError> {
     let app = AppType::Agy;
+    crate::mode::controller::settle_locked(state, &app)?;
     let target = state
         .db
         .get_provider_by_id(id, &app)?

@@ -25,6 +25,7 @@ use crate::app_config::AppType;
 use crate::error::AppError;
 use crate::provider::Provider;
 use crate::provider_kind::ProviderKind;
+use crate::services::provider::agy_native::{self, AgyMode, RestoreOutcome};
 use crate::services::provider::{
     blocked_from_routing, has_effective_official_category, is_official_account,
 };
@@ -37,6 +38,7 @@ const TEMPLATE_TYPE_GITHUB_COPILOT: &str = "github_copilot";
 const COPILOT_UNIT_PREMIUM: &str = "requests";
 
 pub const TRAY_ID: &str = "cc-switch";
+pub(crate) const AGY_NATIVE_ID: &str = "agy_native_login";
 
 /// 进托盘的应用，顺序和侧栏一致。累加式应用没有「当前供应商」，不进托盘。
 pub const TRAY_APPS: [AppType; 6] = [
@@ -64,12 +66,18 @@ static TRAY_SECTION_SUBMENUS: LazyLock<Mutex<HashMap<AppType, Submenu<tauri::Wry
 
 // ─── 文案 ────────────────────────────────────────────────────────────────────
 
-/// 托盘菜单文本（四语）。托盘文案不走前端的 i18n JSON；和界面同义的词照抄前端的译法。
+/// 托盘菜单文本（八语）。托盘文案不走前端的 i18n JSON；和界面同义的词照抄前端的译法。
 ///
 /// 模板占位：`{app}` `{name}` `{port}` `{mode}` `{reason}` `{count}` `{value}` `{when}`；
 /// 档名用 `{label}`，中文模板用 `{labelSp}`（档名以字母数字结尾时自动补一个空格）。
 #[derive(Clone, Copy)]
 pub struct TrayTexts {
+    pub agy_title: &'static str,
+    pub agy_action: &'static str,
+    pub agy_official: &'static str,
+    pub agy_success: &'static str,
+    pub agy_failed: &'static str,
+    pub agy_read_failed: &'static str,
     pub show_main: &'static str,
     pub open_website: &'static str,
     pub lightweight_mode: &'static str,
@@ -186,6 +194,12 @@ impl TrayTexts {
     pub fn from_language(language: &str) -> Self {
         match language {
             "en" => Self {
+                agy_title: "Official sign-in",
+                agy_action: "Switch back to official sign-in",
+                agy_official: "Official mode",
+                agy_success: "Official mode is active for new agy sessions. Restart the desktop app. Sign in through Antigravity if needed.",
+                agy_failed: "Could not switch back. Check the Antigravity configuration and retry.",
+                agy_read_failed: "Cannot read the Antigravity configuration",
                 show_main: "Open CR-Switch",
                 open_website: "Open official website",
                 lightweight_mode: "Lightweight mode",
@@ -244,6 +258,12 @@ impl TrayTexts {
                 quota_used: false,
             },
             "ko" => Self {
+                agy_title: "공식 로그인",
+                agy_action: "공식 로그인으로 돌아가기",
+                agy_official: "공식 모드",
+                agy_success: "공식 모드로 전환했습니다. 새 agy 세션부터 적용됩니다. 데스크톱 앱을 다시 시작하세요. 필요하면 Antigravity에서 로그인하세요.",
+                agy_failed: "전환하지 못했습니다. Antigravity 구성을 확인하고 다시 시도하세요.",
+                agy_read_failed: "Antigravity 구성을 읽을 수 없습니다",
                 show_main: "CR-Switch 열기",
                 open_website: "공식 웹사이트 열기",
                 lightweight_mode: "경량 모드",
@@ -300,6 +320,12 @@ impl TrayTexts {
                 quota_used: false,
             },
             "de" => Self {
+                agy_title: "Offizielle Anmeldung",
+                agy_action: "Zur offiziellen Anmeldung wechseln",
+                agy_official: "Offizieller Modus",
+                agy_success: "Offizieller Modus für neue agy-Sitzungen aktiviert. Bitte die Desktop-App neu starten und bei Bedarf in Antigravity anmelden.",
+                agy_failed: "Wechsel fehlgeschlagen. Prüfe die Antigravity-Konfiguration und versuche es erneut.",
+                agy_read_failed: "Antigravity-Konfiguration nicht lesbar",
                 show_main: "CR-Switch öffnen",
                 open_website: "Offizielle Website öffnen",
                 lightweight_mode: "Lightweight-Modus",
@@ -358,6 +384,12 @@ impl TrayTexts {
                 quota_used: false,
             },
             "ru" => Self {
+                agy_title: "Официальный вход",
+                agy_action: "Вернуться к официальному входу",
+                agy_official: "Официальный режим",
+                agy_success: "Для новых сеансов agy включён официальный режим. Перезапустите настольное приложение. При необходимости войдите в Antigravity.",
+                agy_failed: "Не удалось переключиться. Проверьте настройки Antigravity и повторите попытку.",
+                agy_read_failed: "Не удалось прочитать настройки Antigravity",
                 show_main: "Открыть CR-Switch",
                 open_website: "Открыть официальный сайт",
                 lightweight_mode: "Облегчённый режим",
@@ -414,6 +446,12 @@ impl TrayTexts {
                 quota_used: false,
             },
             "tr" => Self {
+                agy_title: "Resmî giriş",
+                agy_action: "Resmî girişe dön",
+                agy_official: "Resmî mod",
+                agy_success: "Yeni agy oturumları için resmî mod etkin. Masaüstü uygulamasını yeniden başlatın. Gerekirse Antigravity üzerinden giriş yapın.",
+                agy_failed: "Geçiş başarısız oldu. Antigravity ayarlarını kontrol edip yeniden deneyin.",
+                agy_read_failed: "Antigravity yapılandırması okunamıyor",
                 show_main: "CR-Switch'i aç",
                 open_website: "Resmî web sitesini aç",
                 lightweight_mode: "Hafif mod",
@@ -470,6 +508,12 @@ impl TrayTexts {
                 quota_used: false,
             },
             "ja" => Self {
+                agy_title: "公式ログイン",
+                agy_action: "公式ログインに戻す",
+                agy_official: "公式モード",
+                agy_success: "公式モードに戻しました。新しい agy セッションから有効です。デスクトップ版は再起動してください。必要に応じて Antigravity でログインしてください。",
+                agy_failed: "切り替えに失敗しました。Antigravity の設定を確認して再試行してください。",
+                agy_read_failed: "Antigravity の設定を読み取れません",
                 show_main: "CR-Switch を開く",
                 open_website: "公式サイトを開く",
                 lightweight_mode: "軽量モード",
@@ -528,6 +572,12 @@ impl TrayTexts {
                 quota_used: false,
             },
             "zh-TW" => Self {
+                agy_title: "官方登入",
+                agy_action: "切回官方登入",
+                agy_official: "官方模式",
+                agy_success: "已切回官方模式。新開的 agy 工作階段立即生效，桌面版請重新啟動。若尚未登入，請在 Antigravity 中登入。",
+                agy_failed: "切回官方登入失敗，請檢查 Antigravity 設定後重試。",
+                agy_read_failed: "無法讀取 Antigravity 設定",
                 show_main: "開啟 CR-Switch",
                 open_website: "開啟官方網站",
                 lightweight_mode: "輕量模式",
@@ -584,6 +634,12 @@ impl TrayTexts {
                 quota_used: false,
             },
             _ => Self {
+                agy_title: "官方登录",
+                agy_action: "切回官方登录",
+                agy_official: "官方模式",
+                agy_success: "已切回官方模式。新开的 agy 会话立即生效，桌面版请重启。如未登录，请在 Antigravity 中登录。",
+                agy_failed: "切回官方登录失败，请检查 Antigravity 配置后重试。",
+                agy_read_failed: "无法读取 Antigravity 配置",
                 show_main: "打开 CR-Switch",
                 open_website: "打开官方网站",
                 lightweight_mode: "轻量模式",
@@ -1376,7 +1432,9 @@ struct AppSnapshot {
     mode: TrayMode,
     /// 按供应商页的顺序（sort_index → created_at → name）。
     providers: Vec<ProviderEntry>,
-    /// 在用的那家（`provider_for(InUse)`）。
+    /// Antigravity 的实际配置模式；读取失败时不勾选任何项。
+    agy_mode: Option<AgyMode>,
+    /// 当前可确认在用的供应商。
     current_id: Option<String>,
     /// 故障转移队列（按优先级）。
     queue: Vec<String>,
@@ -1390,6 +1448,17 @@ struct AppSnapshot {
 }
 
 impl AppSnapshot {
+    fn add_only(&self) -> bool {
+        self.app != AppType::Agy && self.providers.is_empty()
+    }
+
+    fn current_name<'a>(&'a self, texts: &TrayTexts) -> Option<&'a str> {
+        self.current().map(|p| p.name.as_str()).or_else(|| {
+            (self.app == AppType::Agy && self.agy_mode == Some(AgyMode::Native))
+                .then_some(texts.agy_title)
+        })
+    }
+
     fn current(&self) -> Option<&ProviderEntry> {
         let id = self.current_id.as_deref()?;
         self.providers.iter().find(|p| p.id == id)
@@ -1645,6 +1714,20 @@ fn tray_mode(app_state: &AppState, app: &AppType) -> TrayMode {
     }
 }
 
+/// 悬停刷新和菜单构建都必须保留 Antigravity 的失效选择，以便核实共享配置的来源。
+fn tray_selected_id(state: &AppState, app: &AppType) -> Result<Option<String>, AppError> {
+    if *app == AppType::Agy {
+        agy_native::selected_id(state)
+    } else {
+        crate::mode::current::provider_for(&state.db, app, crate::mode::current::Purpose::InUse)
+    }
+}
+
+/// 菜单勾选和点击时跳过重复切换，都要求共享配置仍在使用所选卡。
+fn agy_card_in_use(mode: AgyMode) -> bool {
+    matches!(mode, AgyMode::Gateway | AgyMode::OfficialCard)
+}
+
 fn collect_app_snapshot(
     app_state: &AppState,
     texts: &TrayTexts,
@@ -1660,21 +1743,22 @@ fn collect_app_snapshot(
         .into_iter()
         .map(|(_, provider)| provider_entry(app, provider, accounts))
         .collect();
-    // 代理模式下是代理路由到的那家（含故障转移切过去的）。
-    let current_id = crate::mode::current::provider_for(
-        &app_state.db,
-        app,
-        crate::mode::current::Purpose::InUse,
-    )?
-    .filter(|id| {
-        let readable = rows.contains_key(id);
-        if !readable {
-            log::warn!(
-                "{} 正在用的 {id} 读不出来，托盘按没有当前供应商显示",
-                app.as_str()
-            );
+    let raw_id = tray_selected_id(app_state, app)?;
+    let agy_mode = if *app == AppType::Agy {
+        agy_native::snapshot_mode(
+            raw_id.as_deref(),
+            raw_id.as_ref().and_then(|id| rows.get(id)),
+        )
+        .ok()
+    } else {
+        None
+    };
+    let current_id = raw_id.filter(|id| {
+        if !rows.contains_key(id) {
+            log::warn!("{} 当前供应商不可读", app.as_str());
+            return false;
         }
-        readable
+        *app != AppType::Agy || agy_mode.is_some_and(agy_card_in_use)
     });
     let mode = tray_mode(app_state, app);
 
@@ -1726,6 +1810,7 @@ fn collect_app_snapshot(
         .transpose()?;
 
     let mut snapshot = AppSnapshot {
+        agy_mode,
         app: app.clone(),
         mode,
         providers,
@@ -1873,12 +1958,22 @@ const FEEDBACK_TTL: std::time::Duration = std::time::Duration::from_secs(2 * 60)
 /// 存结构不存文字：语言改了照样按新语言写。
 #[derive(Debug, Clone, PartialEq)]
 enum TrayFeedback {
+    AgyNative,
     /// Codex / Gemini CLI / Grok Build / Antigravity 直连切换，或 Claude Desktop 切换。
-    Switched { app: AppType, name: String },
+    Switched {
+        app: AppType,
+        name: String,
+    },
     /// 聚合换默认：发布给客户端的模型列表跟着变。
-    StackDefault { app: AppType, name: String },
+    StackDefault {
+        app: AppType,
+        name: String,
+    },
     /// 应用项目：同时改了供应商、MCP、Skills、提示词。
-    ProfileApplied { app: AppType, name: String },
+    ProfileApplied {
+        app: AppType,
+        name: String,
+    },
 }
 
 struct FeedbackRecord {
@@ -1962,6 +2057,7 @@ pub fn mark_feedback_seen() {
 
 fn feedback_text(texts: &TrayTexts, feedback: &TrayFeedback) -> String {
     let (template, app, name) = match feedback {
+        TrayFeedback::AgyNative => return texts.agy_success.to_owned(),
         TrayFeedback::Switched { app, name } => (texts.feedback_switched, app, name),
         TrayFeedback::StackDefault { app, name } => (texts.feedback_stack_default, app, name),
         TrayFeedback::ProfileApplied { app, name } => (texts.feedback_profile, app, name),
@@ -1978,6 +2074,7 @@ fn feedback_text(texts: &TrayTexts, feedback: &TrayFeedback) -> String {
 /// 菜单上会自己过时的那部分：问题区、反馈行、账号副标题、「退出」写不写后果。
 #[derive(Debug, Clone, Default, PartialEq)]
 struct MenuStatus {
+    agy_mode: Option<AgyMode>,
     problems: Vec<TrayProblem>,
     feedback: Option<TrayFeedback>,
     routing_in_use: bool,
@@ -2081,7 +2178,7 @@ fn problem_id(problem: &TrayProblem) -> String {
 /// 应用行标题：`<应用全称> · [模式词 · ]<在用供应商>[ · <额度>][ · 快用完][ · 需要处理]`。
 fn app_row_title(texts: &TrayTexts, snapshot: &AppSnapshot) -> String {
     let mut parts: Vec<String> = vec![snapshot.app.display_name().to_string()];
-    let current = snapshot.current();
+    let current = snapshot.current_name(texts);
     let mode_word = match snapshot.mode {
         TrayMode::Route | TrayMode::Failover => Some(texts.mode_route),
         TrayMode::Stack => Some(texts.mode_stack),
@@ -2090,8 +2187,8 @@ fn app_row_title(texts: &TrayTexts, snapshot: &AppSnapshot) -> String {
     if let Some(word) = mode_word {
         parts.push(word.to_string());
     }
-    if let Some(provider) = current {
-        parts.push(truncate_chars(&provider.name, MAX_NAME_CHARS));
+    if let Some(name) = current {
+        parts.push(truncate_chars(name, MAX_NAME_CHARS));
     }
     if snapshot.needs_attention {
         parts.push(texts.needs_attention.to_string());
@@ -2252,6 +2349,28 @@ fn app_children(
     if let Some(header) = header {
         children.push(TrayEntry::label(format!("info:{app}:header"), header));
     }
+    if snapshot.app == AppType::Agy {
+        let native = match snapshot.agy_mode {
+            Some(AgyMode::Native) => TrayEntry::check(AGY_NATIVE_ID, texts.agy_title, false, true),
+            Some(AgyMode::OfficialCard) => TrayEntry::check(
+                AGY_NATIVE_ID,
+                format!("{} · {}", texts.agy_title, texts.agy_official),
+                false,
+                false,
+            ),
+            Some(AgyMode::Gateway | AgyMode::Check) => {
+                TrayEntry::check(AGY_NATIVE_ID, texts.agy_action, true, false)
+            }
+            None => TrayEntry::item(
+                "nav:app:agy:native",
+                format!("{} · {}", texts.agy_title, texts.agy_read_failed),
+            ),
+        };
+        children.push(native);
+        if snapshot.providers.is_empty() {
+            children.push(TrayEntry::item("nav:add:agy", texts.add_provider));
+        }
+    }
     children.extend(provider_rows(texts, snapshot));
 
     // 额度说明行：可点（打开应用页），文字才是正常对比度。
@@ -2299,7 +2418,7 @@ fn app_entry(
     now: chrono::DateTime<chrono::Local>,
 ) -> TrayEntry {
     let app = snapshot.app.as_str();
-    if snapshot.providers.is_empty() {
+    if snapshot.add_only() {
         return TrayEntry::item(
             format!("nav:add:{app}"),
             format!("{} · {}", snapshot.app.display_name(), texts.add_provider),
@@ -2427,6 +2546,10 @@ fn collect_status(
 ) -> Result<(Vec<AppSnapshot>, MenuStatus), AppError> {
     let (snapshots, problems) = collect_snapshots(app_state, texts)?;
     let status = MenuStatus {
+        agy_mode: snapshots
+            .iter()
+            .find(|s| s.app == AppType::Agy)
+            .and_then(|s| s.agy_mode),
         problems,
         feedback: current_feedback(),
         routing_in_use: routing_in_use(app_state),
@@ -2501,7 +2624,7 @@ pub struct PanelApp {
     pub header: Option<String>,
     pub attention: Option<&'static str>,
     pub quota: Option<PanelQuota>,
-    /// 还没有供应商：点这一行去添加。
+    /// 没有其它操作的空列表：点这一行去添加。
     pub add_id: Option<String>,
     pub add_text: String,
     pub rows: Vec<PanelRow>,
@@ -2680,7 +2803,7 @@ fn panel_rows(
             });
             let kind = if provider.is_some() {
                 "provider"
-            } else if id.starts_with("profile_") {
+            } else if id == AGY_NATIVE_ID || id.starts_with("profile_") {
                 "check"
             } else if enabled {
                 "item"
@@ -2725,7 +2848,7 @@ pub(crate) fn collect_panel_model(app_state: &AppState) -> Result<PanelModel, Ap
         apps.push(PanelApp {
             app: app.to_string(),
             name: snapshot.app.display_name(),
-            current: snapshot.current().map(|p| p.name.clone()),
+            current: snapshot.current_name(&texts).map(str::to_owned),
             mode: match snapshot.mode {
                 TrayMode::Direct if !snapshot.app.spec().route_mode => "",
                 TrayMode::Direct => texts.header_direct,
@@ -2740,10 +2863,7 @@ pub(crate) fn collect_panel_model(app_state: &AppState) -> Result<PanelModel, Ap
             header,
             attention: snapshot.needs_attention.then_some(texts.needs_attention),
             quota,
-            add_id: snapshot
-                .providers
-                .is_empty()
-                .then(|| format!("nav:add:{app}")),
+            add_id: snapshot.add_only().then(|| format!("nav:add:{app}")),
             add_text: texts.add_provider.to_string(),
             rows,
         });
@@ -3186,6 +3306,9 @@ pub struct TrayNavigation {
     pub intent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_id: Option<String>,
+    /// 仅 `agyNative` 带一次性确认票据，不放进菜单 ID 或广播事件。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 impl TrayNavigation {
@@ -3466,8 +3589,8 @@ enum ClickOutcome {
 
 /// 点一家供应商：切换照旧走 `ProviderService::switch`（里面先拿切换锁再看模式）。不再先关掉
 /// 自动故障转移（#6022）；点已勾着的那家不再写一次客户端文件。
-fn handle_provider_click(
-    app: &tauri::AppHandle,
+fn handle_provider_click<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     app_type: &AppType,
     provider_id: &str,
 ) -> Result<ClickOutcome, AppError> {
@@ -3475,12 +3598,9 @@ fn handle_provider_click(
         return Ok(ClickOutcome::Unchanged);
     };
     let state = app_state.inner();
-    let current = crate::mode::current::provider_for(
-        &state.db,
-        app_type,
-        crate::mode::current::Purpose::InUse,
-    )?;
-    if current.as_deref() == Some(provider_id) {
+    let current = tray_selected_id(state, app_type)?;
+    let selected = current.as_deref() == Some(provider_id);
+    if selected && *app_type != AppType::Agy {
         return Ok(ClickOutcome::Unchanged);
     }
     let mode = tray_mode(state, app_type);
@@ -3499,7 +3619,17 @@ fn handle_provider_click(
         return Ok(ClickOutcome::NeedsRoute);
     }
     if *app_type == AppType::Agy {
-        // 绑了号的官方卡先把 agy 的登录切过去（同主界面切换）
+        // 外部关闭网关后，选择指针还在，但点原卡应重新启用。配置不可读时先停止，避免换号或写文件。
+        let live = agy_native::snapshot_mode(current.as_deref(), selected.then_some(&provider))
+            .map_err(|_| AppError::Message(TrayTexts::current().agy_read_failed.to_owned()))?;
+        if selected && agy_card_in_use(live) {
+            return Ok(ClickOutcome::Unchanged);
+        }
+    }
+    if *app_type == AppType::Agy
+        && !crate::services::cloudrelay::providers::reserved_id(provider_id)
+    {
+        // 绑号的官方卡先切换 agy 登录。托管卡由 ProviderService 恢复凭据。
         let accounts = app.state::<crate::commands::AgyAccountState>();
         crate::services::provider::agy_direct::switch_with_login(state, &accounts.0, provider_id)?;
     } else {
@@ -3550,11 +3680,49 @@ pub fn apply_tray_policy(app: &tauri::AppHandle, dock_visible: bool) {
     }
 }
 
+fn agy_confirmation(token: String) -> TrayNavigation {
+    TrayNavigation {
+        app: Some("agy".into()),
+        intent: Some("agyNative".into()),
+        token: Some(token),
+        ..Default::default()
+    }
+}
+
+fn handle_agy_native(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let outcome = app
+            .try_state::<AppState>()
+            .and_then(|state| agy_native::restore(state.inner(), None).ok());
+        match outcome {
+            Some(RestoreOutcome::Applied) => {
+                clear_app_problems(&AppType::Agy);
+                record_feedback(&app, TrayFeedback::AgyNative);
+                emit_switched(&app, &AppType::Agy, "");
+            }
+            Some(RestoreOutcome::Unchanged) => {
+                clear_app_problems(&AppType::Agy);
+            }
+            Some(RestoreOutcome::Confirm { token }) => {
+                crate::tray_panel::hide_panel(&app);
+                navigate(&app, agy_confirmation(token));
+                return;
+            }
+            Some(RestoreOutcome::Stale) | None => {
+                record_switch_failure(&AppType::Agy, TrayTexts::current().agy_failed.to_owned());
+            }
+        }
+        refresh_tray_menu(&app);
+    });
+}
+
 /// 处理托盘菜单事件
 pub fn handle_tray_menu_event(app: &tauri::AppHandle, event_id: &str) {
     log::info!("处理托盘菜单事件: {event_id}");
 
     match event_id {
+        AGY_NATIVE_ID => handle_agy_native(app),
         "show_main" => show_main_window(app),
         "open_website" => {
             if let Err(e) = crate::host_open::open_url(app, crate::REPOSITORY_URL.trim_end()) {
@@ -3660,11 +3828,7 @@ pub(crate) async fn refresh_all_usage_in_tray(app: &tauri::AppHandle) {
         let log_name = app_type.display_name();
 
         // 解析在用的那家；未设置 / 出错都静默跳过，与 create_tray_menu 的行为保持一致。
-        let current_id = match crate::mode::current::provider_for(
-            &app_state.db,
-            app_type,
-            crate::mode::current::Purpose::InUse,
-        ) {
+        let current_id = match tray_selected_id(app_state.inner(), app_type) {
             Ok(Some(id)) => id,
             Ok(None) => continue,
             Err(e) => {

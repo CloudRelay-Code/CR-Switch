@@ -5769,6 +5769,20 @@
     "activationHint": "ZCode 的供應商是疊加式的：儲存後寫入 ZCode 的供應商清單，但需要在 ZCode 應用的供應商選擇器中手動切換到該供應商才會實際生效。"
   },
   "agy": {
+    "native": {
+      "title": "官方登入",
+      "action": "切回官方登入",
+      "active": "目前使用",
+      "official": "官方模式",
+      "success": "已切回官方模式。新開的 agy 工作階段立即生效，桌面版請重新啟動。若尚未登入，請在 Antigravity 中登入。",
+      "confirmTitle": "移除目前的閘道和模型設定？",
+      "confirmBody": "無法確認這些設定來自目前的卡片。繼續會移除共用設定中的閘道和模型設定。請先儲存需要的外部變更。",
+      "confirm": "移除並切回",
+      "readFailed": "無法讀取 Antigravity 設定",
+      "failed": "切回官方登入失敗，請檢查 Antigravity 設定後重試。",
+      "stale": "設定已變更或確認已過期，請重新切回。",
+      "trayFailed": "系統匣更新失敗，請重新開啟系統匣。"
+    },
     "official": {
       "switched": "已切換到「{{name}}」，若 Antigravity 正在執行，重新啟動後生效。",
       "switchFailed": "切換 Antigravity 帳號失敗"

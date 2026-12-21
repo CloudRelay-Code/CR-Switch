@@ -707,6 +707,9 @@ pub struct AppSettings {
     /// 当前 Antigravity CLI 供应商 ID
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_provider_agy: Option<String>,
+    /// 用户明确切回本机 Google 登录后，不再回退到数据库中的当前卡。
+    #[serde(default)]
+    pub agy_follow_native: bool,
     /// 当前 GitHub Copilot CLI 供应商 ID（卡片只用于打开终端，保持结构一致）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_provider_copilot: Option<String>,
@@ -848,6 +851,7 @@ impl Default for AppSettings {
             current_provider_openclaw: None,
             current_provider_hermes: None,
             current_provider_agy: None,
+            agy_follow_native: false,
             current_provider_copilot: None,
             current_provider_zcode: None,
             proxy_client_host: None,
@@ -1187,6 +1191,9 @@ pub fn update_settings(mut new_settings: AppSettings) -> Result<(), AppError> {
     // 写文件也在写锁内，并发保存时文件和内存的先后顺序一致。
     let mut guard = write_settings();
     new_settings.codex_desktop_enhancements = guard.codex_desktop_enhancements.clone();
+    // 只有切卡操作能修改本机选择，设置页可能还持有切换前的值。
+    new_settings.current_provider_agy = guard.current_provider_agy.clone();
+    new_settings.agy_follow_native = guard.agy_follow_native;
     save_settings_file(&new_settings)?;
     *guard = new_settings;
     Ok(())
@@ -1435,6 +1442,17 @@ pub fn codex_stack_auto_review_model() -> Option<String> {
 
 // ===== 当前供应商管理函数 =====
 
+pub(crate) fn agy_follows_native() -> bool {
+    read_settings().agy_follow_native
+}
+
+pub(crate) fn select_agy_native() -> Result<(), AppError> {
+    mutate_settings(|s| {
+        s.current_provider_agy = None;
+        s.agy_follow_native = true;
+    })
+}
+
 /// 获取指定应用类型的当前供应商 ID（从本地 settings 读取）
 ///
 /// 这是设备级别的设置，不随数据库同步。
@@ -1482,7 +1500,12 @@ pub fn set_current_provider(app_type: &AppType, id: Option<&str>) -> Result<(), 
         AppType::OpenCode => settings.current_provider_opencode = id_owned.clone(),
         AppType::OpenClaw => settings.current_provider_openclaw = id_owned.clone(),
         AppType::Hermes => settings.current_provider_hermes = id_owned.clone(),
-        AppType::Agy => settings.current_provider_agy = id_owned.clone(),
+        AppType::Agy => {
+            settings.current_provider_agy = id_owned.clone();
+            if id_owned.is_some() {
+                settings.agy_follow_native = false;
+            }
+        }
         AppType::Copilot => settings.current_provider_copilot = id_owned.clone(),
         AppType::ZCode => settings.current_provider_zcode = id_owned.clone(),
         AppType::Pi
@@ -1511,6 +1534,9 @@ pub fn get_effective_current_provider(
 ) -> Result<Option<String>, AppError> {
     // A restored database can contain an old current marker for a manual client.
     if app_type.spec().manual_setup {
+        return Ok(None);
+    }
+    if *app_type == AppType::Agy && agy_follows_native() {
         return Ok(None);
     }
     // 1. 从本地 settings 读取

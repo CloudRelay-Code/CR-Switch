@@ -101,6 +101,7 @@ import { WindowControls } from "@/components/shell/WindowControls";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
+import { AgyNativeLogin } from "@/components/providers/AgyNativeLogin";
 import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
 import { CloudRelayLoginDialog } from "@/components/cloudrelay/CloudRelayLoginDialog";
 import {
@@ -252,6 +253,10 @@ function App() {
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
   const [currentView, setCurrentView] = useState<View>(readStoredView);
+  const [agyToken, setAgyToken] = useState<string | null>(null);
+  useEffect(() => {
+    if (activeApp !== "agy" || currentView !== "providers") setAgyToken(null);
+  }, [activeApp, currentView, agyToken]);
   const cloudRelay = useCloudRelay();
   const refreshCloudRelayStatus = cloudRelay.refreshStatus;
   const cloudRelayKeys =
@@ -1119,6 +1124,11 @@ function App() {
       }
       if (!navigation.app) return;
       selectApp(navigation.app);
+      setAgyToken(
+        navigation.app === "agy" && navigation.intent === "agyNative"
+          ? (navigation.token ?? null)
+          : null,
+      );
       // 托盘先换应用：新应用那格还没报上来，按它实际生效的模式
       if (navigation.intent === "add") openAddProvider(undefined);
       if (navigation.intent === "needsRoute" && navigation.providerId) {
@@ -1816,6 +1826,9 @@ function App() {
       >
         <div className="space-y-4">
           {activeApp === "cursor" && <CursorWorkspace providers={providers} />}
+          {activeApp === "agy" && (
+            <AgyNativeLogin token={agyToken} onToken={setAgyToken} />
+          )}
           <ProviderList
             key={activeApp}
             {...listCallbacks}

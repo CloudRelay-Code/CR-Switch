@@ -277,6 +277,348 @@ describe("App integration with MSW", () => {
     localStorage.removeItem("cc-switch-last-app");
   });
 
+  async function renderAgy() {
+    const i18n = (await import("i18next")).default;
+    const zh = (await import("@/i18n/locales/zh.json")).default;
+    i18n.addResourceBundle("zh", "translation", { agy: zh.agy }, true, true);
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    localStorage.setItem("cc-switch-last-app", "agy");
+    const { default: App } = await import("@/App");
+    return renderApp(App);
+  }
+
+  it("hands the pending agy tray action to the main window exactly once", async () => {
+    const pending = [{ app: "agy", intent: "agyNative", token: "opaque" }];
+    const writes: unknown[] = [];
+    server.use(
+      http.post("http://tauri.local/take_tray_navigation", () =>
+        HttpResponse.json(pending.shift() ?? null),
+      ),
+      http.post(
+        "http://tauri.local/restore_agy_native_login",
+        async ({ request }) => {
+          writes.push(await request.json());
+          return HttpResponse.json({ kind: "applied" });
+        },
+      ),
+    );
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    const { default: App } = await import("@/App");
+    const { client } = renderApp(App);
+    await screen.findByTestId("confirm-dialog");
+    expect(screen.getByTestId("provider-list")).toHaveAttribute(
+      "data-app",
+      "agy",
+    );
+    expect(writes).toEqual([]);
+    fireEvent.click(screen.getByText("confirm-delete"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull(),
+    );
+    expect(writes).toEqual([{ token: "opaque" }]);
+    await waitFor(() => expect(toastSuccessMock).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(client.isFetching({ queryKey: ["providers", "agy"] })).toBe(0),
+    );
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    emitTauriEvent("provider-switched", { appType: "agy", providerId: "" });
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["providers", "agy"],
+      }),
+    );
+    invalidate.mockRestore();
+  }, 15_000);
+
+  it("keeps native login above an empty agy list without enabling a card", async () => {
+    await renderAgy();
+    const row = await screen.findByTestId("agy-native");
+    expect(await within(row).findByText("当前使用")).toBeDisabled();
+    const list = await screen.findByTestId("provider-list");
+    expect(
+      row.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
+    expect(list).toHaveTextContent("{}");
+  });
+
+  it("restores agy once and keeps the only key card available", async () => {
+    setProviders("agy", {
+      key: { id: "key", name: "Relay", settingsConfig: {} },
+    });
+    setCurrentProviderId("agy", "key");
+    const calls: unknown[] = [];
+    let mode = "gateway";
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json(mode),
+      ),
+      http.post(
+        "http://tauri.local/restore_agy_native_login",
+        async ({ request }) => {
+          calls.push(await request.json());
+          mode = "native";
+          setCurrentProviderId("agy", "");
+          return HttpResponse.json({ kind: "applied" });
+        },
+      ),
+    );
+    const { client } = await renderAgy();
+    await waitFor(() =>
+      expect(screen.getByTestId("current-provider")).toHaveTextContent("key"),
+    );
+    const button = await screen.findByRole("button", { name: "切回官方登录" });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const tray = vi.spyOn(providersApi, "updateTrayMenu");
+    try {
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(screen.getByTestId("current-provider")).toBeEmptyDOMElement(),
+      );
+      expect(
+        await screen.findByRole("button", { name: "当前使用" }),
+      ).toBeDisabled();
+      expect(screen.getByTestId("provider-list")).toHaveTextContent("Relay");
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+      expect(calls).toEqual([{ token: null }]);
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["providers", "agy"],
+      });
+      await waitFor(() => expect(tray).toHaveBeenCalled());
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        expect.stringMatching(/新开的 agy.*桌面版请重启.*如未登录/),
+        expect.anything(),
+      );
+    } finally {
+      invalidate.mockRestore();
+      tray.mockRestore();
+    }
+  });
+
+  it("cancels without writing, then rejects an expired agy confirmation", async () => {
+    const tokens: Array<string | null> = [];
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json("check"),
+      ),
+      http.post(
+        "http://tauri.local/restore_agy_native_login",
+        async ({ request }) => {
+          const { token } = (await request.json()) as { token: string | null };
+          tokens.push(token);
+          return HttpResponse.json(
+            token
+              ? { kind: "stale" }
+              : { kind: "confirm", token: "opaque-" + tokens.length },
+          );
+        },
+      ),
+    );
+    await renderAgy();
+    const button = await screen.findByRole("button", { name: "切回官方登录" });
+    fireEvent.click(button);
+    expect(await screen.findByTestId("confirm-message")).toHaveTextContent(
+      "网关和模型",
+    );
+    fireEvent.click(screen.getByText("cancel-delete"));
+    expect(tokens).toEqual([null]);
+    expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByText("confirm-delete"));
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "配置已变化或确认已过期，请重新切回。",
+      ),
+    );
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(tokens).toEqual([null, null, "opaque-2"]);
+    expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { failure: "failed write", body: "fixture-private-details", status: 500 },
+    {
+      failure: "malformed confirmation",
+      body: { kind: "confirm" },
+      status: 200,
+    },
+    { failure: "unknown outcome", body: { kind: "other" }, status: 200 },
+  ])(
+    "keeps the agy action after a $failure and hides backend details",
+    async ({ body, status }) => {
+      server.use(
+        http.post("http://tauri.local/get_agy_login_mode", () =>
+          HttpResponse.json("gateway"),
+        ),
+        http.post("http://tauri.local/restore_agy_native_login", () =>
+          HttpResponse.json(body, { status }),
+        ),
+      );
+      await renderAgy();
+      const button = await screen.findByRole("button", {
+        name: "切回官方登录",
+      });
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(toastErrorMock).toHaveBeenCalledWith(
+          "切回官方登录失败，请检查 Antigravity 配置后重试。",
+        ),
+      );
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(toastSuccessMock).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+      expect(JSON.stringify(toastErrorMock.mock.calls)).not.toContain(
+        "fixture-private-details",
+      );
+    },
+  );
+
+  it.each([
+    { failure: "read failure", body: "AGY_READ_FAILED", status: 500 },
+    { failure: "unknown mode", body: "unknown", status: 200 },
+  ])(
+    "allows retry after an agy $failure without claiming native login",
+    async ({ body, status }) => {
+      let fail = true;
+      server.use(
+        http.post("http://tauri.local/get_agy_login_mode", () =>
+          fail
+            ? HttpResponse.json(body, { status })
+            : HttpResponse.json("officialCard"),
+        ),
+      );
+      await renderAgy();
+      const row = () => within(screen.getByTestId("agy-native"));
+      const retry = () => row().getByRole("button", { name: "common.retry" });
+      await waitFor(() => {
+        expect(row().getByText("无法读取 Antigravity 配置")).toBeVisible();
+        expect(row().queryByText("当前使用")).toBeNull();
+        expect(row().queryByText("切回官方登录")).toBeNull();
+        expect(retry()).toBeEnabled();
+      });
+      fail = false;
+      fireEvent.click(retry());
+      await waitFor(() =>
+        expect(row().getByRole("button", { name: "官方模式" })).toBeDisabled(),
+      );
+    },
+  );
+
+  it("does not show the agy action for Claude", async () => {
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    expect(await screen.findByTestId("provider-list")).toHaveAttribute(
+      "data-app",
+      "claude",
+    );
+    expect(screen.queryByTestId("agy-native")).toBeNull();
+  });
+
+  it("drops a late agy confirmation after leaving and returning to the provider page", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json("check"),
+      ),
+      http.post("http://tauri.local/restore_agy_native_login", async () => {
+        await pending;
+        return HttpResponse.json({ kind: "confirm", token: "late" });
+      }),
+    );
+    await renderAgy();
+    const button = await screen.findByRole("button", { name: "切回官方登录" });
+    const restore = vi.spyOn(providersApi, "restoreAgyNativeLogin");
+    try {
+      fireEvent.click(button);
+      expect(restore).toHaveBeenCalledWith(null);
+      fireEvent.click(sidebarApp("Codex"));
+      expect(screen.queryByTestId("agy-native")).toBeNull();
+      fireEvent.click(sidebarApp("Antigravity"));
+      const next = await screen.findByRole("button", { name: "切回官方登录" });
+      await waitFor(() => expect(next).toBeEnabled());
+      await act(async () => {
+        release();
+        await restore.mock.results[0].value;
+      });
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+      expect(next).toBeEnabled();
+    } finally {
+      release();
+      restore.mockRestore();
+    }
+  });
+
+  it("clears an open agy confirmation on page exit without approving it", async () => {
+    const calls: unknown[] = [];
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json("check"),
+      ),
+      http.post(
+        "http://tauri.local/restore_agy_native_login",
+        async ({ request }) => {
+          calls.push(await request.json());
+          return HttpResponse.json({ kind: "confirm", token: "abandoned" });
+        },
+      ),
+    );
+    await renderAgy();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "切回官方登录" }),
+    );
+    expect(await screen.findByTestId("confirm-dialog")).toBeVisible();
+    fireEvent.click(sidebarApp("Codex"));
+    expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+    fireEvent.click(sidebarApp("Antigravity"));
+    const next = await screen.findByRole("button", { name: "切回官方登录" });
+    await waitFor(() => expect(next).toBeEnabled());
+    expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+    expect(calls).toEqual([{ token: null }]);
+  });
+
+  it("reports an agy tray refresh failure separately from a successful switch", async () => {
+    let mode = "gateway";
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json(mode),
+      ),
+      http.post("http://tauri.local/restore_agy_native_login", () => {
+        mode = "native";
+        return HttpResponse.json({ kind: "applied" });
+      }),
+      http.post("http://tauri.local/update_tray_menu", () =>
+        HttpResponse.json(false),
+      ),
+    );
+    await renderAgy();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "切回官方登录" }),
+    );
+    await waitFor(() =>
+      expect(toastInfoMock).toHaveBeenCalledWith(
+        "托盘刷新失败，请重新打开托盘。",
+      ),
+    );
+    expect(
+      await screen.findByRole("button", { name: "当前使用" }),
+    ).toBeDisabled();
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
   it("opens the provider page and tells the user which imported routes await confirmation", async () => {
     const i18n = (await import("i18next")).default;
     i18n.addResource(

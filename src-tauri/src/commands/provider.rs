@@ -9,6 +9,7 @@ use crate::commands::xai_oauth::XaiOAuthState;
 use crate::error::AppError;
 use crate::provider::{ClaudeDesktopMode, Provider, ProviderMeta};
 use crate::provider_kind::ProviderKind;
+use crate::services::provider::agy_native::{self, AgyMode, RestoreOutcome};
 use crate::services::provider::{agy_direct, EditorSave, EditorView};
 use crate::services::{
     EndpointLatency, ProviderService, ProviderSortUpdate, SpeedtestService, SwitchResult,
@@ -277,6 +278,25 @@ pub async fn switch_provider(
     .await
     .map_err(|e| format!("供应商切换任务执行失败: {e}"))??;
     Ok(result)
+}
+
+#[tauri::command]
+pub(crate) async fn get_agy_login_mode(state: State<'_, AppState>) -> Result<AgyMode, String> {
+    run_db_task(&state, agy_native::mode)
+        .await
+        .map_err(|_| "AGY_READ_FAILED".into())
+}
+
+#[tauri::command]
+pub(crate) async fn restore_agy_native_login(
+    state: State<'_, AppState>,
+    token: Option<String>,
+) -> Result<RestoreOutcome, String> {
+    run_db_task(&state, move |state| {
+        agy_native::restore(state, token.as_deref())
+    })
+    .await
+    .map_err(|_| "AGY_RESTORE_FAILED".into())
 }
 
 fn import_default_config_internal(state: &AppState, app_type: AppType) -> Result<bool, AppError> {
