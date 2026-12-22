@@ -10,6 +10,7 @@ use super::compatibility::Protocol;
 const SOURCE: &str = include_str!("model_parameters_2026_12_02.json");
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct ModelParameters {
     pub(super) context_window: u64,
@@ -52,13 +53,21 @@ impl ModelParameters {
 
 pub(super) fn lookup(model_id: &str) -> Option<&'static ModelParameters> {
     static ROWS: OnceLock<BTreeMap<String, ModelParameters>> = OnceLock::new();
-    ROWS.get_or_init(|| {
+    let rows = ROWS.get_or_init(|| {
         serde_json::from_str(SOURCE).unwrap_or_else(|error| {
             log::error!("Invalid bundled CloudRelay model parameters: {error}");
             BTreeMap::new()
         })
+    });
+    rows.get(model_id).or_else(|| {
+        let previous = match model_id {
+            "gpt-6.3-astra" => "gpt-6.2-astra",
+            "claude-opus-5-6" => "claude-opus-5-5",
+            "claude-sonnet-5-6" => "claude-sonnet-5-5",
+            _ => return None,
+        };
+        rows.get(previous)
     })
-    .get(model_id)
 }
 
 #[cfg(test)]

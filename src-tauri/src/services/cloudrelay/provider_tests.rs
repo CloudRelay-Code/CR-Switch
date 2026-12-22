@@ -522,6 +522,49 @@ fn cloudrelay_projects_model_parameters_without_replacing_site_ids() {
 }
 
 #[test]
+fn cloudrelay_new_models_inherit_parameters_and_keep_site_ids() {
+    for (id, previous, platform, protocol, effort) in [
+        (
+            "gpt-6.3-astra",
+            "gpt-6.2-astra",
+            "openai",
+            Protocol::Responses,
+            "medium",
+        ),
+        (
+            "claude-opus-5-6",
+            "claude-opus-5-5",
+            "anthropic",
+            Protocol::Messages,
+            "medium",
+        ),
+        (
+            "claude-sonnet-5-6",
+            "claude-sonnet-5-5",
+            "anthropic",
+            Protocol::Messages,
+            "high",
+        ),
+    ] {
+        let expected = model_parameters::lookup(previous).unwrap();
+        assert_eq!(model_parameters::lookup(id), Some(expected), "{id}");
+        assert_eq!(expected.output_limit(), Some(128_000), "{id}");
+        let row = model_projection::codex_model(Some(platform), protocol, id, "Site");
+        assert_eq!(row["model"], id);
+        assert_eq!(row["displayName"], "Site");
+        assert_eq!(row["contextWindow"], 500_000, "{id}");
+        assert_eq!(row["defaultReasoningLevel"], effort, "{id}");
+        assert_eq!(
+            row["reasoningLevels"],
+            json!(["low", "medium", "high", "xhigh", "max"]),
+            "{id}"
+        );
+    }
+    assert!(model_parameters::lookup("gpt-6.3-astra-latest").is_none());
+    assert!(model_parameters::lookup("claude-opus-5.6").is_none());
+}
+
+#[test]
 fn cloudrelay_projects_protocol_and_client_specific_catalog_fields() {
     let key_for = |platform| {
         serde_json::from_value(json!({
