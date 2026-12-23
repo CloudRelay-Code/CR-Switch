@@ -3,10 +3,10 @@
   "items": [
     {
       "type": "new",
-      "zh": "从 CloudRelay 导入 GPT-6.3 Astra、Claude Opus 5.6 和 Sonnet 5.6 时自动沿用前代参数。",
-      "zh-TW": "從 CloudRelay 匯入 GPT-6.3 Astra、Claude Opus 5.6 和 Sonnet 5.6 時會自動沿用前代參數。",
-      "en": "GPT-6.3 Astra, Claude Opus 5.6, and Sonnet 5.6 inherit their predecessors' defaults when imported from CloudRelay.",
-      "ja": "CloudRelay からインポートした GPT-6.3 Astra、Claude Opus 5.6、Sonnet 5.6 は、前世代の既定値を引き継ぎます。"
+      "zh": "CloudRelay 新增三款模型的默认参数。",
+      "zh-TW": "CloudRelay 新增三款模型的預設參數。",
+      "en": "CloudRelay now provides defaults for GPT-6.3 Astra, Claude Opus 5.6, and Claude Sonnet 5.6.",
+      "ja": "CloudRelay が新しい 3 モデルの既定値に対応しました。"
     }
   ]
 }
