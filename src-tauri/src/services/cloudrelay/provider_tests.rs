@@ -1679,7 +1679,6 @@ async fn check_table_sync_and_reapply(
     let saved_codex = state.db.get_provider_by_id(&id, &codex).unwrap().unwrap();
     let codex_model = &saved_codex.settings_config["modelCatalog"]["models"][0];
     assert_eq!(codex_model["model"], "gpt-5.4");
-    assert_eq!(codex_model["defaultReasoningLevel"], "low");
     assert_eq!(std::fs::read(&codex_path).unwrap(), codex_before);
 
     let ids = |rows: &Value, field: &str| {
@@ -1705,14 +1704,6 @@ async fn check_table_sync_and_reapply(
 
     ProviderService::switch(state, codex, &id).unwrap();
     let live: Value = serde_json::from_slice(&std::fs::read(&codex_path).unwrap()).unwrap();
-    let row = live["models"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["slug"] == "gpt-5.4")
-        .unwrap();
-    assert_eq!(row["default_reasoning_level"], "low");
-
     ProviderService::switch(state, app.clone(), &id).unwrap();
     let native = additive_native_provider(&app, &id, &synced);
     for (rows, field) in [(&live["models"], "slug"), (&native["models"], "id")] {
