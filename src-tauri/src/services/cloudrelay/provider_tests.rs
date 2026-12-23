@@ -77,6 +77,13 @@ async fn models(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
     Ok(Json(response))
 }
 
+fn media_only_catalog() -> Value {
+    json!({"data": [
+        {"id":"gemini-3-pro-image"}, {"id":"seedance-2.5"},
+        {"id":"video-alias", "supported_endpoint_types":["openai-chat","openai-video"]}
+    ]})
+}
+
 fn files_containing(root: &Path, needle: &str) -> HashSet<PathBuf> {
     let mut matches = HashSet::new();
     let Ok(entries) = std::fs::read_dir(root) else {
@@ -386,6 +393,7 @@ fn cloudrelay_compat_model_selection_falls_back_to_chat() {
     let models = HashMap::from([(
         "/v1/models".to_string(),
         compatibility::parse_models(&json!({"data": [
+            {"id": "gemini-3-pro-image", "supported_endpoint_types": ["openai-responses"]},
             {"id": "gpt-chat", "supported_endpoint_types": ["openai-chat"]},
             {"id": "gpt-unknown", "supported_endpoint_types": ["future-api"]}
         ]})),
@@ -410,6 +418,58 @@ fn cloudrelay_compat_model_selection_falls_back_to_chat() {
         compatible_models(&AppType::OpenCode, &catalog, &key, None, false).unwrap_err(),
         Reason::ModelCatalogUnavailable
     );
+
+    let app = AppType::Pi;
+    let media_only = HashMap::from([(
+        "/v1/models".to_owned(),
+        compatibility::parse_models(&json!({"data": [
+            {"id":"seedance-2.5"}, {"id":"grok-5-video"},
+            {"id":"poster", "output_modalities":["text","image"]}
+        ]})),
+    )]);
+    assert_eq!(
+        compatible_models(&app, &catalog, &key, Some(&media_only), false).unwrap_err(),
+        Reason::NoCompatibleModel
+    );
+
+    let base = "https://relay.example";
+    let scope = crate::provider::CloudRelayEditScope::Direct;
+    let initial = compatibility::parse_models(&json!({"data":[{"id":"gpt-text"}]}));
+    let source = project(&app, "fixture", &key, base, Protocol::Chat, &initial);
+    let mut saved = source.clone();
+    saved.settings_config["models"][0]["id"] = json!("seedance-2.5");
+    let mut manual = saved.settings_config["models"][0].clone();
+    manual["id"] = json!("gpt-image-2");
+    saved.settings_config["models"]
+        .as_array_mut()
+        .unwrap()
+        .push(manual);
+    let delta = edits::diff_provider(&app, &source, &saved, scope).unwrap();
+    saved
+        .meta
+        .as_mut()
+        .unwrap()
+        .cloudrelay
+        .as_mut()
+        .unwrap()
+        .local_edits = Some(delta);
+    for cache in [None, Some(&media_only)] {
+        let selection =
+            compatible_models_for_provider(&app, &catalog, &key, cache, false, Some(&saved))
+                .unwrap();
+        assert!(selection.from_saved);
+        assert_eq!(
+            selection
+                .models
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            ["seedance-2.5", "gpt-image-2"]
+        );
+    }
+    let merged = save::apply_projection(&app, source, &saved, scope, Some(base)).unwrap();
+    assert_eq!(merged.settings_config["models"][0]["id"], "seedance-2.5");
+    assert_eq!(merged.settings_config["models"][1]["id"], "gpt-image-2");
 }
 
 #[test]
@@ -839,6 +899,8 @@ fn cloudrelay_sync_backfills_codex_and_claude_model_catalogs() {
         persistent: true,
     };
     let discovered = compatibility::parse_models(&json!({"data": [
+        {"id":"gemini-3.1-flash-image", "supported_endpoint_types":["openai-responses","anthropic-messages"]},
+        {"id":"grok-video-1.5", "supported_endpoint_types":["openai-responses","anthropic-messages"]},
         {"id": "gpt-first", "displayName": "First", "supported_endpoint_types": ["openai-responses", "anthropic-messages"]},
         {"id": "gpt-second", "displayName": "Second", "supported_endpoint_types": ["openai-responses", "anthropic-messages"]},
         {"id": "gpt-chat-only", "supported_endpoint_types": ["openai-chat"]}
@@ -925,6 +987,17 @@ fn cloudrelay_sync_backfills_codex_and_claude_model_catalogs() {
         Some(Protocol::Responses)
     );
     let routes = &mut desktop.meta.as_mut().unwrap().claude_desktop_model_routes;
+    assert_eq!(
+        managed_meta(&codex).unwrap().native_model.as_deref(),
+        Some("gpt-first")
+    );
+    assert_eq!(
+        claude.settings_config["env"]["ANTHROPIC_MODEL"],
+        "gpt-first"
+    );
+    assert_eq!(routes.len(), 2);
+    assert_eq!(routes["claude-relay-1"].model, "gpt-first");
+    assert_eq!(routes["claude-relay-2"].model, "gpt-second");
     let mut second = routes.remove("claude-relay-2").unwrap();
     second.supports_1m = Some(true);
     routes.insert("claude-haiku-custom".into(), second);
@@ -1240,11 +1313,22 @@ async fn check_cloudrelay_activation_and_edits() {
         .set("APPDATA", home.path().join("AppData/Roaming"))
         .set("LOCALAPPDATA", home.path().join("AppData/Local"));
     let alternate_models = Arc::new(Mutex::new(None::<Value>));
+    let media_only_first_key = Arc::new(Mutex::new(false));
     let models_for_v1 = {
         let alternate_models = Arc::clone(&alternate_models);
+        let media_only_first_key = Arc::clone(&media_only_first_key);
         move |headers: HeaderMap| {
             let alternate = alternate_models.lock_recover().clone();
+            let force_media_only = *media_only_first_key.lock_recover();
             async move {
+                let is_first_key = headers
+                    .get("authorization")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    == Some(OPENAI);
+                if force_media_only && is_first_key {
+                    return Ok(Json(media_only_catalog()));
+                }
                 let is_second_key = headers
                     .get("authorization")
                     .and_then(|value| value.to_str().ok())
@@ -1319,7 +1403,7 @@ async fn check_cloudrelay_activation_and_edits() {
         .iter()
         .any(|client| client.app_id == claude_app_id && client.compatible));
 
-    check_local_parameter_edits(&state, &origin).await;
+    check_local_parameter_edits(&state, &origin, &media_only_first_key).await;
 
     for secret in SECRETS {
         assert!(
@@ -1559,6 +1643,10 @@ async fn check_table_sync_and_reapply(
     ProviderService::switch(state, app.clone(), &id).unwrap();
     let native_path = crate::pi_config::get_pi_models_path().unwrap();
     let native_before = std::fs::read(&native_path).unwrap();
+    let codex = AppType::Codex;
+    ProviderService::switch(state, codex.clone(), &id).unwrap();
+    let codex_path = crate::codex_config::get_codex_model_catalog_path();
+    let codex_before = std::fs::read(&codex_path).unwrap();
     let placements_before = std::fs::read(placements_path()).unwrap();
     let first_key_before = state
         .db
@@ -1567,8 +1655,12 @@ async fn check_table_sync_and_reapply(
         .unwrap();
     let cache = &state.cloudrelay.model_cache.entries;
     *alternate_models.lock_recover() = Some(json!({"data": [
-        {"id":"gpt-5.4", "supported_endpoint_types":["openai-chat", "openai-responses"]},
-        {"id":"gpt-fixture", "supported_endpoint_types":["openai-chat", "openai-responses"]}
+        {"id":"gemini-3-pro-image-preview"},
+        {"id":"gpt-5.4","supported_endpoint_types":["openai-chat","openai-responses"]},
+        {"id":"media-alias","supported_endpoint_types":["openai-chat","openai-responses","openai-video"]},
+        {"id":"gpt-fixture","supported_endpoint_types":["openai-chat","openai-responses"]},
+        {"id":"combined","output_modalities":["text","image"]},
+        {"id":"seedance-2.5"}
     ]}));
     // Expire the second key's cached model list so normal sync fetches the new catalog.
     cache.lock_recover().remove(&id);
@@ -1584,9 +1676,53 @@ async fn check_table_sync_and_reapply(
     assert_eq!(synced_models[1]["contextWindow"], 65_536);
     assert_eq!(std::fs::read(&native_path).unwrap(), native_before);
     assert_eq!(std::fs::read(placements_path()).unwrap(), placements_before);
+    let saved_codex = state.db.get_provider_by_id(&id, &codex).unwrap().unwrap();
+    let codex_model = &saved_codex.settings_config["modelCatalog"]["models"][0];
+    assert_eq!(codex_model["model"], "gpt-5.4");
+    assert_eq!(std::fs::read(&codex_path).unwrap(), codex_before);
 
+    let ids = |rows: &Value, field: &str| {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row[field].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(synced_models, "id"), ["gpt-5.4", "gpt-fixture"]);
+    assert_eq!(
+        ids(
+            &saved_codex.settings_config["modelCatalog"]["models"],
+            "model"
+        ),
+        ["gpt-5.4", "gpt-fixture"]
+    );
+    let editor = editor_models(state, &codex, &id).await.unwrap();
+    assert_eq!(
+        editor.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+        ["gpt-5.4", "gpt-fixture"]
+    );
+
+    ProviderService::switch(state, codex, &id).unwrap();
+    let live: Value = serde_json::from_slice(&std::fs::read(&codex_path).unwrap()).unwrap();
     ProviderService::switch(state, app.clone(), &id).unwrap();
     let native = additive_native_provider(&app, &id, &synced);
+    for (rows, field) in [(&live["models"], "slug"), (&native["models"], "id")] {
+        let actual = ids(rows, field);
+        for expected in ["gpt-5.4", "gpt-fixture"] {
+            assert!(
+                actual.iter().any(|id| id == expected),
+                "{field}: {expected}"
+            );
+        }
+        for blocked in [
+            "gemini-3-pro-image-preview",
+            "media-alias",
+            "combined",
+            "seedance-2.5",
+        ] {
+            assert!(!actual.iter().any(|id| id == blocked), "{field}: {blocked}");
+        }
+    }
     assert_eq!(native["models"][0]["id"], "gpt-5.4");
     assert_eq!(native["models"][0]["contextWindow"], 500_000);
     assert_eq!(native["models"][0]["maxTokens"], 128_000);
@@ -1815,7 +1951,11 @@ async fn check_direct_parameter_edit_recovery(state: &AppState, origin: &str) {
     }
 }
 
-async fn check_local_parameter_edits(state: &AppState, origin: &str) {
+async fn check_local_parameter_edits(
+    state: &AppState,
+    origin: &str,
+    media_only_first_key: &Mutex<bool>,
+) {
     use crate::services::provider::EditorSave;
 
     let app = AppType::Pi;
@@ -2052,8 +2192,13 @@ async fn check_local_parameter_edits(state: &AppState, origin: &str) {
         .iter()
         .any(|model| model["id"] == "gpt-updated-site-model"));
     let mut empty_catalog = original_catalog.clone();
+    let filtered = compatibility::parse_models(&json!({"data": [
+        {"id":"gemini-3-pro-image"}, {"id":"seedance-2.5"},
+        {"id":"video-alias", "supported_endpoint_types":["openai-chat","openai-video"]}
+    ]}));
+    assert!(filtered.is_empty());
     for models in empty_catalog.models.values_mut() {
-        models.clear();
+        models.clone_from(&filtered);
     }
     cache.lock_recover().insert(id.clone(), empty_catalog);
     reconcile(state).await.unwrap();
@@ -2062,7 +2207,19 @@ async fn check_local_parameter_edits(state: &AppState, origin: &str) {
         .as_array()
         .unwrap()
         .contains(&actual.settings_config["models"][0]));
-    cache.lock_recover().insert(id.clone(), original_catalog);
+    assert!(matches!(
+        editor_models(state, &app, &id).await,
+        Err(AppError::Config(reason)) if reason == "noCompatibleModel"
+    ));
+    let unchanged = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(unchanged.settings_config, fallback.settings_config);
+    assert_eq!(
+        managed_meta(&unchanged).unwrap().local_edits,
+        managed_meta(&fallback).unwrap().local_edits
+    );
+    cache
+        .lock_recover()
+        .insert(id.clone(), original_catalog.clone());
     reconcile(state).await.unwrap();
     let open_code = state
         .db
@@ -2101,6 +2258,37 @@ async fn check_local_parameter_edits(state: &AppState, origin: &str) {
 
     // Restore the original fixture before the existing all-client checks.
     state.db.save_provider(&app, &before).unwrap();
+    reconcile(state).await.unwrap();
+
+    let before_media_discovery = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    cache.lock_recover().remove(&id);
+    *media_only_first_key.lock_recover() = true;
+    assert!(matches!(
+        editor_models(state, &app, &id).await,
+        Err(AppError::Config(reason)) if reason == "noCompatibleModel"
+    ));
+    *media_only_first_key.lock_recover() = false;
+    let fetched_catalog = cache.lock_recover().get(&id).cloned().unwrap();
+    let media_rows = compatibility::parse_models(&media_only_catalog());
+    assert!(media_rows.is_empty());
+    assert_eq!(fetched_catalog.models.len(), 1);
+    assert!(fetched_catalog
+        .models
+        .get("/v1/models")
+        .is_some_and(Vec::is_empty));
+    assert!(fetched_catalog.obtained.elapsed() < CATALOG_LIFETIME);
+    let after_media_discovery = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(
+        after_media_discovery.settings_config,
+        before_media_discovery.settings_config
+    );
+    assert_eq!(
+        managed_meta(&after_media_discovery).unwrap().local_edits,
+        managed_meta(&before_media_discovery).unwrap().local_edits
+    );
+    cache
+        .lock_recover()
+        .insert(id.clone(), original_catalog.clone());
     reconcile(state).await.unwrap();
 
     let app = AppType::GrokBuild;
