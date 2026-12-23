@@ -201,7 +201,7 @@ fn local_models(app: &AppType, provider: &Provider) -> Vec<Model> {
                 None => models.insert(0, json!({"id": primary})),
             }
         }
-        return compatibility::parse_models(&json!({"data": models}));
+        return compatibility::parse_saved_models(&json!({"data": models}));
     }
     let ids: Vec<String> = if let Some(models) = settings.get("models").and_then(Value::as_array) {
         models
@@ -228,7 +228,7 @@ fn local_models(app: &AppType, provider: &Provider) -> Vec<Model> {
             .cloned()
             .collect()
     };
-    compatibility::parse_models(
+    compatibility::parse_saved_models(
         &json!({"data":ids.into_iter().map(|id|json!({"id":id})).collect::<Vec<_>>()}),
     )
 }
