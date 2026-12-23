@@ -77,6 +77,13 @@ async fn models(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
     Ok(Json(response))
 }
 
+fn media_only_catalog() -> Value {
+    json!({"data": [
+        {"id":"gemini-3-pro-image"}, {"id":"seedance-2.5"},
+        {"id":"video-alias", "supported_endpoint_types":["openai-chat","openai-video"]}
+    ]})
+}
+
 fn files_containing(root: &Path, needle: &str) -> HashSet<PathBuf> {
     let mut matches = HashSet::new();
     let Ok(entries) = std::fs::read_dir(root) else {
@@ -1306,11 +1313,22 @@ async fn check_cloudrelay_activation_and_edits() {
         .set("APPDATA", home.path().join("AppData/Roaming"))
         .set("LOCALAPPDATA", home.path().join("AppData/Local"));
     let alternate_models = Arc::new(Mutex::new(None::<Value>));
+    let media_only_first_key = Arc::new(Mutex::new(false));
     let models_for_v1 = {
         let alternate_models = Arc::clone(&alternate_models);
+        let media_only_first_key = Arc::clone(&media_only_first_key);
         move |headers: HeaderMap| {
             let alternate = alternate_models.lock_recover().clone();
+            let force_media_only = *media_only_first_key.lock_recover();
             async move {
+                let is_first_key = headers
+                    .get("authorization")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    == Some(OPENAI);
+                if force_media_only && is_first_key {
+                    return Ok(Json(media_only_catalog()));
+                }
                 let is_second_key = headers
                     .get("authorization")
                     .and_then(|value| value.to_str().ok())
@@ -1385,7 +1403,7 @@ async fn check_cloudrelay_activation_and_edits() {
         .iter()
         .any(|client| client.app_id == claude_app_id && client.compatible));
 
-    check_local_parameter_edits(&state, &origin).await;
+    check_local_parameter_edits(&state, &origin, &media_only_first_key).await;
 
     for secret in SECRETS {
         assert!(
@@ -1942,7 +1960,11 @@ async fn check_direct_parameter_edit_recovery(state: &AppState, origin: &str) {
     }
 }
 
-async fn check_local_parameter_edits(state: &AppState, origin: &str) {
+async fn check_local_parameter_edits(
+    state: &AppState,
+    origin: &str,
+    media_only_first_key: &Mutex<bool>,
+) {
     use crate::services::provider::EditorSave;
 
     let app = AppType::Pi;
@@ -2204,7 +2226,9 @@ async fn check_local_parameter_edits(state: &AppState, origin: &str) {
         managed_meta(&unchanged).unwrap().local_edits,
         managed_meta(&fallback).unwrap().local_edits
     );
-    cache.lock_recover().insert(id.clone(), original_catalog);
+    cache
+        .lock_recover()
+        .insert(id.clone(), original_catalog.clone());
     reconcile(state).await.unwrap();
     let open_code = state
         .db
@@ -2243,6 +2267,37 @@ async fn check_local_parameter_edits(state: &AppState, origin: &str) {
 
     // Restore the original fixture before the existing all-client checks.
     state.db.save_provider(&app, &before).unwrap();
+    reconcile(state).await.unwrap();
+
+    let before_media_discovery = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    cache.lock_recover().remove(&id);
+    *media_only_first_key.lock_recover() = true;
+    assert!(matches!(
+        editor_models(state, &app, &id).await,
+        Err(AppError::Config(reason)) if reason == "noCompatibleModel"
+    ));
+    *media_only_first_key.lock_recover() = false;
+    let fetched_catalog = cache.lock_recover().get(&id).cloned().unwrap();
+    let media_rows = compatibility::parse_models(&media_only_catalog());
+    assert!(media_rows.is_empty());
+    assert_eq!(fetched_catalog.models.len(), 1);
+    assert!(fetched_catalog
+        .models
+        .get("/v1/models")
+        .is_some_and(Vec::is_empty));
+    assert!(fetched_catalog.obtained.elapsed() < CATALOG_LIFETIME);
+    let after_media_discovery = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(
+        after_media_discovery.settings_config,
+        before_media_discovery.settings_config
+    );
+    assert_eq!(
+        managed_meta(&after_media_discovery).unwrap().local_edits,
+        managed_meta(&before_media_discovery).unwrap().local_edits
+    );
+    cache
+        .lock_recover()
+        .insert(id.clone(), original_catalog.clone());
     reconcile(state).await.unwrap();
 
     let app = AppType::GrokBuild;

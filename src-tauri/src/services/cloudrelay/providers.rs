@@ -444,8 +444,7 @@ pub(crate) async fn editor_models(
     )
     .await
     .ok_or_else(|| AppError::Config(reason_code(Reason::ModelCatalogUnavailable)))?;
-    let (_, selected) = compatible_models(app, &catalog, key, Some(&cached.models), true)
-        .map_err(|reason| AppError::Config(reason_code(reason)))?;
+    let selection = compatible_models(app, &catalog, key, Some(&cached.models), true);
     let _publication = lock_publication(state);
     if state.cloudrelay.catalog().generation != catalog.generation {
         return Err(CloudRelayError::StaleSession.into());
@@ -456,6 +455,7 @@ pub(crate) async fn editor_models(
         .entries
         .lock_recover()
         .insert(provider_id.into(), cached);
+    let (_, selected) = selection.map_err(|reason| AppError::Config(reason_code(reason)))?;
     let mut result: Vec<_> = selected
         .into_iter()
         .map(|model| crate::services::model_fetch::FetchedModel {
