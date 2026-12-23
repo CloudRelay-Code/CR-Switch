@@ -2179,8 +2179,13 @@ async fn check_local_parameter_edits(state: &AppState, origin: &str) {
         .iter()
         .any(|model| model["id"] == "gpt-updated-site-model"));
     let mut empty_catalog = original_catalog.clone();
+    let filtered = compatibility::parse_models(&json!({"data": [
+        {"id":"gemini-3-pro-image"}, {"id":"seedance-2.5"},
+        {"id":"video-alias", "supported_endpoint_types":["openai-chat","openai-video"]}
+    ]}));
+    assert!(filtered.is_empty());
     for models in empty_catalog.models.values_mut() {
-        models.clear();
+        models.clone_from(&filtered);
     }
     cache.lock_recover().insert(id.clone(), empty_catalog);
     reconcile(state).await.unwrap();
@@ -2189,6 +2194,16 @@ async fn check_local_parameter_edits(state: &AppState, origin: &str) {
         .as_array()
         .unwrap()
         .contains(&actual.settings_config["models"][0]));
+    assert!(matches!(
+        editor_models(state, &app, &id).await,
+        Err(AppError::Config(reason)) if reason == "noCompatibleModel"
+    ));
+    let unchanged = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(unchanged.settings_config, fallback.settings_config);
+    assert_eq!(
+        managed_meta(&unchanged).unwrap().local_edits,
+        managed_meta(&fallback).unwrap().local_edits
+    );
     cache.lock_recover().insert(id.clone(), original_catalog);
     reconcile(state).await.unwrap();
     let open_code = state
