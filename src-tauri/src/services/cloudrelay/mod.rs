@@ -398,6 +398,20 @@ impl CloudRelayService {
         self.state().notice_acknowledged = true;
     }
 
+    /// Cached accounts can be displayed while offline, but cannot advertise a computer.
+    pub(crate) fn pairing_session(&self) -> Option<(u64, String, bool)> {
+        if self.account_origin() != api::SITE {
+            return None;
+        }
+        let state = self.state();
+        let session = state.session.as_ref()?;
+        let id = session.account.id.parse::<u64>().ok()?;
+        if id == 0 || id.to_string() != session.account.id {
+            return None;
+        }
+        Some((state.revision, id.to_string(), session.can_use_console))
+    }
+
     pub fn status(&self) -> CloudRelayStatus {
         let state = self.state();
         let catalog = state.catalog();

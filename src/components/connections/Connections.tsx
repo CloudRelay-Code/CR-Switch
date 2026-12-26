@@ -14,6 +14,7 @@ import {
   LoaderCircle,
   RefreshCw,
   Settings,
+  Smartphone,
   SlidersHorizontal,
   UserRound,
   UserRoundPlus,
@@ -49,6 +50,7 @@ import "./connections.css";
 
 const Billing = lazy(() => import("./Billing"));
 const Documentation = lazy(() => import("./Documentation"));
+const PhoneControl = lazy(() => import("./PhoneControl"));
 const Preferences = lazy(() => import("./Preferences"));
 
 export type UsageTarget =
@@ -71,7 +73,7 @@ export interface ConnectionsProps {
   ) => void;
 }
 
-type Page = "proxy" | BillingPage | "settings" | "docs";
+type Page = "proxy" | BillingPage | "phone" | "settings" | "docs";
 
 function HelpLinks({
   page,
@@ -239,6 +241,7 @@ export default function Connections(props: ConnectionsProps) {
       c("邀请好友", "Invite friends"),
       c("邀请", "Invite"),
     ],
+    ["phone", Smartphone, c("手机控制", "Phone control"), c("手机", "Phone")],
     ["settings", Settings, c("设置", "Settings")],
   ] as const;
   const title = {
@@ -433,26 +436,45 @@ export default function Connections(props: ConnectionsProps) {
                 />
               )}
               {page === "docs" && <Documentation />}
-              {page !== "proxy" && page !== "settings" && page !== "docs" && (
-                <Billing
-                  key={billingVisit + "/" + (identity?.id ?? "")}
-                  page={page}
-                  onReturnToRoutes={() => navigate("proxy")}
-                  initialUsage={
-                    usageTarget?.kind === "cloud" &&
-                    usageTarget.accountId !== identity?.id
-                      ? undefined
-                      : usageTarget
+              {page === "phone" && (
+                <PhoneControl
+                  key={
+                    status?.sessionRevision ?? status?.account?.id ?? "guest"
                   }
-                  status={active}
+                  status={status}
                   onLogin={onLogin}
-                  signedIn={!!identity}
-                  onAdvanced={onAdvanced}
-                  wallet={wallet}
-                  onWallet={setWallet}
-                  canPay={canPay}
+                  accountPlaceholder={
+                    (!status || status.phase === "checking") && (
+                      <span role="status">
+                        {c("正在恢复账户…", "Restoring account…")}
+                      </span>
+                    )
+                  }
                 />
               )}
+              {page !== "proxy" &&
+                page !== "phone" &&
+                page !== "settings" &&
+                page !== "docs" && (
+                  <Billing
+                    key={billingVisit + "/" + (identity?.id ?? "")}
+                    page={page}
+                    onReturnToRoutes={() => navigate("proxy")}
+                    initialUsage={
+                      usageTarget?.kind === "cloud" &&
+                      usageTarget.accountId !== identity?.id
+                        ? undefined
+                        : usageTarget
+                    }
+                    status={active}
+                    onLogin={onLogin}
+                    signedIn={!!identity}
+                    onAdvanced={onAdvanced}
+                    wallet={wallet}
+                    onWallet={setWallet}
+                    canPay={canPay}
+                  />
+                )}
               {page === "settings" && (
                 <>
                   <Preferences {...props} switching={routes.busy} />

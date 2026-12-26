@@ -108,6 +108,7 @@ uuid = { version = "1.11", features = ["v4"] }
 sha2 = "0.10"
 hmac = "0.12"
 subtle = "2.6"
+ring = "0.17"
 json5 = "0.4"
 json-five = "0.3.1"
 sys-locale = "0.3"
@@ -147,7 +148,6 @@ windows-sys = { version = "0.61", features = [
 rquickjs = { version = "0.8", features = ["bindgen"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-ring = "0.17"
 plist = "1.8"
 icu_normalizer = "2"
 # 托盘面板的原生玻璃：NSGlassEffectView（macOS 26）/ NSVisualEffectView

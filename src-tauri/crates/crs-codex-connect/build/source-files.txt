@@ -543,12 +543,15 @@ scripts/packages/check-linux-deeplink.sh
 scripts/packages/cursor_agent_schema.py
 scripts/packages/linux.sh
 scripts/packages/macos.sh
+scripts/packages/mobile_gateway.md
+scripts/packages/mobile_gateway.py
 scripts/packages/prepare-binary-delta.sh
 scripts/packages/prepare-macos-desktop-helpers.sh
 scripts/packages/prepare_cursor_byok.py
 scripts/packages/release.py
 scripts/packages/schema_catalog.py
 scripts/packages/test_db_compatibility_fixture.py
+scripts/packages/test_mobile_gateway.py
 scripts/packages/test_schema_catalog.py
 scripts/packages/verify.py
 scripts/packages/windows.ps1
@@ -838,6 +841,12 @@ src-tauri/src/copilot_config.rs
 src-tauri/src/copilot_vscode.rs
 src-tauri/src/copilot_vscode/targets.rs
 src-tauri/src/copilot_vscode/tests.rs
+src-tauri/src/cr_code_pairing/bridge.rs
+src-tauri/src/cr_code_pairing/envelope.rs
+src-tauri/src/cr_code_pairing/gateway.rs
+src-tauri/src/cr_code_pairing/mod.rs
+src-tauri/src/cr_code_pairing/tests.rs
+src-tauri/src/cr_code_pairing/update.rs
 src-tauri/src/database/admission.rs
 src-tauri/src/database/backup.rs
 src-tauri/src/database/backup/tests.rs
@@ -1385,6 +1394,9 @@ src-tauri/tauri.linux.conf.json
 src-tauri/tauri.macos.conf.json
 src-tauri/tauri.windows.conf.json
 src-tauri/tests/fixtures/mcp_connectivity_server.rs
+src-tauri/tests/fixtures/mobile_gateway/public.b64
+src-tauri/tests/fixtures/mobile_gateway/v1.json
+src-tauri/tests/fixtures/mobile_gateway/v2.json
 src-tauri/tests/fixtures/schema_catalog/adapter-key.b64
 src-tauri/tests/fixtures/schema_catalog/adapter-shapes.json
 src-tauri/tests/fixtures/schema_catalog/revision-1.json
@@ -1520,6 +1532,7 @@ src/components/connections/Billing.tsx
 src/components/connections/Connections.tsx
 src/components/connections/Documentation.tsx
 src/components/connections/LineMetrics.tsx
+src/components/connections/PhoneControl.tsx
 src/components/connections/Preferences.tsx
 src/components/connections/ProxyGroups.tsx
 src/components/connections/RouteIcon.tsx
@@ -1527,6 +1540,7 @@ src/components/connections/RouteMenu.tsx
 src/components/connections/connections.css
 src/components/connections/guide.ts
 src/components/connections/performance.ts
+src/components/connections/phoneControl.css
 src/components/connections/routes.ts
 src/components/connections/usePerformance.ts
 src/components/connections/useRouteMenu.ts

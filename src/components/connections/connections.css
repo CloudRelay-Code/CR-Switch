@@ -1369,7 +1369,7 @@ button.conn-group-head:hover {
     border-inline-end: none;
   }
   .conn-side nav {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     margin: 0;
     gap: 3px;
   }
@@ -1379,9 +1379,13 @@ button.conn-group-head:hover {
     font-size: 12px;
     min-height: 52px;
     padding: 0;
+    overflow: hidden;
   }
   .conn-side nav .conn-nav-short {
     display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .conn-mobile-help {
     display: block;

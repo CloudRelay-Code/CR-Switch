@@ -1,0 +1,113 @@
+.phone-control {
+  max-width: 856px;
+  container: phone / inline-size;
+}
+.phone-host,
+.phone-name,
+.phone-actions,
+.phone-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.phone-host > div,
+.phone-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.phone-host svg,
+.phone-name svg {
+  color: var(--conn-muted, var(--secondary));
+}
+.phone-host small {
+  margin-top: 4px;
+}
+.phone-setup,
+.phone-devices {
+  border-top: 1px solid var(--hairline);
+  padding: var(--panel-pad, 22px) 0;
+}
+.phone-setup {
+  display: grid;
+  grid-template-columns: minmax(220px, 34%) minmax(0, 1fr);
+  gap: clamp(20px, 5cqi, 48px);
+  align-items: center;
+  padding-block: clamp(24px, 5cqi, 48px);
+}
+.phone-code,
+.phone-instructions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.phone-code {
+  align-items: center;
+  justify-content: center;
+  min-height: 224px;
+  font-size: 14px;
+  color: var(--conn-muted, var(--secondary));
+  font-variant-numeric: tabular-nums;
+}
+.phone-code > svg {
+  border-radius: 10px;
+  max-width: 100%;
+  height: auto;
+}
+.phone-instructions {
+  align-items: flex-start;
+  color: var(--text-2);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.phone-instructions h2 {
+  font-weight: 650;
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  color: var(--ink);
+}
+.phone-instructions p + p {
+  margin-top: -8px;
+}
+.phone-account {
+  color: var(--ink);
+  font-weight: 550;
+}
+.phone-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.phone-row h2 {
+  font-size: var(--fs-strong);
+  font-weight: 600;
+}
+.phone-row + .phone-row {
+  margin-top: 16px;
+}
+.phone-error,
+.phone-retry {
+  margin-bottom: 16px;
+}
+.phone-error {
+  color: var(--danger-text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .phone-setup,
+  .phone-devices {
+    animation: conn-appear 180ms ease-out;
+  }
+}
+@container phone (max-width: 520px) {
+  .phone-setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .phone-instructions {
+    align-items: center;
+    text-align: center;
+  }
+  .phone-control .conn-setting {
+    flex-wrap: nowrap;
+  }
+  .phone-host > svg {
+    display: none;
+  }
+}

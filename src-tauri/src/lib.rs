@@ -19,6 +19,7 @@ mod commands;
 mod config;
 mod copilot_config;
 mod copilot_vscode;
+mod cr_code_pairing;
 mod database;
 mod database_startup;
 mod deeplink;
@@ -1312,6 +1313,7 @@ pub fn run() {
             // 将同一个实例注入到全局状态，避免重复创建导致的不一致
             app.manage(app_state);
             codex_desktop::restore(app.handle());
+            cr_code_pairing::install(app.handle());
             app.manage(services::kimi_oauth::KimiOAuthManager::default());
 
             // 初始化 SkillService
@@ -1605,6 +1607,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            cr_code_pairing::cr_code_download,
+            cr_code_pairing::cr_code_status,
+            cr_code_pairing::cr_code_set_enabled,
+            cr_code_pairing::cr_code_invite,
+            cr_code_pairing::cr_code_revoke,
             codex_desktop::codex_desktop_request,
             codex_desktop::launch::start_codex_desktop,
             codex_desktop::launch::get_codex_desktop_connection,
@@ -2145,6 +2152,7 @@ pub fn run() {
                 cleanup_before_system_exit(app_handle);
             } else {
                 tauri::async_runtime::block_on(services::cursor_agent::shutdown());
+                tauri::async_runtime::block_on(cr_code_pairing::shutdown(app_handle));
                 tauri::async_runtime::block_on(codex_desktop::shutdown());
                 checkpoint_before_restart(app_handle);
             }
@@ -2178,6 +2186,7 @@ pub fn run() {
 /// 客户端不能一直指着代理：开机自启默认关闭，CC Switch 一关客户端就连不上了。
 pub async fn cleanup_before_exit(app_handle: &tauri::AppHandle) {
     services::cursor_agent::shutdown().await;
+    cr_code_pairing::shutdown(app_handle).await;
     codex_desktop::shutdown().await;
     // 「添加账号」登到一半就退出：写回被临时清空的 agy 登录
     if let Some(agy) = app_handle.try_state::<commands::AgyAccountState>() {
