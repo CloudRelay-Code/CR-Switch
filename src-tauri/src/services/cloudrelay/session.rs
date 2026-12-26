@@ -414,7 +414,8 @@ impl CloudRelayService {
             return Err(error);
         }
         // The account is usable even when its first catalog sync is temporarily unavailable.
-        let _ = self.sync_current().await;
+        let _gate = self.sync_gate.lock().await;
+        let _ = self.sync_session(Some(revision)).await;
         Ok(())
     }
 
@@ -771,7 +772,11 @@ impl CloudRelayService {
         self.sync_session(None).await
     }
 
-    async fn sync_session(&self, expected_revision: Option<u64>) -> Result<(), CloudRelayError> {
+    // Caller holds sync_gate, including across any related key writes.
+    pub(super) async fn sync_session(
+        &self,
+        expected_revision: Option<u64>,
+    ) -> Result<(), CloudRelayError> {
         let (revision, kind, account) = {
             let mut state = self.state();
             if expected_revision.is_some_and(|revision| revision != state.revision) {

@@ -13,6 +13,7 @@ import {
   Folder,
   Globe,
   History,
+  House,
   Info,
   KeyRound,
   Layers,
@@ -26,6 +27,7 @@ import {
   UserRound,
 } from "lucide-react";
 import type { AppId } from "@/lib/api";
+import { useCopy } from "@/lib/api/relayConsole";
 import type { VisibleApps } from "@/types";
 import { orderAppIds } from "@/config/appConfig";
 import type { GlobalPage, SettingsSection, View } from "@/lib/navigation";
@@ -67,6 +69,7 @@ const NO_DRAG = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
 type IconComponent = ComponentType<{ className?: string }>;
 
 interface SidebarProps {
+  onOpenConnections?: () => void;
   relaySummary?: {trailing?:string;alert?:string;trailingLabel?:string};
   activeApp: AppId;
   view: View;
@@ -90,6 +93,7 @@ type DirectoryProps = SidebarProps & { collapsed: boolean };
  */
 export function Sidebar(props: SidebarProps) {
   const { t } = useTranslation();
+  const copy = useCopy();
   const navRef = useRef<HTMLElement>(null);
   const { collapsed, toggle, width } = useSidebarCollapsed(navRef);
   const { view } = props;
@@ -109,6 +113,17 @@ export function Sidebar(props: SidebarProps) {
         {t("nav.skipToContent")}
       </a>
       <SidebarTopBar collapsed={collapsed} onToggle={toggle} />
+      {props.onOpenConnections && (
+        <div className="shrink-0 pb-1.5">
+          <NavItem
+            collapsed={collapsed}
+            selected={false}
+            icon={House}
+            label={copy("返回代理组", "Back to proxy groups")}
+            onClick={props.onOpenConnections}
+          />
+        </div>
+      )}
       {inSettings ? (
         <SettingsDirectory {...props} collapsed={collapsed} />
       ) : (

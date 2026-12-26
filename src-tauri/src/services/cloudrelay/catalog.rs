@@ -104,13 +104,13 @@ pub(super) struct StoredKey {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum WireId {
+pub(super) enum WireId {
     Number(u64),
     String(String),
 }
 
 impl WireId {
-    fn number(&self) -> Option<u64> {
+    pub(super) fn number(&self) -> Option<u64> {
         match self {
             Self::Number(value) => Some(*value),
             Self::String(value) => value.parse().ok(),

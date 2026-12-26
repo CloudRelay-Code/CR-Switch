@@ -26,7 +26,7 @@ export type GlobalPage =
   | "sessions"
   | "apps";
 
-export type View = AppPage | GlobalPage | "settings";
+export type View = AppPage | GlobalPage | "settings" | "connections";
 
 export type SettingsSection =
   | "general"
@@ -69,6 +69,27 @@ const GLOBAL_PAGES: GlobalPage[] = [
 
 export const VIEW_STORAGE_KEY = "cc-switch-last-view";
 export const APP_STORAGE_KEY = "cc-switch-last-app";
+export const INTERFACE_KEY = "cr-switch-interface";
+
+// Keep the last advanced page separate. A tray action may temporarily open it
+// without changing the user's choice of interface for the next startup.
+export function initialView(): View {
+  try {
+    if (localStorage.getItem(INTERFACE_KEY) === "advanced")
+      return readStoredView();
+  } catch {
+    // Private browsing can disable storage.
+  }
+  return "connections";
+}
+
+export function rememberInterface(mode: "connections" | "advanced") {
+  try {
+    localStorage.setItem(INTERFACE_KEY, mode);
+  } catch {
+    // Navigation still works without persistent storage.
+  }
+}
 
 /** 旧版视图名 → 新视图（OpenClaw 的三个配置页合成了一个）。 */
 const LEGACY_VIEWS: Record<string, View> = {
@@ -112,6 +133,7 @@ export function readStoredView(): View {
 }
 
 export function storeView(view: View) {
+  if (view === "connections") return;
   try {
     localStorage.setItem(VIEW_STORAGE_KEY, view);
   } catch {

@@ -74,6 +74,7 @@ const refetchIntervals: Partial<Record<string, number>> = {
   "/usage/dashboard/stats": 120_000,
   "/usage/dashboard/trend": 120_000,
   "/channel-monitors/group-availability": 120_000,
+  "/channel-monitors/group-status": 120_000,
 };
 
 export async function refreshConsoleAccount(

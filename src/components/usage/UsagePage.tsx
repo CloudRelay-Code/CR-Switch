@@ -1,5 +1,5 @@
 import { useSettings } from "@/hooks/useSettings";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { CursorUsageSource } from "@/components/cursor/CursorUsageSource";
 import { fieldClass } from "@/components/ui/input";
 import { useCursorUsageText } from "@/i18n/cursorUsage";
@@ -12,6 +12,8 @@ interface UsagePageProps {
   initialSource?: "local" | "cursor";
   /** 从应用页「查看此应用的用量」进入时带上的应用筛选 */
   initialAppType?: AppTypeFilter;
+  initialProviderName?: string;
+  renderLocalHeader?: (actions: ReactNode) => ReactNode;
   /** 打开设置 → 本地路由（「记录请求用量」开关在那里） */
   onOpenRoutingSettings?: () => void;
 }
@@ -20,6 +22,8 @@ interface UsagePageProps {
 export function UsagePage({
   initialSource = "local",
   initialAppType,
+  initialProviderName,
+  renderLocalHeader,
   onOpenRoutingSettings,
 }: UsagePageProps = {}) {
   const { settings, autoSaveSettings } = useSettings();
@@ -45,20 +49,22 @@ export function UsagePage({
 
   return (
     <div className="space-y-3">
-      <label className="flex flex-wrap items-center gap-2 text-body">
-        {text.source}
-        <select
-          className={fieldClass + " h-control w-auto"}
-          value={source}
-          onChange={(e) =>
-            setSource(e.target.value === "cursor" ? "cursor" : "local")
-          }
-        >
-          <option value="local">{text.local}</option>
-          <option value="cursor">{text.cursor}</option>
-        </select>
-      </label>
-      {source === "cursor" ? (
+      {!renderLocalHeader && (
+        <label className="flex flex-wrap items-center gap-2 text-body">
+          {text.source}
+          <select
+            className={fieldClass + " h-control w-auto"}
+            value={source}
+            onChange={(e) =>
+              setSource(e.target.value === "cursor" ? "cursor" : "local")
+            }
+          >
+            <option value="local">{text.local}</option>
+            <option value="cursor">{text.cursor}</option>
+          </select>
+        </label>
+      )}
+      {!renderLocalHeader && source === "cursor" ? (
         <CursorUsageSource />
       ) : (
         <UsageDashboard
@@ -72,6 +78,8 @@ export function UsagePage({
             save({ sessionAutoSyncEnabled })
           }
           initialAppType={initialAppType}
+          initialProviderName={initialProviderName}
+          renderLocalHeader={renderLocalHeader}
           onOpenRoutingSettings={onOpenRoutingSettings}
           usageDisplay={settings?.usageDisplay}
           onUsageDisplayChange={(usageDisplay) => save({ usageDisplay })}

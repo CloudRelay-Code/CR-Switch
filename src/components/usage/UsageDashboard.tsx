@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
@@ -239,6 +239,8 @@ interface UsageDashboardProps {
   ) => Promise<boolean> | boolean | void;
   /** 从应用页「查看此应用的用量」进入时带上的应用筛选 */
   initialAppType?: AppTypeFilter;
+  initialProviderName?: string;
+  renderLocalHeader?: (actions: ReactNode) => ReactNode;
   /** 「数据来源」里的「修改记录请求用量」：打开设置 → 本地路由 */
   onOpenRoutingSettings?: () => void;
   /** 金额显示币种与汇率（设备级设置） */
@@ -258,6 +260,8 @@ export function UsageDashboard({
   settingsReady = true,
   onSessionAutoSyncEnabledChange,
   initialAppType = "all",
+  initialProviderName,
+  renderLocalHeader,
   onOpenRoutingSettings,
   usageDisplay,
   onUsageDisplayChange,
@@ -279,7 +283,7 @@ export function UsageDashboard({
   };
   const [appType, setAppType] = useState<AppTypeFilter>(initialAppType);
   const [providerName, setProviderName] = useState<string | undefined>(
-    undefined,
+    initialProviderName,
   );
   const [model, setModel] = useState<string | undefined>(undefined);
   const [statusCode, setStatusCode] = useState<number | undefined>(undefined);
@@ -341,9 +345,9 @@ export function UsageDashboard({
 
   useEffect(() => {
     setAppType(initialAppType);
-    setProviderName(undefined);
+    setProviderName(initialProviderName);
     setModel(undefined);
-  }, [initialAppType]);
+  }, [initialAppType, initialProviderName]);
 
   // 切应用时清掉下游筛选，避免留下一个在新范围内查无数据的"幽灵"组合；
   // 切供应商同理清掉模型（模型选项随供应商级联）。
@@ -972,19 +976,27 @@ export function UsageDashboard({
 
   return (
     <div className="usage-workspace flex min-h-0 min-w-0 flex-1 flex-col">
-      <AppPageHeader
-        className="usage-page-header"
-        truncateTitle
-        icon={<ChartColumn className="h-5 w-5" strokeWidth={1.5} />}
-        title={t("nav.usage")}
-        titleExtra={
-          <HelpTip title={t("nav.usage")}>{t("usage.subtitle")}</HelpTip>
-        }
-        actions={headerActions}
-      />
+      {renderLocalHeader ? (
+        renderLocalHeader(headerActions)
+      ) : (
+        <AppPageHeader
+          className="usage-page-header"
+          truncateTitle
+          icon={<ChartColumn className="h-5 w-5" strokeWidth={1.5} />}
+          title={t("nav.usage")}
+          titleExtra={
+            <HelpTip title={t("nav.usage")}>{t("usage.subtitle")}</HelpTip>
+          }
+          actions={headerActions}
+        />
+      )}
       <div
-        id="main-content"
-        className="min-h-0 min-w-0 flex-1 overflow-y-auto scroll-stable"
+        id={renderLocalHeader ? undefined : "main-content"}
+        className={
+          renderLocalHeader
+            ? undefined
+            : "min-h-0 min-w-0 flex-1 overflow-y-auto scroll-stable"
+        }
       >
         <div className="usage-content">
           <section aria-labelledby="usage-overview-title">

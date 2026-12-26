@@ -1,7 +1,9 @@
 use tauri::{AppHandle, Emitter, State};
 
 use crate::app_config::AppType;
-use crate::services::cloudrelay::{providers, CloudRelayError, CloudRelayGroup, CloudRelayStatus};
+use crate::services::cloudrelay::{
+    providers, provision, CloudRelayError, CloudRelayGroup, CloudRelayStatus,
+};
 use crate::store::AppState;
 
 #[tauri::command]
@@ -146,6 +148,32 @@ pub async fn cloudrelay_sync_keys(state: State<'_, AppState>) -> Result<CloudRel
     } else {
         Ok(public_status(state.inner()))
     }
+}
+
+#[tauri::command]
+pub async fn cloudrelay_prepare_route(
+    app_handle: AppHandle,
+    state: State<'_, AppState>,
+    app: String,
+    account_id: String,
+    generation: u64,
+) -> Result<CloudRelayStatus, String> {
+    let app = app
+        .parse::<AppType>()
+        .map_err(|_| CloudRelayError::InvalidResponse.to_string())?;
+    let result = provision::prepare(state.inner(), &app, &account_id, generation).await;
+    notify(&app_handle);
+    let generation = result.map_err(|error| error.to_string())?;
+    let status = public_status(state.inner());
+    if status.generation != generation
+        || status
+            .account
+            .as_ref()
+            .is_none_or(|account| account.id != account_id)
+    {
+        return Err(CloudRelayError::StaleSession.to_string());
+    }
+    Ok(status)
 }
 
 #[tauri::command]
@@ -302,10 +330,7 @@ pub async fn cloudrelay_register(
     state: State<'_, AppState>,
     data: serde_json::Value,
 ) -> Result<(), String> {
-    let result = state.cloudrelay.register(&data).await;
-    if result.is_ok() {
-        let _ = reconcile(state.inner()).await;
-    }
+    let result = provision::register(state.inner(), &data).await;
     notify(&app);
     result.map_err(|error| error.to_string())
 }

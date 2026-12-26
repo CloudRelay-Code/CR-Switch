@@ -368,6 +368,19 @@ describe("UsageDashboard", () => {
     ).toBeInTheDocument();
   });
 
+  it("scopes embedded route usage to the requested app and provider", () => {
+    renderDashboard({
+      initialAppType: "codex",
+      initialProviderName: "DeepSeek",
+      renderLocalHeader: (actions) => <header>Route usage{actions}</header>,
+    });
+    expect(screen.getByText("Route usage")).toBeVisible();
+    expect(document.querySelector("#main-content")).toBeNull();
+    expect(usageHeroMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ appType: "codex", providerName: "DeepSeek" }),
+    );
+  });
+
   it("starts with the app filter passed in from an app page", () => {
     renderDashboard({ initialAppType: "codex" });
 

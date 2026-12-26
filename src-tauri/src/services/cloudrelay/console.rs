@@ -21,6 +21,7 @@ fn operation(method: &str, path: &str) -> Result<Method, Error> {
             | "/groups/rates"
             | "/channels/available"
             | "/channel-monitors/group-availability"
+            | "/channel-monitors/group-status"
             | "/model-radar"
             | "/usage"
             | "/usage/errors"
@@ -106,6 +107,16 @@ impl CloudRelayService {
             if state.generation != generation || session.account.id != account_id {
                 return Err(Error::StaleSession);
             }
+            // The detailed 24h snapshot belongs to the user API only.
+            // Desktop OAuth grants cover the compact availability endpoint.
+            if path == "/channel-monitors/group-status" {
+                if session.kind != LoginKind::Password {
+                    return Err(Error::PermissionDenied);
+                }
+                if data != &serde_json::json!({"range": "24h"}) {
+                    return Err(Error::InvalidResponse);
+                }
+            }
             let endpoint = match session.kind {
                 LoginKind::Password if session.can_use_console => format!("/api/v1{path}"),
                 LoginKind::Browser if session.can_use_console => {
@@ -159,7 +170,7 @@ impl CloudRelayService {
             .await
     }
 
-    pub(crate) async fn register(&self, data: &Value) -> Result<(), Error> {
+    pub(super) async fn register(&self, data: &Value) -> Result<u64, Error> {
         self.restore().await;
         if !self.state().capabilities.password {
             return Err(Error::PasswordUnavailable);
@@ -170,7 +181,9 @@ impl CloudRelayService {
             .register(data)
             .await
             .map_err(|e| self.login_failed(revision, e))?;
-        self.finish_password_response(revision, reply).await
+        self.finish_password_response(revision, reply).await?;
+        // Bind post-registration work to this exact login, even if the account changes.
+        Ok(revision)
     }
 }
 
@@ -187,6 +200,11 @@ mod tests {
             Ok(Method::POST)
         );
         assert_eq!(operation("PUT", "/keys/9"), Ok(Method::PUT));
+        assert_eq!(
+            operation("GET", "/channel-monitors/group-status"),
+            Ok(Method::GET)
+        );
+        assert!(operation("POST", "/channel-monitors/group-status").is_err());
         for path in [
             "/keys/0",
             "/keys/1?x=y",

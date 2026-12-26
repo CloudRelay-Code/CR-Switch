@@ -8,6 +8,7 @@ mod session;
 
 pub(crate) mod compatibility;
 pub(crate) mod providers;
+pub(crate) mod provision;
 
 #[cfg(test)]
 mod tests;
@@ -70,6 +71,8 @@ pub enum CloudRelayError {
     PermissionDenied,
     #[error("groupAvailabilityUnavailable")]
     GroupAvailabilityUnavailable,
+    #[error("noAvailableGroup")]
+    NoAvailableGroup,
     #[error("groupEditUnavailable")]
     GroupEditUnavailable,
     #[error("staleSession")]
@@ -102,6 +105,7 @@ impl CloudRelayError {
             Self::SyncFailed => "syncFailed",
             Self::PermissionDenied => "permissionDenied",
             Self::GroupAvailabilityUnavailable => "groupAvailabilityUnavailable",
+            Self::NoAvailableGroup => "noAvailableGroup",
             Self::GroupEditUnavailable => "groupEditUnavailable",
             Self::StaleSession => "staleSession",
             Self::InvalidResponse => "invalidResponse",
@@ -131,6 +135,7 @@ pub struct CloudRelayStatus {
     pub capabilities_known: bool,
     pub can_change_group: bool,
     pub can_use_console: bool,
+    pub can_read_group_status: bool,
     pub session_revision: u64,
     pub browser_console_available: bool,
     pub notice_pending: bool,
@@ -417,6 +422,9 @@ impl CloudRelayService {
                 .session
                 .as_ref()
                 .is_some_and(|session| session.can_use_console),
+            can_read_group_status: state.session.as_ref().is_some_and(|session| {
+                session.kind == LoginKind::Password && session.can_use_console
+            }),
             browser_console_available: state.capabilities.browser_console,
             notice_pending: !state.notice_acknowledged && state.phase == CloudRelayPhase::SignedOut,
             generation: catalog.generation,

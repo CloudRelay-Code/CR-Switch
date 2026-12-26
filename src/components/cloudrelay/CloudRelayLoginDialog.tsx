@@ -76,6 +76,7 @@ export function QuickSignIn({
 }
 
 interface CloudRelayLoginDialogProps {
+  connections?: boolean;
   open: boolean;
   status: CloudRelayStatus | undefined;
   onClose: () => void;
@@ -105,6 +106,7 @@ export function CloudRelayLoginDialog({
 }
 
 function LoginForm({
+  connections,
   status,
   onClose,
   onPassword,
@@ -448,9 +450,14 @@ function LoginForm({
               })
             : showAccounts
               ? t("cloudrelay.quickSignInHint")
-              : browserAvailable && status?.phase === "signedOut"
-                ? t("cloudrelay.authorizeOnce")
-                : t("cloudrelay.signInDescription")}
+              : connections
+                ? copy(
+                    "登录后自动同步线路，选择后即可使用。",
+                    "Sign in to sync your routes, then select one to connect.",
+                  )
+                : browserAvailable && status?.phase === "signedOut"
+                  ? t("cloudrelay.authorizeOnce")
+                  : t("cloudrelay.signInDescription")}
         </DialogDescription>
       </DialogHeader>
       {fields}

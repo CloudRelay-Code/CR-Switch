@@ -13,7 +13,7 @@ use tempfile::TempDir;
 use super::{CloudRelayError, CloudRelayPhase, CloudRelayService, CredentialStore};
 
 #[derive(Default)]
-struct Vault {
+pub(super) struct Vault {
     entries: Mutex<HashMap<String, String>>,
     unavailable: AtomicBool,
 }
@@ -79,6 +79,16 @@ impl Fixture {
         let server = Router::new()
             .route("/api/v1/settings/public", get(public_settings))
             .route("/api/v1/auth/register", post(login))
+            .route(
+                "/api/v1/channel-monitors/group-status",
+                get(|Query(params): Query<HashMap<String, String>>| async move {
+                    assert_eq!(params.get("range").map(String::as_str), Some("24h"));
+                    ok(
+                        json!({"range":"24h", "groups":[{"id":7, "platform":"openai",
+                        "output_tps":68.2, "success_rate":0.998, "ttft_p50_ms":430}]}),
+                    )
+                }),
+            )
             .route(
                 "/api/v1/user/profile",
                 get(|| async { ok(json!({"balance":7})) }),
@@ -956,6 +966,19 @@ async fn cloudrelay_explicit_console_consent_uses_desktop_routes_and_survives_re
         .await
         .unwrap();
     assert_eq!(profile["balance"], 12);
+    assert!(!restored.status().can_read_group_status);
+    assert_eq!(
+        restored
+            .console_request(
+                restored.status().generation,
+                "1",
+                "GET",
+                "/channel-monitors/group-status",
+                &json!({"range":"24h"})
+            )
+            .await,
+        Err(CloudRelayError::PermissionDenied)
+    );
 }
 
 #[tokio::test]
@@ -994,6 +1017,7 @@ async fn cloudrelay_group_editor_reads_only_the_scoped_availability_snapshot() {
     assert_eq!(service.status().phase, CloudRelayPhase::SignedIn);
     for (endpoint, query) in [
         (path, json!({"other":1})),
+        ("/channel-monitors/group-status", json!({"range":"24h"})),
         ("/user/profile", json!({})),
         ("/usage", json!({})),
     ] {
@@ -1004,6 +1028,42 @@ async fn cloudrelay_group_editor_reads_only_the_scoped_availability_snapshot() {
             Err(CloudRelayError::PermissionDenied)
         );
     }
+}
+
+#[tokio::test]
+async fn cloudrelay_user_route_metrics_are_limited_to_the_24h_snapshot() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service
+        .login_password("fixture@example.test", "fixture-password")
+        .await
+        .unwrap();
+    let status = service.status();
+    assert!(status.can_read_group_status);
+    let path = "/channel-monitors/group-status";
+    let snapshot = service
+        .console_request(status.generation, "1", "GET", path, &json!({"range":"24h"}))
+        .await
+        .unwrap();
+    assert_eq!(snapshot["groups"][0]["output_tps"], 68.2);
+    for query in [
+        json!({}),
+        json!({"range":"90m"}),
+        json!({"range":"24h", "group_id":7}),
+    ] {
+        assert_eq!(
+            service
+                .console_request(status.generation, "1", "GET", path, &query)
+                .await,
+            Err(CloudRelayError::InvalidResponse)
+        );
+    }
+    assert_eq!(
+        service
+            .console_request(status.generation, "2", "GET", path, &json!({"range":"24h"}))
+            .await,
+        Err(CloudRelayError::StaleSession)
+    );
 }
 
 #[tokio::test]
