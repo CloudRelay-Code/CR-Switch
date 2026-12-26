@@ -58,6 +58,7 @@ export interface CloudRelayStatus {
   capabilitiesKnown?: boolean;
   canChangeGroup?: boolean;
   canUseConsole?: boolean;
+  canReadGroupStatus?: boolean;
   sessionRevision?: number;
   browserConsoleAvailable?: boolean;
   noticePending: boolean;

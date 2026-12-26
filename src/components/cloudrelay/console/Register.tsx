@@ -230,8 +230,8 @@ export function Register({
         <DialogDescription>
           {mode === "native"
             ? copy(
-                "注册成功后自动登录并同步 API Key。",
-                "After registration, CR-Switch signs you in and syncs your API keys.",
+                "注册后自动登录，并为你准备好可用线路。",
+                "We’ll sign you in and prepare your available routes.",
               )
             : copy(
                 "使用邮箱创建账号。",

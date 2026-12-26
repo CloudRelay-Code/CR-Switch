@@ -90,6 +90,7 @@ export function useConsoleQuery<T>(
       "/usage/dashboard/stats",
       "/usage/dashboard/trend",
       "/channel-monitors/group-availability",
+      "/channel-monitors/group-status",
     ].includes(path)
       ? 120_000
       : false,

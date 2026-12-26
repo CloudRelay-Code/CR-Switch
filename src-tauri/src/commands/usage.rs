@@ -113,6 +113,14 @@ pub async fn get_usage_first_date(
 }
 
 #[tauri::command]
+pub async fn get_route_metrics(state: State<'_, AppState>) -> Result<Vec<RouteMetrics>, AppError> {
+    run_db_query(&state, |db| {
+        db.get_route_metrics(chrono::Utc::now().timestamp())
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn get_provider_stats(
     state: State<'_, AppState>,
     start_date: Option<i64>,

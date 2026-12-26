@@ -42,6 +42,7 @@ import { isCloudRelayKeyRecommended } from "@/lib/cloudrelay/recommendations";
 import type { AppId, ProviderSwitchEvent } from "@/lib/api";
 import { checkAllEnvConflicts, checkEnvConflicts } from "@/lib/api/env";
 import { useProviderActions } from "@/hooks/useProviderActions";
+import { flushSync } from "react-dom";
 import { useCloudRelay } from "@/hooks/useCloudRelay";
 import { useCloudRelayExpiry } from "@/hooks/useCloudRelayExpiry";
 import {
@@ -84,8 +85,10 @@ import { isLinux, isMac, isWindows } from "@/lib/platform";
 import {
   APP_STORAGE_KEY,
   appPageBelongsTo,
+  initialView,
   isAppPage,
   readStoredView,
+  rememberInterface,
   sharedFeatureAppOf,
   storeView,
   type GlobalPage,
@@ -159,6 +162,7 @@ import {
 // and secondary pages are loaded when the user first opens them.
 const loadAddProviderDialog = () =>
   import("@/components/providers/AddProviderDialog");
+const Connections = lazy(() => import("@/components/connections/Connections"));
 const CloudRelayPage = lazy(() =>
   import("@/components/cloudrelay/CloudRelayPage").then((module) => ({
     default: module.CloudRelayPage,
@@ -254,7 +258,8 @@ function App() {
 
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
-  const [currentView, setCurrentView] = useState<View>(readStoredView);
+  const [currentView, setCurrentView] = useState<View>(initialView);
+  const inConnections = currentView === "connections";
   const cloudRelay = useCloudRelay();
   const [groupEditor, setGroupEditor] = useState<{ accountId: string; keyId: string }>();
   const [keyPicker, setKeyPicker] = useState<{ accountId: string; app: AppId; selection: KeySelection }>();
@@ -307,6 +312,7 @@ function App() {
   const acknowledgeCloudRelayPrompt = cloudRelay.acknowledge;
   useEffect(() => {
     if (
+      inConnections ||
       mainWindowVisible !== true ||
       deepLinkBlocking ||
       startupNoticeBlocking ||
@@ -320,6 +326,7 @@ function App() {
     void acknowledgeCloudRelayPrompt().catch(() => {});
   }, [
     acknowledgeCloudRelayPrompt,
+    inConnections,
     cloudRelay.status,
     deepLinkBlocking,
     mainWindowVisible,
@@ -406,14 +413,14 @@ function App() {
   // 启动后把其他可见应用的供应商列表预取进缓存：第一次切过去直接有数据，不先画骨架
   const providersPrefetchedRef = useRef(false);
   useEffect(() => {
-    if (!settingsData || providersPrefetchedRef.current) return;
+    if (inConnections || !settingsData || providersPrefetchedRef.current) return;
     providersPrefetchedRef.current = true;
     for (const app of APP_IDS) {
       if (app !== activeApp && visibleApps[app]) {
         void queryClient.prefetchQuery(providersQueryOptions(app));
       }
     }
-  }, [settingsData, visibleApps, activeApp, queryClient]);
+  }, [settingsData, visibleApps, activeApp, queryClient, inConnections]);
 
   // 「启动时检查应用更新」（默认关）：打开了才在后台查一次，查到新版本侧栏「应用」上出现圆点
   const checkToolUpdatesOnStartup =
@@ -449,7 +456,9 @@ function App() {
   // 正在编辑的供应商不放 App 的 state：开关编辑页时不让整个 App 和列表重渲染
   const editProviderStore = useCreateEditProviderStore();
   // 新增页和编辑页共用的表单很大，启动后空闲时先拉好（编辑页在 EditProviderHost 里预取）
-  useEffect(() => preloadOnIdle(loadAddProviderDialog), []);
+  useEffect(() => {
+    if (!inConnections) return preloadOnIdle(loadAddProviderDialog);
+  }, [inConnections]);
   const [usageProvider, setUsageProvider] = useState<Provider | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     provider: Provider;
@@ -2155,13 +2164,17 @@ function App() {
     return isAppPage(currentView) ? renderAppPage() : renderGlobalPage();
   };
 
-  return (
-    <WindowControlsContext.Provider
-      value={useAppWindowControls ? <WindowControls /> : null}
-    >
-      <ProviderKeysContext.Provider value={providerKeys}>
+  const openConnections = () => {
+    if (managementBusyRef.current || confirmLeave(openConnections)) return;
+    closeProviderPanels();
+    rememberInterface("connections");
+    setCurrentView("connections");
+  };
+
+  const renderAdvanced = () => (
       <div className="flex h-screen overflow-hidden bg-app text-fg-1 selection:bg-action/25">
         <Sidebar
+          onOpenConnections={openConnections}
           relaySummary={relaySummary}
           activeApp={activeApp}
           view={currentView}
@@ -2221,6 +2234,51 @@ function App() {
           </div>
         </main>
       </div>
+  );
+
+  return (
+    <WindowControlsContext.Provider
+      value={useAppWindowControls ? <WindowControls /> : null}
+    >
+      <ProviderKeysContext.Provider value={providerKeys}>
+        {inConnections ? (
+          <Suspense fallback={<PageLoading />}>
+            <Connections
+              visibleApps={visibleApps}
+              status={cloudRelayStatus}
+              onLogin={() => setCloudRelayLoginOpen(true)}
+              onLogout={cloudRelay.logout}
+              synchronize={cloudRelay.synchronize}
+              refreshStatus={cloudRelay.refreshStatus}
+              onConfigure={(app, provider) => {
+                // Editors and their mutations are bound to activeApp. Switch
+                // that binding before publishing the editor request.
+                if (!visibleApps[app] || managementBusyRef.current) return;
+                if (app !== activeApp) flushSync(() => setActiveApp(app));
+                if (provider) editProviderStore.open(provider, "route");
+                else openAddProvider("route");
+              }}
+              onAdvanced={(target, app) => {
+                if (!target && !app) rememberInterface("advanced");
+                if (app) {
+                  if (visibleApps[app]) selectApp(app);
+                  else openPageFromNav("apps");
+                  return;
+                }
+                const page = target ?? readStoredView();
+                if (page === "settings") {
+                  openSettings();
+                } else if (isAppPage(page) || page === "connections") {
+                  selectApp(activeApp);
+                } else {
+                  openPageFromNav(page);
+                }
+              }}
+            />
+          </Suspense>
+        ) : (
+          renderAdvanced()
+        )}
 
       <Suspense fallback={null}>
         {(isAddOpen || hasOpenedAdd) && (
@@ -2316,9 +2374,13 @@ function App() {
       />
 
       <DeepLinkImportDialog onBlockingChange={setDeepLinkBlocking} />
-      <FirstRunNoticeDialog />
-      <NewLayoutDialog />
-      <WhatsNewNotice onBlockingChange={setStartupNoticeBlocking} />
+      {!inConnections && (
+        <>
+          <FirstRunNoticeDialog />
+          <NewLayoutDialog />
+          <WhatsNewNotice onBlockingChange={setStartupNoticeBlocking} />
+        </>
+      )}
       {groupEditorKey && cloudRelayStatus && groupEditor && (
         <CloudRelayGroupDialog
           key={`${groupEditor.accountId}/${groupEditor.keyId}`}
@@ -2335,6 +2397,7 @@ function App() {
         />
       )}
       <CloudRelayLoginDialog
+        connections={inConnections}
         open={cloudRelayLoginOpen && !deepLinkBlocking}
         status={cloudRelay.status}
         onClose={() => {

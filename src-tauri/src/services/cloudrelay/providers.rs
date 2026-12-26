@@ -335,6 +335,47 @@ fn compatible_models_for_provider(
     })
 }
 
+// The simple view enters routing even when the current client is direct.
+// Reuse routes that need conversion, but never a stale or detached row.
+pub(super) fn has_usable_provider(
+    state: &AppState,
+    catalog: &CloudRelayCatalog,
+    app: &AppType,
+) -> Result<bool, CloudRelayError> {
+    let account = catalog
+        .account
+        .as_ref()
+        .ok_or(CloudRelayError::StaleSession)?;
+    let now = chrono::Utc::now();
+    let routing = true;
+    for key in catalog.keys.iter().filter(|key| key.active_at(now)) {
+        let id = card_id(state.cloudrelay.account_origin(), &account.id, &key.id);
+        let provider = state
+            .db
+            .get_provider_by_id(&id, app)
+            .map_err(|_| CloudRelayError::SyncFailed)?;
+        let Some(meta) = provider.as_ref().and_then(managed_meta) else {
+            continue;
+        };
+        if meta.detached || meta.key_id.as_deref() != Some(key.id.as_str()) {
+            continue;
+        }
+        if let Some(reason) = meta.activation_disabled_reason.as_deref() {
+            if reason != "requiresRouting" {
+                continue;
+            }
+        }
+        let cache = state.cloudrelay.model_cache.entries.lock_recover();
+        let models = cache.get(&id).map(|entry| &entry.models);
+        if compatible_models_for_provider(app, catalog, key, models, routing, provider.as_ref())
+            .is_ok()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn key_compatibility(
     state: &AppState,
     catalog: &CloudRelayCatalog,
@@ -477,8 +518,18 @@ pub(crate) async fn editor_models(
 }
 
 pub(crate) async fn reconcile(state: &AppState) -> Result<(), AppError> {
+    reconcile_at(state, None).await
+}
+
+pub(super) async fn reconcile_at(
+    state: &AppState,
+    expected_generation: Option<u64>,
+) -> Result<(), AppError> {
     let _gate = state.cloudrelay.model_cache.reconcile.lock().await;
     let catalog = state.cloudrelay.catalog();
+    if expected_generation.is_some_and(|expected| catalog.generation != expected) {
+        return Err(CloudRelayError::StaleSession.into());
+    }
     let models = match &catalog.account {
         Some(account) if catalog.persistent => {
             let origin = state.cloudrelay.account_origin();

@@ -18,6 +18,7 @@ import { authorContactHint } from "@/lib/crSwitch";
 import { Register } from "./console/Register";
 
 interface CloudRelayLoginDialogProps {
+  connections?: boolean;
   open: boolean;
   status: CloudRelayStatus | undefined;
   onClose: () => void;
@@ -45,6 +46,7 @@ export function CloudRelayLoginDialog({
 }
 
 function LoginForm({
+  connections,
   status,
   onClose,
   onPassword,
@@ -259,7 +261,12 @@ function LoginForm({
       <DialogHeader>
         <DialogTitle>{t("cloudrelay.signInTitle")}</DialogTitle>
         <DialogDescription>
-          {t("cloudrelay.signInDescription")}
+          {connections
+            ? copy(
+                "登录后自动同步线路，选择后即可使用。",
+                "Sign in to sync your routes, then select one to connect.",
+              )
+            : t("cloudrelay.signInDescription")}
         </DialogDescription>
       </DialogHeader>
       {fields}

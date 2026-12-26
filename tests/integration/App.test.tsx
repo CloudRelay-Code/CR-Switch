@@ -113,7 +113,7 @@ vi.mock("@/components/providers/ProviderList", () => ({
 vi.mock("@/components/providers/AddProviderDialog", () => ({
   AddProviderDialog: ({ open, onOpenChange, onSubmit, appId }: any) =>
     open ? (
-      <div data-testid="add-provider-dialog">
+      <div data-testid="add-provider-dialog" data-app={appId}>
         <button
           onClick={() =>
             onSubmit({
@@ -136,8 +136,14 @@ vi.mock("@/components/providers/EditProviderDialog", async () => {
     typeof import("@/lib/unsavedChanges")
   >("@/lib/unsavedChanges");
   // 和真的编辑页一样登记改动（真的由 FullScreenPanel 的 trackUnsavedChanges 负责）
-  const Body = ({ provider, onSubmit, onOpenChange }: any) => (
-    <div data-testid="edit-provider-dialog" {...useUnsavedChangesTracker()}>
+  const Body = ({ provider, appId, modeView, onSubmit, onOpenChange }: any) => (
+    <div
+      data-testid="edit-provider-dialog"
+      data-app={appId}
+      data-provider={provider.id}
+      data-mode={modeView}
+      {...useUnsavedChangesTracker()}
+    >
       <input aria-label="edit-field" />
       <button
         onClick={() =>
@@ -274,7 +280,294 @@ describe("App integration with MSW", () => {
     windowMocks.onResized.mockImplementation(listen);
     windowMocks.onScaleChanged.mockImplementation(listen);
     localStorage.removeItem("cc-switch-last-view");
+    server.use(
+      http.post("http://tauri.local/get_route_metrics", () =>
+        HttpResponse.json([]),
+      ),
+      http.post("http://tauri.local/get_usage_trends", () =>
+        HttpResponse.json([]),
+      ),
+    );
+    // This suite exercises the full provider-management interface.
+    localStorage.setItem("cr-switch-interface", "advanced");
     localStorage.removeItem("cc-switch-last-app");
+  });
+
+  it("opens proxy groups without launching tools and lets users switch interfaces", async () => {
+    localStorage.removeItem("cr-switch-interface");
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    server.use(
+      http.post("http://tauri.local/cloudrelay_cancel_login", () =>
+        HttpResponse.json({
+          ...cloudRelayStatus([]),
+          account: null,
+          phase: "signedOut",
+          persistent: false,
+        }),
+      ),
+    );
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    expect(
+      await screen.findByRole("heading", { name: "代理组" }, { timeout: 5000 }),
+    ).toBeVisible();
+    expect(screen.queryByTestId("provider-list")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.queryByText(/一键启动|最近项目|应用中心|打开文件夹/),
+    ).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "登录 / 注册" }));
+    expect(
+      await screen.findByRole("button", { name: "注册账号" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "cloudrelay.later" }));
+    fireEvent.click(screen.getByRole("button", { name: "高级模式" }));
+    expect(await screen.findByTestId("provider-list")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "返回代理组" }));
+    expect(
+      await screen.findByRole("heading", { name: "代理组" }),
+    ).toBeVisible();
+    expect(localStorage.getItem("cr-switch-interface")).toBe("connections");
+  }, 15000);
+
+  it("prepares a missing route once, shows the selected line and restores direct mode", async () => {
+    localStorage.removeItem("cr-switch-interface");
+    let status = cloudRelayStatus([]);
+    let route: string | null = null;
+    const calls: unknown[] = [];
+    server.use(
+      http.post("http://tauri.local/cloudrelay_get_status", () =>
+        HttpResponse.json(status),
+      ),
+      http.post("http://tauri.local/get_app_mode", async ({ request }) => {
+        const { appType } = (await request.json()) as { appType: string };
+        const selected = appType === "codex" ? route : null;
+        return HttpResponse.json({
+          mode: selected ? "route" : "direct",
+          attached: !!selected,
+          takeoverDeferred: false,
+          routeProviderId: selected,
+          directProviderId: null,
+        });
+      }),
+      http.post(
+        "http://tauri.local/cloudrelay_prepare_route",
+        async ({ request }) => {
+          calls.push(await request.json());
+          status = {
+            ...status,
+            generation: 8,
+            keys: [
+              {
+                id: "12",
+                providerId: "relay",
+                name: "Cloud",
+                groupName: "Standard",
+                maskedKey: "private-mask",
+                platform: "openai",
+                status: "active",
+                clients: [{ appId: "codex", compatible: true }],
+              },
+            ],
+          };
+          setProviders("codex", {
+            relay: {
+              id: "relay",
+              name: "Cloud",
+              settingsConfig: {},
+              meta: { cloudrelay: { platform: "openai" } },
+            },
+          });
+          return HttpResponse.json(status);
+        },
+      ),
+      http.post(
+        "http://tauri.local/set_proxy_takeover_for_app",
+        async ({ request }) => {
+          const data = (await request.json()) as { route: string | null };
+          calls.push(data);
+          route = data.route;
+          return HttpResponse.json(null);
+        },
+      ),
+    );
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    const auto = await screen.findByRole("button", {
+      name: "Codex · 自动配置",
+    });
+    fireEvent.click(auto);
+    fireEvent.click(auto);
+    const active = await screen.findByRole("button", {
+      name: "Codex · Standard",
+      pressed: true,
+    });
+    await waitFor(() => expect(active).toBeEnabled());
+    const sidebar = within(screen.getByRole("navigation", { name: "主导航" }));
+    expect(
+      sidebar
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["代理", "用量与账单", "设置"]);
+    expect(screen.getByRole("button", { name: "同步线路" })).toBeEnabled();
+    fireEvent.click(sidebar.getByRole("button", { name: "用量与账单" }));
+    expect(
+      await screen.findByRole("heading", { name: "用量与账单" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "用量明细" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Codex · Standard" }),
+    ).toBeNull();
+    fireEvent.click(sidebar.getByRole("button", { name: "代理" }));
+    expect(
+      await screen.findByRole("button", {
+        name: "Codex · Standard",
+        pressed: true,
+      }),
+    ).toBeVisible();
+    expect(document.body.textContent).not.toContain("private-mask");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Codex · 直连" }),
+    );
+    await screen.findByRole("button", { name: "Codex · 直连", pressed: true });
+    expect(calls).toEqual([
+      { app: "codex", accountId: "42", generation: 7 },
+      { appType: "codex", enabled: true, stack: false, route: "relay" },
+      { appType: "codex", enabled: false, stack: false, route: null },
+    ]);
+  });
+
+  it("binds route editors to the clicked app, including a provider shared across apps", async () => {
+    localStorage.removeItem("cr-switch-interface");
+    localStorage.setItem("cc-switch-last-app", "claude");
+    for (const app of ["claude", "codex"] as const) {
+      setProviders(app, {
+        shared: {
+          id: "shared",
+          name: "DeepSeek",
+          settingsConfig: {},
+          category: "custom",
+        },
+      });
+    }
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    const target = await screen.findByRole("button", {
+      name: "Codex · DeepSeek",
+    });
+    fireEvent.contextMenu(target, { button: 2, clientX: 80, clientY: 50 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "编辑线路" }));
+    const editor = await screen.findByTestId("edit-provider-dialog");
+    expect(editor).toHaveAttribute("data-app", "codex");
+    expect(editor).toHaveAttribute("data-provider", "shared");
+    expect(editor).toHaveAttribute("data-mode", "route");
+    fireEvent.click(screen.getByText("confirm-edit"));
+    await waitFor(() =>
+      expect(getProviders("codex").shared.name).toBe("DeepSeek-edited"),
+    );
+    expect(getProviders("claude").shared.name).toBe("DeepSeek");
+    fireEvent.click(screen.getByText("close-edit"));
+    const group = screen.getByRole("button", {
+      name: /^Claude Code/,
+      expanded: true,
+    });
+    fireEvent.contextMenu(group, { button: 2 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "添加线路" }));
+    expect(await screen.findByTestId("add-provider-dialog")).toHaveAttribute(
+      "data-app",
+      "claude",
+    );
+  });
+
+  it("only retries failed groups and leaves imported routes pending approval alone", async () => {
+    localStorage.removeItem("cr-switch-interface");
+    const status = cloudRelayStatus([
+      {
+        id: "1",
+        providerId: "shared",
+        name: "Shared",
+        maskedKey: "hidden",
+        status: "active",
+        clients: [
+          { appId: "claude", compatible: true },
+          { appId: "codex", compatible: false, reason: "requiresRouting" },
+        ],
+      },
+    ]);
+    for (const app of ["claude", "codex"] as const) {
+      setProviders(app, {
+        shared: {
+          id: "shared",
+          name: "Shared",
+          settingsConfig: {},
+          meta: { cloudrelay: { platform: "composite" } },
+        },
+      });
+    }
+    let failed = true;
+    const selected = new Set<string>();
+    const calls: string[] = [];
+    server.use(
+      http.post("http://tauri.local/cloudrelay_get_status", () =>
+        HttpResponse.json(status),
+      ),
+      http.post("http://tauri.local/get_app_mode", async ({ request }) => {
+        const { appType } = (await request.json()) as { appType: string };
+        const active = selected.has(appType);
+        return HttpResponse.json({
+          mode: active ? "route" : "direct",
+          attached: active,
+          takeoverDeferred: appType === "gemini",
+          routeProviderId: active ? "shared" : null,
+          directProviderId: null,
+        });
+      }),
+      http.post(
+        "http://tauri.local/set_proxy_takeover_for_app",
+        async ({ request }) => {
+          const { appType, enabled } = (await request.json()) as {
+            appType: string;
+            enabled: boolean;
+          };
+          calls.push(appType);
+          if (enabled && (!failed || appType !== "codex"))
+            selected.add(appType);
+          else selected.delete(appType);
+          return HttpResponse.json(null);
+        },
+      ),
+    );
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    const all = await screen.findByRole("button", { name: "全部代理" });
+    await waitFor(() => expect(all).toBeEnabled());
+    fireEvent.click(all);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Codex");
+    expect(calls).toEqual(["claude", "codex"]);
+    await screen.findByRole("button", {
+      name: "Claude Code · Shared",
+      pressed: true,
+    });
+    failed = false;
+    await waitFor(() => expect(all).toBeEnabled());
+    fireEvent.click(all);
+    await screen.findByRole("button", {
+      name: "Codex · Shared",
+      pressed: true,
+    });
+    expect(calls).toEqual(["claude", "codex", "codex"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(all).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "全部直连" }));
+    await screen.findByRole("button", { name: "Codex · 直连", pressed: true });
+    expect(calls).toEqual(["claude", "codex", "codex", "claude", "codex"]);
+    expect(selected.size).toBe(0);
   });
 
   it("opens the provider page and tells the user which imported routes await confirmation", async () => {
@@ -735,7 +1028,12 @@ describe("App integration with MSW", () => {
       compatible = true;
       fireEvent.click(sidebarApp("CloudRelay"));
       fireEvent.click(await screen.findByText("Claude route fixture"));
-      await waitFor(()=>expect(client.getQueryData<CloudRelayStatus>(statusQueryKey)?.keys[0]?.clients?.[0]?.compatible).toBe(true));
+      await waitFor(() =>
+        expect(
+          client.getQueryData<CloudRelayStatus>(statusQueryKey)?.keys[0]
+            ?.clients?.[0]?.compatible,
+        ).toBe(true),
+      );
       expect(screen.getByRole("combobox")).toHaveValue("claude");
       expect(screen.queryByText(/保持 CR-Switch 运行/)).not.toBeInTheDocument();
     } finally {
