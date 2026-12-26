@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use serde::Deserialize;
 
@@ -30,7 +30,91 @@ pub(super) struct ModelParameters {
     pub(super) lite: Option<bool>,
 }
 
+/// Parameters are scoped to one authenticated model response. Never let an
+/// override for one key, protocol or account mutate another provider.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelDefaults(Arc<BTreeMap<String, Arc<ModelParameters>>>);
+
+impl ModelDefaults {
+    pub(super) fn from_models(models: &[super::compatibility::Model]) -> Self {
+        Self(Arc::new(
+            models
+                .iter()
+                .filter_map(|m| Some((m.id.clone(), m.remote_parameters.clone()?)))
+                .collect(),
+        ))
+    }
+
+    pub(super) fn lookup(&self, id: &str) -> Option<&ModelParameters> {
+        self.0.get(id).map(Arc::as_ref).or_else(|| lookup(id))
+    }
+}
+
 impl ModelParameters {
+    pub(super) fn remote(value: &serde_json::Value) -> Option<Arc<Self>> {
+        let row: Self = serde_json::from_value(value.clone()).ok()?;
+        let valid_list = |values: &[String], accepted: &[&str]| {
+            values.len() <= accepted.len()
+                && values
+                    .iter()
+                    .enumerate()
+                    .all(|(i, v)| accepted.contains(&v.as_str()) && !values[..i].contains(v))
+        };
+        if !(2..=100_000_000).contains(&row.context_window)
+            || row
+                .max_output_tokens
+                .is_some_and(|v| !(1..=100_000_000).contains(&v))
+            || row
+                .output_limit()
+                .is_some_and(|v| v == 0 || v >= row.context_window)
+            || row
+                .configured_output_tokens
+                .zip(row.max_output_tokens)
+                .is_some_and(|(v, limit)| v > limit)
+            || row.input_modalities.as_ref().is_some_and(|values| {
+                !values.iter().any(|v| v == "text")
+                    || !valid_list(
+                        values,
+                        &[
+                            "text",
+                            "image",
+                            "audio",
+                            "video",
+                            "pdf",
+                            "file",
+                            "office",
+                            "opendocument",
+                        ],
+                    )
+            })
+            || !valid_list(
+                &row.reasoning_efforts,
+                &["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+            )
+            || row
+                .effort_protocols
+                .iter()
+                .enumerate()
+                .any(|(i, v)| row.effort_protocols[..i].contains(v))
+            || row
+                .default_reasoning_effort
+                .as_ref()
+                .is_some_and(|v| !row.reasoning_efforts.contains(v))
+            || (row.reasoning == Some(false)
+                && (!row.reasoning_efforts.is_empty()
+                    || !row.effort_protocols.is_empty()
+                    || row.always_thinking == Some(true)
+                    || row.adaptive_thinking == Some(true)
+                    || row.can_disable_thinking == Some(true)))
+            || (row.always_thinking == Some(true)
+                && (row.can_disable_thinking == Some(true)
+                    || row.reasoning_efforts.iter().any(|v| v == "none")))
+        {
+            return None;
+        }
+        Some(Arc::new(row))
+    }
+
     pub(super) fn output_limit(&self) -> Option<u64> {
         self.configured_output_tokens.or(self.max_output_tokens)
     }

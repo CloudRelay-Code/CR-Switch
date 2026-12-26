@@ -119,7 +119,7 @@ fn source_projection(
         app,
         &catalog,
         key,
-        cached.as_ref().map(|entry| &entry.models),
+        cached.as_ref(),
         kind == PlacementKind::Route,
         Some(saved),
     );
@@ -809,8 +809,12 @@ pub(crate) fn save_from_editor(
 }
 
 fn rebase_model_defaults(app: &AppType, source: &mut Provider, effective: &Provider) -> bool {
+    let defaults = managed_meta(source)
+        .map(|meta| meta.model_defaults.clone())
+        .unwrap_or_default();
     if *app == AppType::Copilot {
         return model_projection::fit_copilot_output_defaults(
+            &defaults,
             &mut source.settings_config,
             &effective.settings_config,
         );
@@ -823,7 +827,11 @@ fn rebase_model_defaults(app: &AppType, source: &mut Provider, effective: &Provi
         return previous
             .filter(|id| Some(id) != effective.native_model.as_ref())
             .is_some_and(|id| {
-                model_projection::clear_codebuddy_model_defaults(&mut source.settings_config, &id)
+                model_projection::clear_codebuddy_model_defaults(
+                    &defaults,
+                    &mut source.settings_config,
+                    &id,
+                )
             });
     }
     let Some((from, to)) = original
@@ -835,6 +843,7 @@ fn rebase_model_defaults(app: &AppType, source: &mut Provider, effective: &Provi
     };
     let platform = original.platform.clone();
     model_projection::refresh_protocol_defaults(
+        &defaults,
         app,
         &mut source.settings_config,
         platform.as_deref(),

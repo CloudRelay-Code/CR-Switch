@@ -166,6 +166,8 @@ pub(crate) struct Model {
     pub(crate) label: String,
     // Only missing or null metadata allows the platform fallback.
     advertised_protocols: Option<Vec<Protocol>>,
+    pub(super) remote_parameters: Option<std::sync::Arc<super::model_parameters::ModelParameters>>,
+    pub(super) managed_catalog: bool,
 }
 
 fn advertised_protocol(delimiter: &str) -> Option<Protocol> {
@@ -188,6 +190,7 @@ pub(crate) fn parse_models(body: &Value) -> Vec<Model> {
     else {
         return Vec::new();
     };
+    let managed_catalog = body.get("crs_version").and_then(Value::as_u64) == Some(1);
     let mut seen = HashSet::new();
     entries
         .iter()
@@ -257,17 +260,35 @@ pub(crate) fn parse_models(body: &Value) -> Vec<Model> {
                 .and_then(Value::as_str)
                 .filter(|name| !name.is_empty())
                 .unwrap_or(id);
+            let mut advertised_protocols: Option<Vec<Protocol>> = endpoint_types.map(|_| {
+                capabilities
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter_map(advertised_protocol)
+                    .collect()
+            });
+            let mut remote_parameters = None;
+            if managed_catalog {
+                remote_parameters = entry
+                    .get("crs_parameters")
+                    .and_then(super::model_parameters::ModelParameters::remote);
+                if let Some(protocols) = entry.get("crs_protocols") {
+                    let mut allowed: Vec<Protocol> =
+                        serde_json::from_value(protocols.clone()).unwrap_or_default();
+                    // Site policy may narrow explicit upstream protocol metadata.
+                    if let Some(offered) = advertised_protocols {
+                        allowed.retain(|p| offered.contains(p));
+                    }
+                    advertised_protocols = Some(allowed);
+                }
+            }
             Some(Model {
                 id: id.to_string(),
                 label: label.to_string(),
-                advertised_protocols: endpoint_types.map(|_| {
-                    capabilities
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .filter_map(advertised_protocol)
-                        .collect()
-                }),
+                advertised_protocols,
+                remote_parameters,
+                managed_catalog,
             })
         })
         .collect()

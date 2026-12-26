@@ -4,6 +4,7 @@ mod catalog;
 mod console;
 mod credentials;
 mod model_parameters;
+pub(crate) use self::model_parameters::ModelDefaults;
 mod session;
 
 pub(crate) mod compatibility;
