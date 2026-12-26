@@ -7,6 +7,7 @@ import {
   useConsoleQuery,
   useCopy,
   type ConsoleProps,
+  type RelaySettings,
 } from "@/lib/api/relayConsole";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
@@ -35,6 +36,33 @@ interface Transfer {
 }
 
 export function MoreAffiliate({
+  status,
+  refresh,
+}: Pick<ConsoleProps, "status" | "refresh">) {
+  const t = useCopy();
+  const settings = useConsoleQuery<RelaySettings>(status, "/settings/public");
+  if (!settings.data) return <MoreQueryState query={settings} />;
+  if (!settings.data.affiliate_enabled) {
+    return (
+      <p className="cr-panel cr-muted">
+        {t("暂未开放邀请返利。", "Referrals are currently unavailable.")}
+      </p>
+    );
+  }
+  return (
+    <div className="cr-stack">
+      {settings.isError && <MoreQueryState query={settings} />}
+      <AffiliateDetails
+        key={`${status.account.id}:${status.generation}`}
+        status={status}
+        refresh={refresh}
+        settingsUnavailable={settings.isError}
+      />
+    </div>
+  );
+}
+
+function AffiliateDetails({
   status,
   refresh,
   settingsUnavailable,

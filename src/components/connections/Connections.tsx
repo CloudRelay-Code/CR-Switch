@@ -4,15 +4,20 @@ import {
   ArrowUp,
   ArrowUpRight,
   ArrowRightToLine,
+  BookOpen,
   Network,
   ChartNoAxesColumn,
   ChevronRight,
   CircleAlert,
+  ExternalLink,
+  Headset,
   LoaderCircle,
   RefreshCw,
   Settings,
   SlidersHorizontal,
   UserRound,
+  UserRoundPlus,
+  Wallet,
   Wifi,
   X,
 } from "lucide-react";
@@ -20,12 +25,17 @@ import { WindowControlsContext } from "@/components/shell/AppPageHeader";
 import { useUsageTrends } from "@/lib/query/usage";
 import type { AppId } from "@/lib/api/types";
 import type { CloudRelayStatus } from "@/lib/api/cloudrelay";
+import { settingsApi } from "@/lib/api/settings";
+import { USER_GUIDE_URL } from "@/lib/crSwitch";
 import {
+  credits,
   hasConsole,
   useConsoleQuery,
   useCopy,
+  type RelayProfile,
   type RelaySettings,
 } from "@/lib/api/relayConsole";
+import { toast } from "@/lib/toast";
 import { DRAG_REGION_ATTR, DRAG_REGION_STYLE } from "@/lib/platform";
 import type { Provider, VisibleApps } from "@/types";
 import type { Client } from "./routes";
@@ -34,9 +44,11 @@ import { useRoutes } from "./useRoutes";
 import { ProxyGroups } from "./ProxyGroups";
 import { usePerformance } from "./usePerformance";
 import type { MetricOrder } from "./performance";
+import type { BillingPage } from "./Billing";
 import "./connections.css";
 
 const Billing = lazy(() => import("./Billing"));
+const Documentation = lazy(() => import("./Documentation"));
 const Preferences = lazy(() => import("./Preferences"));
 
 export type UsageTarget =
@@ -57,7 +69,72 @@ export interface ConnectionsProps {
   ) => void;
 }
 
-type Page = "proxy" | "billing" | "settings";
+type Page = "proxy" | BillingPage | "settings" | "docs";
+
+function HelpLinks({
+  page,
+  navigate,
+}: {
+  page: Page;
+  navigate: (page: "docs" | "support") => void;
+}) {
+  const c = useCopy();
+  const docs = c("文档", "Docs");
+  const support = c("客服", "Support");
+  return (
+    <div className="conn-help">
+      <button
+        type="button"
+        onClick={() => navigate("docs")}
+        aria-label={docs}
+        aria-current={page === "docs" ? "page" : undefined}
+        title={docs}
+      >
+        <BookOpen size={18} strokeWidth={1.8} aria-hidden="true" />
+        <span>{docs}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => navigate("support")}
+        aria-label={support}
+        aria-current={page === "support" ? "page" : undefined}
+        title={c("客服工单", "Support tickets")}
+      >
+        <Headset size={18} strokeWidth={1.8} aria-hidden="true" />
+        <span>{support}</span>
+      </button>
+    </div>
+  );
+}
+
+function OpenWebGuide() {
+  const c = useCopy();
+  const label = c("在浏览器打开", "Open in browser");
+  async function open() {
+    try {
+      await settingsApi.openExternal(USER_GUIDE_URL);
+    } catch {
+      toast.error(
+        c(
+          "无法打开在线文档，请重试。",
+          "Could not open the online guide. Try again.",
+        ),
+      );
+    }
+  }
+  return (
+    <button
+      type="button"
+      className="conn-link conn-web-guide"
+      onClick={open}
+      aria-label={label}
+      title={label}
+    >
+      <ExternalLink size={16} aria-hidden="true" />
+      <span>{label}</span>
+    </button>
+  );
+}
 
 function Today({ open }: { open: () => void }) {
   const c = useCopy();
@@ -122,6 +199,12 @@ export default function Connections(props: ConnectionsProps) {
   const identity = status?.account;
   const active = hasConsole(status) ? status : undefined;
   const settings = useConsoleQuery<RelaySettings>(active, "/settings/public");
+  const profile = useConsoleQuery<RelayProfile>(active, "/user/profile");
+  const balance = !active
+    ? undefined
+    : profile.isError || !Number.isFinite(profile.data?.balance)
+      ? "—"
+      : `${credits(profile.data?.balance, 6)} ✦`;
   const canPay =
     !!settings.data?.payment_enabled && !settings.data.payment_balance_disabled;
   const routes = useRoutes(props);
@@ -135,20 +218,40 @@ export default function Connections(props: ConnectionsProps) {
     : c("刷新线路", "Refresh routes");
   const sections = [
     ["proxy", Wifi, c("代理", "Proxy")],
-    ["billing", ChartNoAxesColumn, c("用量与账单", "Usage & billing")],
+    [
+      "billing",
+      ChartNoAxesColumn,
+      c("用量与账单", "Usage & billing"),
+      c("用量", "Usage"),
+    ],
+    ["wallet", Wallet, c("钱包余额", "Wallet balance"), c("钱包", "Wallet")],
+    [
+      "invite",
+      UserRoundPlus,
+      c("邀请好友", "Invite friends"),
+      c("邀请", "Invite"),
+    ],
     ["settings", Settings, c("设置", "Settings")],
   ] as const;
-  const title =
-    page === "proxy"
-      ? c("代理组", "Proxy groups")
-      : sections.find(([id]) => id === page)?.[2];
+  const title = {
+    proxy: c("代理组", "Proxy groups"),
+    docs: c("文档", "Docs"),
+    support: c("客服", "Support"),
+  };
 
   function navigate(next: Page, pay = false, target?: UsageTarget) {
     setUsageTarget(target);
     if (next === "billing") setBillingVisit((value) => value + 1);
     setWallet(pay);
     setPage(next);
+    if (
+      !identity &&
+      (next === "invite" || next === "wallet" || next === "support")
+    ) {
+      onLogin();
+    }
   }
+  const helpLinks = <HelpLinks page={page} navigate={navigate} />;
   return (
     <div className="connections">
       <aside className="conn-side">
@@ -157,22 +260,34 @@ export default function Connections(props: ConnectionsProps) {
           <span>CR-Switch</span>
         </div>
         <nav aria-label={c("主导航", "Main navigation")}>
-          {sections.map(([id, Icon, label]) => (
+          {sections.map(([id, Icon, label, shortLabel]) => (
             <button
               type="button"
               key={id}
               onClick={() => navigate(id)}
               aria-label={label}
-              title={label}
+              aria-describedby={
+                id === "wallet" && balance ? "conn-balance" : undefined
+              }
+              title={
+                id === "wallet" && balance ? `${label} · ${balance}` : label
+              }
               aria-current={page === id ? "page" : undefined}
             >
-              <Icon size={20} strokeWidth={1.85} />
-              <span>{label}</span>
+              <Icon size={20} strokeWidth={1.85} aria-hidden="true" />
+              <span className="conn-nav-label">
+                {label}
+                {id === "wallet" && balance && (
+                  <small id="conn-balance">{balance}</small>
+                )}
+              </span>
+              <span className="conn-nav-short">{shortLabel ?? label}</span>
             </button>
           ))}
         </nav>
         <div className="conn-side-bottom">
           <Today open={() => navigate("billing")} />
+          {helpLinks}
           <button
             className="conn-advanced"
             disabled={routes.busy}
@@ -206,7 +321,12 @@ export default function Connections(props: ConnectionsProps) {
       </aside>
       <div className="conn-body">
         <header className="conn-top" {...drag} style={DRAG_REGION_STYLE}>
-          <h1>{title}</h1>
+          <h1>
+            {page === "proxy" || page === "docs" || page === "support"
+              ? title[page]
+              : sections.find(([id]) => id === page)?.[2]}
+          </h1>
+          {page === "docs" && <OpenWebGuide />}
           {page === "proxy" &&
             routes.groups.length > 0 &&
             (identity ||
@@ -303,9 +423,11 @@ export default function Connections(props: ConnectionsProps) {
                   routes={routes}
                 />
               )}
-              {page === "billing" && (
+              {page === "docs" && <Documentation />}
+              {page !== "proxy" && page !== "settings" && page !== "docs" && (
                 <Billing
                   key={billingVisit + "/" + (identity?.id ?? "")}
+                  page={page}
                   onReturnToRoutes={() => navigate("proxy")}
                   initialUsage={
                     usageTarget?.kind === "cloud" &&
@@ -323,7 +445,10 @@ export default function Connections(props: ConnectionsProps) {
                 />
               )}
               {page === "settings" && (
-                <Preferences {...props} switching={routes.busy} />
+                <>
+                  <Preferences {...props} switching={routes.busy} />
+                  <div className="conn-mobile-help">{helpLinks}</div>
+                </>
               )}
             </Suspense>
           </div>

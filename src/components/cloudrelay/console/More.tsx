@@ -33,10 +33,6 @@ interface Profile extends RelayProfile {
   }[];
 }
 
-interface Settings extends RelaySettings {
-  affiliate_enabled: boolean;
-}
-
 type Tab = "announcements" | "affiliate" | "profile";
 
 export function More(props: ConsoleProps) {
@@ -63,12 +59,6 @@ function MoreContent({ status, refresh, initialAction }: ConsoleProps) {
     ["affiliate", t("邀请返利", "Referrals")],
     ["profile", t("账户信息", "Account")],
   ];
-  const settings = useConsoleQuery<Settings>(
-    status,
-    "/settings/public",
-    undefined,
-    tab !== "announcements",
-  );
   return (
     <div className="cr-stack min-w-0">
       <div
@@ -88,24 +78,10 @@ function MoreContent({ status, refresh, initialAction }: ConsoleProps) {
         ))}
       </div>
       {tab === "announcements" && <Announcements status={status} />}
-      {tab === "affiliate" &&
-        (!settings.data ? (
-          <MoreQueryState query={settings} />
-        ) : settings.data.affiliate_enabled ? (
-          <>
-            {settings.isError && <MoreQueryState query={settings} />}
-            <MoreAffiliate
-              status={status}
-              refresh={refresh}
-              settingsUnavailable={settings.isError}
-            />
-          </>
-        ) : (
-          <p className="cr-panel cr-muted">
-            {t("暂未开放邀请返利。", "Referrals are currently unavailable.")}
-          </p>
-        ))}
-      {tab === "profile" && <Account status={status} settings={settings} />}
+      {tab === "affiliate" && (
+        <MoreAffiliate status={status} refresh={refresh} />
+      )}
+      {tab === "profile" && <Account status={status} />}
     </div>
   );
 }
@@ -227,14 +203,9 @@ function Announcements({ status }: Pick<ConsoleProps, "status">) {
   );
 }
 
-function Account({
-  status,
-  settings,
-}: {
-  status: ConsoleProps["status"];
-  settings: ReturnType<typeof useConsoleQuery<Settings>>;
-}) {
+function Account({ status }: Pick<ConsoleProps, "status">) {
   const t = useCopy();
+  const settings = useConsoleQuery<RelaySettings>(status, "/settings/public");
   const profile = useConsoleQuery<Profile>(status, "/user/profile");
   const user = profile.data;
   if (profile.isError || !user) return <MoreQueryState query={profile} />;

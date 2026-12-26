@@ -412,7 +412,7 @@ describe("App integration with MSW", () => {
       sidebar
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["代理", "用量与账单", "设置"]);
+    ).toEqual(["代理", "用量与账单", "钱包余额", "邀请好友", "设置"]);
     expect(screen.getByRole("button", { name: "同步线路" })).toBeEnabled();
     fireEvent.click(sidebar.getByRole("button", { name: "用量与账单" }));
     expect(
