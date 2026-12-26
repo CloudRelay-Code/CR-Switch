@@ -709,7 +709,13 @@ fn cloudrelay_new_models_inherit_parameters_and_keep_site_ids() {
         let expected = model_parameters::lookup(previous).unwrap();
         assert_eq!(model_parameters::lookup(id), Some(expected), "{id}");
         assert_eq!(expected.output_limit(), Some(128_000), "{id}");
-        let row = model_projection::codex_model(Some(platform), protocol, id, "Site");
+        let row = model_projection::codex_model(
+            &model_parameters::ModelDefaults::default(),
+            Some(platform),
+            protocol,
+            id,
+            "Site",
+        );
         assert_eq!(row["model"], id);
         assert_eq!(row["displayName"], "Site");
         assert_eq!(row["contextWindow"], 500_000, "{id}");
@@ -917,6 +923,7 @@ fn cloudrelay_table_defaults_follow_codebuddy_model_id_edits() {
         managed: true,
         generation: catalog.generation,
         reference: "fixture".into(),
+        group_id: key.group_id.clone(),
         obtained: Instant::now(),
         models: HashMap::from([("/v1/models".into(), Vec::new())]),
     };
