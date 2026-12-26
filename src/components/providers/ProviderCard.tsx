@@ -1,7 +1,7 @@
 import { neutralProviderLink } from "@/utils/providerLinks";
 import { resolveGeminiAuthKind } from "@/utils/providerMetaUtils";
 import { useMemo, useState, useEffect } from "react";
-import { GripVertical, ChevronDown, ChevronUp, Star } from "lucide-react";
+import { GripVertical, ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { QueryKey } from "@tanstack/react-query";
 import type {
@@ -97,7 +97,6 @@ interface ProviderCardProps {
   presentation: CardPresentation;
   /** 用来决定官方订阅 / OAuth 额度是否自动查询 */
   isCurrent: boolean;
-  recommended?: boolean;
   onEdit: (provider: Provider) => void;
   onDelete: (provider: Provider) => void;
   onConfigureUsage: (provider: Provider) => void;
@@ -259,7 +258,6 @@ export function ProviderCard({
   appId,
   presentation,
   isCurrent,
-  recommended,
   onEdit,
   onDelete,
   onConfigureUsage,
@@ -651,15 +649,6 @@ export function ProviderCard({
                     `${relayKey.usedByApps.length} 个应用共用`,
                     `Shared by ${relayKey.usedByApps.length} apps`,
                   )}
-                </span>
-              )}
-              {recommended && (
-                <span
-                  className="shrink-0 text-fg-3"
-                  title={t("cloudrelay.recommended")}
-                >
-                  <Star aria-hidden="true" className="size-3.5" />
-                  <span className="sr-only">{t("cloudrelay.recommended")}</span>
                 </span>
               )}
               {presentation.chips.map((chip) => (

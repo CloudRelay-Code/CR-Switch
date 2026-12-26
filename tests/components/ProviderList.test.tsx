@@ -173,6 +173,10 @@ function dropProvider(activeId: string, targetId: string) {
 }
 
 beforeEach(() => {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith("cc-switch.providers.showOthers."))
+      localStorage.removeItem(key);
+  }
   dragEndSpy.mockClear();
   useDragSortMock.mockReset();
   useSortableMock.mockReset();
@@ -350,7 +354,7 @@ describe("ProviderList Component", () => {
     };
   }
 
-  it("prioritizes only attached CloudRelay cards and updates their order", () => {
+  it("groups only eligible attached CloudRelay cards and updates their order", () => {
     const providers = [
       createProvider({ id: "ordinary" }),
       createProvider({
@@ -398,19 +402,24 @@ describe("ProviderList Component", () => {
       );
     };
 
+    expect(cardOrder()).toEqual(["cr-a", "cr-b"]);
+    expect(
+      screen.getByRole("heading", { name: /provider.recommendedFamily/ }),
+    ).toBeVisible();
+    const toggle = screen.getByRole("button", {
+      name: /provider.otherProviders/,
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(cardOrder()).toEqual([
-      "ordinary",
       "cr-a",
       "cr-b",
-      "cr-detached",
+      "ordinary",
       "cr-unmatched-1",
+      "cr-detached",
       "cr-unmatched-2",
     ]);
-    expect(lastProps("cr-a")?.recommended).toBe(true);
-    expect(lastProps("cr-b")?.recommended).toBe(true);
-    for (const id of ["ordinary", "cr-detached", "cr-unmatched-1"]) {
-      expect(lastProps(id)?.recommended).toBe(false);
-    }
     expect(handleDragEnd).not.toHaveBeenCalled();
 
     dropProvider("cr-a", "cr-unmatched-1");
@@ -426,14 +435,15 @@ describe("ProviderList Component", () => {
 
     refreshRecommendations(new Set(["cr-b"]));
     expect(cardOrder()).toEqual([
-      "ordinary",
       "cr-b",
+      "ordinary",
       "cr-unmatched-1",
-      "cr-detached",
       "cr-a",
+      "cr-detached",
       "cr-unmatched-2",
     ]);
-    expect(lastProps("cr-a")?.recommended).toBe(false);
+    fireEvent.click(toggle);
+    expect(cardOrder()).toEqual(["cr-b"]);
     refreshRecommendations(new Set());
     expect(cardOrder()).toEqual(providers.map(({ id }) => id));
 
@@ -447,6 +457,268 @@ describe("ProviderList Component", () => {
     );
     expect(cardOrder()).toEqual(["cr-a", "cr-unmatched-1"]);
     expect(handleDragEnd).not.toHaveBeenCalled();
+  });
+
+  it("keeps a selected cross-family provider visible exactly once, even after searching or collapsing", () => {
+    const providers = [
+      createProvider({
+        id: "claude",
+        meta: { cloudrelay: { platform: "anthropic" } },
+      }),
+      createProvider({
+        id: "other",
+        meta: { cloudrelay: { platform: "deepseek" } },
+      }),
+      createProvider({
+        id: "openai",
+        meta: { cloudrelay: { platform: "openai" } },
+      }),
+    ];
+    const handleDragEnd = vi.fn();
+    useDragSortMock.mockReturnValue({
+      sortedProviders: providers,
+      sensors: [],
+      handleDragEnd,
+    });
+    const props = {
+      ...baseProps,
+      appId: "claude" as const,
+      providers: Object.fromEntries(providers.map((p) => [p.id, p])),
+      recommendedProviderIds: new Set(["claude"]),
+    };
+    const mode = switchMode();
+    const { queryClient, rerender } = renderWithQueryClient(
+      <ProviderList {...props} switchMode={mode} />,
+    );
+    const toggle = () =>
+      screen.getByRole("button", { name: /provider.otherProviders/ });
+    expect(cardOrder()).toEqual(["claude"]);
+    expect(toggle()).toHaveTextContent("GPT");
+    expect(toggle()).toHaveTextContent("DeepSeek");
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByTestId("switch-openai"));
+    expect(mode.actions.switchDirect).toHaveBeenCalledWith(providers[2]);
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ProviderList {...props} switchMode={{ ...mode, directId: "openai" }} />
+      </QueryClientProvider>,
+    );
+    expect(cardOrder()).toEqual(["openai", "claude", "other"]);
+    fireEvent.click(toggle());
+    expect(cardOrder()).toEqual(["openai", "claude"]);
+    expect(screen.getByTestId("status-openai")).toHaveTextContent(
+      "providerCard.status.inUse",
+    );
+    expect(toggle()).not.toHaveTextContent("GPT");
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    const input = screen.getByRole("textbox", { name: "Search providers" });
+    fireEvent.change(input, { target: { value: "deepseek" } });
+    expect(cardOrder()).toEqual(["other"]);
+    expect(
+      screen.queryByRole("button", { name: /provider.otherProviders/ }),
+    ).toBeNull();
+    fireEvent.change(input, { target: { value: "" } });
+    expect(cardOrder()).toEqual(["openai", "claude"]);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(handleDragEnd).not.toHaveBeenCalled();
+  });
+
+  it("restores expansion per app across remounts, without changing the choice during search", () => {
+    const providers = [
+      createProvider({
+        id: "c",
+        meta: { cloudrelay: { platform: "anthropic" } },
+      }),
+      createProvider({ id: "g", meta: { cloudrelay: { platform: "openai" } } }),
+    ];
+    useDragSortMock.mockReturnValue({
+      sortedProviders: providers,
+      sensors: [],
+      handleDragEnd: vi.fn(),
+    });
+    const mount = (app: "claude" | "codex") =>
+      renderWithQueryClient(
+        <ProviderList
+          {...baseProps}
+          providers={{ c: providers[0], g: providers[1] }}
+          appId={app}
+          switchMode={switchMode()}
+          recommendedProviderIds={new Set([app === "claude" ? "c" : "g"])}
+        />,
+      );
+    const cc = mount("claude");
+    fireEvent.click(
+      screen.getByRole("button", { name: /provider.otherProviders/ }),
+    );
+    expect(cardOrder()).toEqual(["c", "g"]);
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Search providers" }),
+      { target: { value: "gpt" } },
+    );
+    expect(cardOrder()).toEqual(["g"]);
+    cc.unmount();
+    const codex = mount("codex");
+    expect(cardOrder()).toEqual(["g"]);
+    codex.unmount();
+    const back = mount("claude");
+    expect(cardOrder()).toEqual(["c", "g"]);
+    fireEvent.click(
+      screen.getByRole("button", { name: /provider.otherProviders/ }),
+    );
+    back.unmount();
+    mount("claude");
+    expect(cardOrder()).toEqual(["c"]);
+  });
+
+  it("keeps the whole list when no native matches and never groups a general-purpose app", async () => {
+    const providers = [
+      createProvider({ id: "g", meta: { cloudrelay: { platform: "openai" } } }),
+      createProvider({
+        id: "d",
+        meta: { cloudrelay: { platform: "deepseek" } },
+      }),
+    ];
+    useDragSortMock.mockReturnValue({
+      sortedProviders: providers,
+      sensors: [],
+      handleDragEnd: vi.fn(),
+    });
+    for (const app of ["claude", "pi"] as const) {
+      const view = renderWithQueryClient(
+        <ProviderList
+          {...baseProps}
+          appId={app}
+          providers={{ g: providers[0], d: providers[1] }}
+          switchMode={switchMode()}
+        />,
+      );
+      await screen.findByTestId("provider-card-g");
+      expect(cardOrder()).toEqual(["g", "d"]);
+      expect(
+        screen.queryByRole("button", { name: /provider.otherProviders/ }),
+      ).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("pins the active route and shows all other providers if no native one is available", () => {
+    const gpt = createProvider({
+      id: "g",
+      settingsConfig: { env: { ANTHROPIC_MODEL: "gpt-5" } },
+    });
+    const deepseek = createProvider({
+      id: "d",
+      settingsConfig: { env: { ANTHROPIC_MODEL: "deepseek-chat" } },
+    });
+    useDragSortMock.mockReturnValue({
+      sortedProviders: [gpt, deepseek],
+      sensors: [],
+      handleDragEnd: vi.fn(),
+    });
+    renderWithQueryClient(
+      <ProviderList
+        {...baseProps}
+        appId="claude"
+        providers={{ g: gpt, d: deepseek }}
+        switchMode={switchMode({
+          active: "route",
+          view: "route",
+          routeId: "d",
+        })}
+      />,
+    );
+    expect(cardOrder()).toEqual(["d", "g"]);
+    expect(
+      screen.queryByRole("button", { name: /provider.otherProviders/ }),
+    ).toBeNull();
+  });
+
+  it("detects local models without Relay and keeps the disclosure usable without storage", () => {
+    const providers = [
+      createProvider({
+        id: "claude",
+        settingsConfig: { env: { ANTHROPIC_MODEL: "claude-sonnet-4-6" } },
+      }),
+      createProvider({
+        id: "gpt",
+        settingsConfig: { env: { ANTHROPIC_MODEL: "gpt-5" } },
+      }),
+    ];
+    const block = () => {
+      throw new DOMException("Storage disabled", "SecurityError");
+    };
+    const read = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(block);
+    const write = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(block);
+    try {
+      useDragSortMock.mockReturnValue({
+        sortedProviders: providers,
+        sensors: [],
+        handleDragEnd: vi.fn(),
+      });
+      renderWithQueryClient(
+        <ProviderList
+          {...baseProps}
+          appId="claude"
+          providers={{ claude: providers[0], gpt: providers[1] }}
+          recommendedProviderIds={new Set()}
+          switchMode={switchMode()}
+        />,
+      );
+      expect(cardOrder()).toEqual(["claude"]);
+      const toggle = screen.getByRole("button", {
+        name: /provider.otherProviders/,
+      });
+      expect(toggle).toHaveTextContent("GPT");
+      fireEvent.click(toggle);
+      expect(cardOrder()).toEqual(["claude", "gpt"]);
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
+  it("does not fold or reshuffle stack members", () => {
+    const providers = ["default", "member1", "member2", "native", "extra"].map(
+      (id) => createProvider({ id, meta: { cloudrelay: {} } }),
+    );
+    useDragSortMock.mockReturnValue({
+      sortedProviders: providers,
+      sensors: [],
+      handleDragEnd: vi.fn(),
+    });
+    renderWithQueryClient(
+      <ProviderList
+        {...baseProps}
+        appId="claude"
+        providers={Object.fromEntries(providers.map((p) => [p.id, p]))}
+        recommendedProviderIds={new Set(["member2", "native"])}
+        switchMode={switchMode({
+          active: "stack",
+          view: "stack",
+          routeId: "default",
+          stackMembers: new Map([
+            ["member1", 1],
+            ["member2", 1],
+          ]),
+        })}
+      />,
+    );
+    expect(cardOrder()).toEqual(["default", "member1", "member2", "native"]);
+    fireEvent.click(
+      screen.getByRole("button", { name: /provider.otherProviders/ }),
+    );
+    expect(cardOrder()).toEqual([
+      "default",
+      "member1",
+      "member2",
+      "native",
+      "extra",
+    ]);
   });
 
   it("keeps failover priority and sorts only the candidates outside the queue", () => {
@@ -478,6 +750,10 @@ describe("ProviderList Component", () => {
       />,
     );
 
+    expect(cardOrder()).toEqual(["queue-ordinary", "queue-rec", "rest-rec"]);
+    fireEvent.click(
+      screen.getByRole("button", { name: /provider.otherProviders/ }),
+    );
     expect(cardOrder()).toEqual([
       "queue-ordinary",
       "queue-rec",
@@ -490,7 +766,9 @@ describe("ProviderList Component", () => {
     expect(lastProps("queue-rec")?.presentation.chips).toContainEqual(
       expect.objectContaining({ key: "priority", label: "P2" }),
     );
-    expect(lastProps("queue-rec")?.recommended).toBe(true);
+    expect(
+      screen.getAllByRole("heading", { name: /provider.recommendedFamily/ }),
+    ).toHaveLength(1);
     expect(handleDragEnd).not.toHaveBeenCalled();
     dropProvider("rest-rec", "queue-rec");
     expect(handleDragEnd).not.toHaveBeenCalled();
@@ -531,6 +809,18 @@ describe("ProviderList Component", () => {
       />,
     );
 
+    expect(cardOrder()).toEqual(["installed-rec", "available-rec"]);
+    const toggles = screen.getAllByRole("button", {
+      name: /provider.otherProviders/,
+    });
+    expect(toggles).toHaveLength(2);
+    fireEvent.click(toggles[0]);
+    expect(cardOrder()).toEqual([
+      "installed-rec",
+      "installed-ordinary",
+      "available-rec",
+    ]);
+    fireEvent.click(toggles[1]);
     expect(cardOrder()).toEqual([
       "installed-rec",
       "installed-ordinary",

@@ -87,6 +87,7 @@ export interface CardPresentation {
 export interface ProviderSection {
   key: string;
   title?: string;
+  readyTitle?: string;
   help?: { title: string; body: string };
   /** 标题后面一句常驻的灰字说明（DSH：Web 和 Desktop 共用这份列表） */
   note?: string;
