@@ -2301,3 +2301,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## CR-Code Gateway
+
+The installer includes a separately running CR-Code Gateway, derived from Niuma Happy Code. Its original license and attribution are installed as `cr-code/LICENSE` and `cr-code/NOTICE.md`. The source revision and archive digest are in `vendor/cr-code/source.json`.

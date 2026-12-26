@@ -43,6 +43,10 @@ verify_resources() {
     cmp LICENSE "$resources/LICENSE"
     cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
     test ! -e "$resources/gateway"
+    test -x "$resources/cr-code/cr-code"
+    cmp src-tauri/target/cr-code-bundle/source.json "$resources/cr-code/source.json"
+    cmp src-tauri/target/cr-code-bundle/LICENSE "$resources/cr-code/LICENSE"
+    cmp src-tauri/target/cr-code-bundle/NOTICE.md "$resources/cr-code/NOTICE.md"
     python3 scripts/packages/prepare_cursor_byok.py --check-installed "$resources/cursor-byok"
 }
 python3 scripts/packages/verify.py seed

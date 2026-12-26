@@ -8,8 +8,8 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000",
     "beforeDevCommand": "python3 scripts/packages/prepare_cursor_byok.py && pnpm run dev:renderer",
-    "beforeBuildCommand": "python3 scripts/packages/prepare_cursor_byok.py && pnpm run build:renderer",
-    "beforeBundleCommand": "python3 scripts/packages/prepare_cursor_byok.py --verify"
+    "beforeBuildCommand": "python3 scripts/packages/prepare_cursor_byok.py && python3 scripts/packages/prepare_gateway.py && pnpm run build:renderer",
+    "beforeBundleCommand": "python3 scripts/packages/prepare_cursor_byok.py --verify && python3 scripts/packages/prepare_gateway.py --verify"
   },
   "app": {
     "macOSPrivateApi": true,
@@ -43,7 +43,8 @@
     "resources": {
       "../LICENSE": "LICENSE",
       "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
-      "target/cursor-byok/": "cursor-byok/"
+      "target/cursor-byok/": "cursor-byok/",
+      "target/cr-code-bundle/": "cr-code/"
     },
     "targets": "all",
     "createUpdaterArtifacts": false,

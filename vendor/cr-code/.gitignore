@@ -1,0 +1,3 @@
+# The reproducible build requires the pinned source and its digest.
+!gateway-source.tar.gz
+!source.json

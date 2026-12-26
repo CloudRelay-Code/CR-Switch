@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Directory Id="CrsCodeDir" Name="cr-code">
+        <Component Id="CrsCodeFiles" Guid="E437AF7E-55A6-47A9-9A0C-C7777BCC18DF" Win64="yes">
+          <RegistryValue Root="HKCU" Key="Software\cloudrelay\CR-Switch" Name="CrCodeGateway"
+                         Type="integer" Value="1" KeyPath="yes" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cr-code-bundle\cr-code.exe" Checksum="yes" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cr-code-bundle\NOTICE.md" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cr-code-bundle\source.json" />
+          <File Source="$(sys.SOURCEFILEDIR)..\target\cr-code-bundle\LICENSE" />
+          <RemoveFolder Id="RemoveCrsCodeDir" On="uninstall" />
+        </Component>
+      </Directory>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

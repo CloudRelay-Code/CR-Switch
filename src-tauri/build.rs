@@ -4,7 +4,16 @@ fn main() {
     {
         desktop_helper_hashes();
     }
-    cursor_helper_resources();
+    helper_resources(
+        "target/cr-code-bundle",
+        "cr-code",
+        &["cr-code.exe", "LICENSE", "NOTICE.md", "source.json"],
+    );
+    helper_resources(
+        "target/cursor-byok",
+        "cursor-byok",
+        &["crs-cursor.exe", "THIRD_PARTY_NOTICES.md", "build.json"],
+    );
     tauri_build::build();
 
     // Windows: Embed Common Controls v6 manifest for test binaries
@@ -33,16 +42,15 @@ fn main() {
     }
 }
 
-// Tauri's beforeBuildCommand stages the Cursor helper in a private resource
+// Tauri's beforeBuildCommand stages the bundled helper in a private resource
 // directory. Plain cargo check/test and tauri dev run without it, so copy the
 // helper beside the executable only when the package hook already produced it.
-fn cursor_helper_resources() {
+fn helper_resources(source: &str, directory: &str, names: &[&str]) {
     use std::path::{Path, PathBuf};
 
-    let staged = Path::new("target/cursor-byok");
-    std::fs::create_dir_all(staged).expect("create Cursor helper resource directory");
+    let staged = Path::new(source);
+    std::fs::create_dir_all(staged).expect("create bundled helper resource directory");
     println!("cargo:rerun-if-changed={}", staged.display());
-    let names = ["crs-cursor.exe", "THIRD_PARTY_NOTICES.md", "build.json"];
     if !staged.join(names[0]).is_file() {
         return;
     }
@@ -56,10 +64,10 @@ fn cursor_helper_resources() {
         .ancestors()
         .nth(3)
         .expect("Cargo profile directory")
-        .join("cursor-byok");
-    std::fs::create_dir_all(&helper).expect("create Cursor helper directory by executable");
+        .join(directory);
+    std::fs::create_dir_all(&helper).expect("create bundled helper directory by executable");
     for name in names {
-        std::fs::copy(staged.join(name), helper.join(name)).expect("copy Cursor helper resource");
+        std::fs::copy(staged.join(name), helper.join(name)).expect("copy bundled helper resource");
     }
 }
 

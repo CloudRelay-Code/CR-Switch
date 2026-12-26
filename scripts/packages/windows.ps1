@@ -102,6 +102,8 @@ Copy-Item $msiFiles[0].FullName $msi
 $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'portable-stage')
 Copy-Item $exe $stage.FullName
 Copy-Item LICENSE,THIRD_PARTY_NOTICES.md -Destination $stage.FullName
+$codeBundle = (Get-Item -LiteralPath 'src-tauri/target/cr-code-bundle').FullName
+Copy-Item -LiteralPath $codeBundle -Destination (Join-Path $stage.FullName 'cr-code') -Recurse
 $cursorHelper = Join-Path $target 'cursor-byok'
 Copy-Item -LiteralPath $cursorHelper -Destination $stage.FullName -Recurse
 $cursorHash = (Get-FileHash -LiteralPath "$cursorHelper/crs-cursor.exe").Hash
@@ -110,6 +112,11 @@ $licenseHash = (Get-FileHash -LiteralPath LICENSE).Hash
 function Test-CrsResources([string]$path, [switch]$Fresh) {
     if ((Get-FileHash "$path/LICENSE").Hash -ne $licenseHash) { throw 'Installed license mismatch' }
     if ((Get-FileHash "$path/THIRD_PARTY_NOTICES.md").Hash -ne $noticeHash) { throw 'Installed third-party notices mismatch' }
+    foreach ($part in @('cr-code.exe', 'source.json', 'LICENSE', 'NOTICE.md')) {
+        if ((Get-FileHash -LiteralPath "$path/cr-code/$part").Hash -ne (Get-FileHash -LiteralPath "$codeBundle/$part").Hash) {
+            throw "CR-Code component mismatch: $part"
+        }
+    }
     if ($Fresh -and (Test-Path "$path/gateway")) { throw 'Obsolete gateway shipped in a CR-Switch package' }
 }
 function Assert-CursorHelper([string] $InstallDirectory) {
