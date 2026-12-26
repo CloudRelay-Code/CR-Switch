@@ -119,6 +119,7 @@ import {
   useToolUpdatesAvailable,
 } from "@/components/apps/useToolManagement";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
+import type { StartupErrorPayload } from "@/components/DatabaseUpgrade";
 import { SwitchModePanel } from "@/components/providers/mode/SwitchModePanel";
 import { proxyApi } from "@/lib/api/proxy";
 import type { AppMode, StartupAttachFailure } from "@/types/proxy";
@@ -130,6 +131,7 @@ import { Button } from "@/components/ui/button";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { HelpTip } from "@/components/ui/help-tip";
 import { PageTabs } from "@/components/ui/page-tabs";
+import { Notice, NoticeSlot } from "@/components/ui/notice";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -248,9 +250,10 @@ const getInitialApp = (): AppId => {
   return "claude";
 };
 
-function App() {
+function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const [databaseWarningDismissed, dismissDatabaseWarning] = useState(false);
 
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
@@ -2185,6 +2188,32 @@ function App() {
           id="content-area"
           className="relative isolate flex min-w-0 flex-1 flex-col overflow-hidden bg-app"
         >
+          {databaseWarning && !databaseWarningDismissed && (
+            <NoticeSlot className="mx-4 mt-3 shrink-0">
+              <Notice
+                tone="warning"
+                title={t("dbUpgrade.fallbackTitle")}
+                onDismiss={() => dismissDatabaseWarning(true)}
+                dismissLabel={t("common.close")}
+                actions={
+                  <Button
+                    size="compact"
+                    variant="outline"
+                    title={databaseWarning.path}
+                    onClick={() => {
+                      void invoke("open_startup_database_folder", {
+                        side: "original",
+                      }).catch(() => toast.error(t("dbUpgrade.actionError")));
+                    }}
+                  >
+                    {t("dbUpgrade.openOriginal")}
+                  </Button>
+                }
+              >
+                {t("dbUpgrade.fallbackDescription")}
+              </Notice>
+            </NoticeSlot>
+          )}
           {showEnvBanner && envConflicts.length > 0 && (
             <EnvWarningBanner
               conflicts={envConflicts}
@@ -2318,7 +2347,7 @@ function App() {
       />
 
       <DeepLinkImportDialog onBlockingChange={setDeepLinkBlocking} />
-      <FirstRunNoticeDialog />
+      {!databaseWarning && <FirstRunNoticeDialog />}
       <NewLayoutDialog />
       <WhatsNewNotice onBlockingChange={setStartupNoticeBlocking} />
       {groupEditorKey && cloudRelayStatus && groupEditor && (

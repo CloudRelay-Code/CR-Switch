@@ -323,20 +323,43 @@ try {
     const path = join(home, origin, "cc-switch.db");
     runFixture("seed-unknown", path);
     const before = hash(path);
-    await withDesktop(home, exe, async (evaluate) => {
-      const error = await evaluate(issue);
-      assert.equal(error.reason, "unsupported_schema");
-      assert.equal(error.db_version, 30);
-      assert.ok(
-        (await evaluate("document.body.innerText")).includes(path),
-        "Missing database path on the recovery page",
-      );
-    });
-    assert.equal(hash(path), before);
+    const verifyClients = sharedClientFiles(home);
+    const chosenPort = await localPort();
+    for (let launch = 1; launch <= 2; launch++) {
+      await withDesktop(home, exe, async (evaluate) => {
+        const invoke = (command, args = {}) =>
+          evaluate(
+            `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`,
+          );
+        const warning = await evaluate(issue);
+        assert.equal(warning.kind, "database_warning");
+        assert.equal(warning.reason, "unsupported_schema");
+        assert.equal(warning.db_version, 30);
+        assert.equal(warning.path, path);
+        await until(
+          () =>
+            evaluate(
+              `Array.from(document.querySelectorAll('#content-area button')).some(button => button.title === ${JSON.stringify(path)})`,
+            ),
+          "The warning and original folder action did not appear in the main app",
+        );
+        const config = await invoke("get_global_proxy_config");
+        if (launch === 1) {
+          config.listenPort = chosenPort;
+          await invoke("update_global_proxy_config", { config });
+        } else {
+          assert.equal(config.listenPort, chosenPort);
+        }
+        assert.ok(await invoke("get_providers", { app: "claude" }));
+      });
+      assert.equal(hash(path), before);
+      verifyClients();
+    }
     if (origin === ".cc-switch")
       assert.equal(existsSync(join(home, ".cr-switch", "cc-switch.db")), false);
     console.log(
-      origin + " unknown format displayed recovery and preserved the source",
+      origin +
+        " unknown format showed a warning, preserved the source and saved edits across launches",
     );
   }
   const restoreHome = join(root, "running-restore");

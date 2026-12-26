@@ -25,7 +25,14 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ message: showDialog }));
 vi.mock("@tauri-apps/plugin-process", () => ({ exit: exitApp }));
-vi.mock("@/App", () => ({ default: () => <div>normal app</div> }));
+vi.mock("@/App", () => ({
+  default: ({ databaseWarning }: { databaseWarning?: { path: string } }) => (
+    <div>
+      normal app
+      {databaseWarning && <span>{databaseWarning.path}</span>}
+    </div>
+  ),
+}));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
 vi.mock("@/lib/frontendLogger", () => ({
   installGlobalErrorHandlers: vi.fn(),
@@ -38,9 +45,10 @@ afterEach(async () => {
   root = undefined;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
-it("boots the database recovery window before settings or the normal app", async () => {
+async function renderStartup() {
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
     matches: false,
@@ -57,10 +65,34 @@ it("boots the database recovery window before settings or the normal app", async
   await act(async () => {
     await import("@/main");
   });
+}
+
+it("boots the database recovery window before settings or the normal app", async () => {
+  await renderStartup();
   expect(await screen.findByText("/sample/cc-switch.db")).toBeVisible();
   expect(showDialog).not.toHaveBeenCalled();
   expect(ipc.mock.calls.map(([c]) => c)).not.toContain("get_settings");
   expect(screen.queryByText("normal app")).toBeNull();
+}, 15000);
+
+it("renders the main app with an incompatible database warning", async () => {
+  vi.resetModules();
+  ipc.mockImplementation(async (command) => {
+    if (command === "get_init_error") {
+      return {
+        kind: "database_warning",
+        reason: "unsupported_schema",
+        path: "/sample/old/cc-switch.db",
+      };
+    }
+    return command === "get_settings" ? { language: "en" } : null;
+  });
+  await renderStartup();
+  expect(await screen.findByText("normal app")).toBeVisible();
+  expect(screen.getByText("/sample/old/cc-switch.db")).toBeVisible();
+  expect(showDialog).not.toHaveBeenCalled();
+  expect(exitApp).not.toHaveBeenCalled();
+  expect(ipc.mock.calls.map(([command]) => command)).toContain("get_settings");
 }, 15000);
 
 it("keeps the existing config.json error dialog and exits before app initialization", async () => {

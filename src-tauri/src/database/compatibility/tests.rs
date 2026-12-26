@@ -3,6 +3,12 @@ use crate::error::AppError;
 
 const RELEASE: &str = include_str!("../fixtures/upstream-4.0.46-v30.sql");
 const UPGRADED_TABLES: &str = include_str!("../fixtures/upgraded-v30-tables.sql");
+// CC Switch v4.0.51's v30 -> v31 migration.
+const QODER_MIGRATION: &str = "
+    ALTER TABLE mcp_servers ADD COLUMN \"enabled_qoder\" BOOLEAN NOT NULL DEFAULT 0;
+    ALTER TABLE skills ADD COLUMN \"enabled_qoder\" BOOLEAN NOT NULL DEFAULT 0;
+    PRAGMA user_version=31;
+";
 
 fn release_at_port(port: u16) -> rusqlite::Result<Connection> {
     let sql = RELEASE.replace(
@@ -36,6 +42,110 @@ fn schema_compat_accepts_release_and_crs_port_shapes() -> anyhow::Result<()> {
             SchemaDisposition::Compatible(SchemaAdapter::AntigravityProxyV1)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn schema_compat_accepts_fresh_v31_and_future_additions() -> anyhow::Result<()> {
+    let fresh_v31 = RELEASE
+        .replace(
+            "enabled_zcode BOOLEAN NOT NULL DEFAULT 0\n",
+            "enabled_zcode BOOLEAN NOT NULL DEFAULT 0,\n            enabled_qoder BOOLEAN NOT NULL DEFAULT 0\n",
+        )
+        .replace(
+            "enabled_zcode BOOLEAN NOT NULL DEFAULT 0,\n            enabled_hermes",
+            "enabled_zcode BOOLEAN NOT NULL DEFAULT 0,\n            enabled_qoder BOOLEAN NOT NULL DEFAULT 0,\n            enabled_hermes",
+        )
+        .replace("PRAGMA user_version=30", "PRAGMA user_version=31");
+    let fresh = Connection::open_in_memory()?;
+    fresh.execute_batch(&fresh_v31)?;
+    let compatible = SchemaDisposition::Compatible(SchemaAdapter::AntigravityProxyV1);
+    assert_eq!(classify_snapshot(&fresh)?, compatible);
+
+    for port in [15721, 15722] {
+        let db = release_at_port(port)?;
+        db.execute_batch("CREATE TABLE new_feature (id TEXT PRIMARY KEY, value TEXT);")?;
+        assert_eq!(classify_snapshot(&db)?, compatible, "independent v30 table");
+        db.execute_batch("PRAGMA user_version=32;")?;
+        assert_eq!(classify_snapshot(&db)?, compatible, "version-only change");
+        db.execute_batch(UPGRADED_TABLES)?;
+        db.execute_batch(QODER_MIGRATION)?;
+        assert_eq!(classify_snapshot(&db)?, compatible);
+        db.execute_batch(
+            "ALTER TABLE mcp_servers ADD COLUMN future_label TEXT DEFAULT 'Tools, v2';
+             ALTER TABLE skills ADD COLUMN enabled_future BOOLEAN NOT NULL DEFAULT 0;
+             ALTER TABLE proxy_request_logs ADD COLUMN request_compression TEXT;
+             CREATE TABLE future_preferences (id TEXT PRIMARY KEY, value TEXT);
+             CREATE INDEX future_preferences_value ON future_preferences(value);
+             CREATE INDEX mcp_servers_qoder ON mcp_servers(enabled_qoder);
+             PRAGMA user_version=99;",
+        )?;
+        assert_eq!(classify_snapshot(&db)?, compatible);
+    }
+    Ok(())
+}
+
+#[test]
+#[serial_test::serial]
+fn schema_compat_imports_and_preserves_v31() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let _env = crate::test_support::EnvVars::new().set("CC_SWITCH_TEST_HOME", home.path());
+    let source = home.path().join(".cc-switch");
+    std::fs::create_dir(&source)?;
+    let path = source.join("cc-switch.db");
+    let original = Connection::open(&path)?;
+    original.execute_batch(RELEASE)?;
+    original.execute_batch(UPGRADED_TABLES)?;
+    original.execute_batch(QODER_MIGRATION)?;
+    original.execute_batch(
+        "INSERT INTO mcp_servers(id,name,server_config,enabled_qoder)
+             VALUES ('m','Original MCP','{}',1);
+         INSERT INTO skills(id,name,directory,enabled_qoder)
+             VALUES ('s','Original skill','s',1);
+         CREATE TABLE future_preferences(key TEXT PRIMARY KEY, value TEXT);
+         INSERT INTO future_preferences VALUES ('profile','keep');",
+    )?;
+    let original_schema = schema_id(&original)?;
+    drop(original);
+    let original_bytes = std::fs::read(&path)?;
+
+    crate::cc_profile::prepare()?;
+    let db = Database::init()?;
+    assert!(db.schema_ownership().unwrap().defer_routes);
+    let mut server = db.get_all_mcp_servers()?.shift_remove("m").unwrap();
+    server.name = "Edited MCP".into();
+    db.save_mcp_server(&server)?;
+    let mut skill = db.get_installed_skill("s")?.unwrap();
+    skill.name = "Edited skill".into();
+    db.save_skill(&skill)?;
+
+    let sql = db.export_sql_string()?;
+    db.import_sql_string(&sql)?;
+    let backup = db.backup_database_file()?.unwrap();
+    db.restore_from_backup(backup.file_name().unwrap().to_str().unwrap())?;
+    drop(db);
+    let reopened = Database::init()?;
+    let live = reopened.conn.lock().unwrap();
+    assert_eq!(schema_id(&live)?, original_schema);
+    assert_eq!(Database::get_user_version(&live)?, 31);
+    for (table, name) in [("mcp_servers", "Edited MCP"), ("skills", "Edited skill")] {
+        assert_eq!(
+            live.query_row(
+                &format!("SELECT name, enabled_qoder FROM {table}"),
+                [],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
+            )?,
+            (name.into(), true),
+        );
+    }
+    assert_eq!(
+        live.query_row("SELECT value FROM future_preferences", [], |row| row
+            .get::<_, String>(0))?,
+        "keep",
+    );
+    assert_eq!(std::fs::read(&path)?, original_bytes);
+    assert!(!path.with_extension("db-wal").exists());
+    assert!(!path.with_extension("db-shm").exists());
     Ok(())
 }
 
@@ -123,15 +233,12 @@ fn schema_compat_opens_and_preserves_upgraded_v30() -> anyhow::Result<()> {
 fn schema_compat_rejects_unverified_shapes() -> anyhow::Result<()> {
     for change in [
         "ALTER TABLE settings ADD COLUMN surprising TEXT",
-        "ALTER TABLE skills ADD COLUMN surprising TEXT",
+        "ALTER TABLE skills ADD COLUMN surprising TEXT CHECK(surprising <> '')",
         "ALTER TABLE proxy_request_logs ADD COLUMN request_compression TEXT NOT NULL DEFAULT ''",
-        "CREATE TABLE surprise (id INTEGER)",
-        "CREATE INDEX more ON settings(value)",
         "DROP INDEX idx_providers_failover; CREATE INDEX idx_providers_failover ON providers(app_type DESC)",
         "DROP INDEX idx_providers_failover; CREATE INDEX idx_providers_failover ON providers(lower(app_type))",
         "CREATE TRIGGER more AFTER DELETE ON providers BEGIN SELECT 1; END",
         "CREATE VIEW more AS SELECT * FROM settings",
-        "PRAGMA user_version=31",
     ] {
         let db = release_at_port(15721)?;
         db.execute_batch(change)?;
@@ -150,6 +257,36 @@ fn schema_compat_rejects_unverified_shapes() -> anyhow::Result<()> {
         let db = Connection::open_in_memory()?;
         db.execute_batch(&sql)?;
         assert_eq!(classify_snapshot(&db)?, SchemaDisposition::Unsupported);
+    }
+    Ok(())
+}
+
+#[test]
+fn schema_compat_still_rejects_breaking_future_layouts() -> anyhow::Result<()> {
+    for change in [
+        "ALTER TABLE settings ADD COLUMN extra TEXT",
+        "ALTER TABLE skills DROP COLUMN enabled_zcode",
+        "ALTER TABLE skills ADD COLUMN required TEXT NOT NULL",
+        "ALTER TABLE skills ADD COLUMN rowid INTEGER",
+        "ALTER TABLE skills ADD COLUMN extra INTEGER CHECK(extra >= 0)",
+        "ALTER TABLE skills ADD COLUMN extra TEXT GENERATED ALWAYS AS (name)",
+        "CREATE TABLE future (id TEXT, FOREIGN KEY(id) REFERENCES skills(id) ON DELETE CASCADE)",
+        "CREATE TABLE future (id TEXT, extra TEXT GENERATED ALWAYS AS (id))",
+        "CREATE TRIGGER future AFTER DELETE ON skills BEGIN SELECT 1; END",
+        "CREATE VIEW future AS SELECT id FROM skills",
+        "CREATE UNIQUE INDEX future ON skills(name)",
+        "CREATE INDEX future ON skills(name) WHERE enabled_qoder",
+        "CREATE INDEX future ON skills(lower(name))",
+        "DROP TABLE prompts",
+    ] {
+        let db = release_at_port(15721)?;
+        db.execute_batch(QODER_MIGRATION)?;
+        db.execute_batch(change)?;
+        assert_eq!(
+            classify_snapshot(&db)?,
+            SchemaDisposition::Unsupported,
+            "{change}",
+        );
     }
     Ok(())
 }
@@ -189,8 +326,9 @@ fn schema_compat_signed_rules_only_allow_plain_query_indexes() -> anyhow::Result
         ("ALTER TABLE settings ADD COLUMN signed_column TEXT", false),
     ] {
         let db = release_at_port(15721)?;
-        db.execute_batch("PRAGMA user_version=31;")?;
+        db.execute_batch("PRAGMA user_version=31; DROP INDEX idx_stream_check_logs_provider;")?;
         db.execute_batch(change)?;
+        assert_eq!(classify_snapshot(&db)?, SchemaDisposition::Unsupported);
         let rules = super::super::compat_catalog::for_test(31, &schema_id(&db)?);
         assert_eq!(
             matches!(

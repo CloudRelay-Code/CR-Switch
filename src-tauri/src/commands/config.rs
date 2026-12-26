@@ -263,6 +263,7 @@ pub async fn open_app_config_folder(handle: AppHandle) -> Result<bool, String> {
 pub enum RecoveryFolder {
     Source,
     Target,
+    Original,
 }
 
 #[tauri::command]
@@ -278,10 +279,11 @@ fn recovery_directory(
     issue: &crate::init_status::InitErrorPayload,
     side: RecoveryFolder,
 ) -> Result<&std::path::Path, &'static str> {
-    if !issue.is_database_recovery() {
+    if !issue.is_database_recovery() && issue.kind.as_deref() != Some("database_warning") {
         return Err("No database recovery in progress");
     }
     let file = match side {
+        RecoveryFolder::Original => Some(issue.path.as_str()),
         RecoveryFolder::Source => issue.source_path.as_deref(),
         RecoveryFolder::Target => issue.target_path.as_deref().or_else(|| {
             (issue.kind.as_deref() == Some("db_version_too_new")).then_some(issue.path.as_str())
