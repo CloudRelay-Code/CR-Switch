@@ -1286,6 +1286,17 @@
       "about": "关于"
     },
     "mobileControl": {
+      "crCode": {
+        "title": "CR-Code 自动配对",
+        "signedOut": "在电脑和手机上登录同一云驿账号，即可从手机操作这台电脑的编程会话。",
+        "connecting": "正在连接云驿…",
+        "online": "已就绪。同账号的 CR-Code 可以连接并操作这台电脑的编程会话。",
+        "consent": "请重新登录云驿并授权控制台访问。",
+        "missing": "缺少 CR-Code 网关，请安装含网关的 CR-Switch 版本。",
+        "unavailable": "暂时无法连接，正在重试。",
+        "disabled": "已停止这台电脑上的 CR-Code 连接。",
+        "failed": "设置未保存，请重试。"
+      },
       "panelTitle": "微信连接与远程控制",
       "advanced": "微信高级设置",
       "account": "微信账号 ID",

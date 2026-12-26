@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CrCodePairing } from "./CrCodePairing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -86,6 +87,7 @@ export function MobileControlSection() {
 
   return (
     <div className="space-y-4">
+      <CrCodePairing />
       <iframe
         title={label("panelTitle")}
         src="./codex-mobile.html"

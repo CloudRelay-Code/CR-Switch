@@ -59,6 +59,7 @@ describe("Codex mobile control", () => {
 it("allows the packaged child to use the owning WebView only while it is mounted", async () => {
   const { unmount } = renderWithQueryClient(<MobileControlSection />);
   const frame = screen.getByTitle(key("panelTitle")) as HTMLIFrameElement;
+  await waitFor(() => expect(screen.getByRole("switch")).toBeEnabled());
   const connect = vi.fn();
   Object.assign(frame.contentWindow!, { __crsConnectMobilePage: connect });
   fireEvent.load(frame);
@@ -73,5 +74,27 @@ it("allows the packaged child to use the owning WebView only while it is mounted
   await expect(
     request("/remote-control", { action: "status" }),
   ).rejects.toThrow("页面已关闭");
-  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(
+    invoke.mock.calls.filter(([cmd]) => cmd === "codex_desktop_request"),
+  ).toHaveLength(1);
+});
+
+it("turns off same-account CR-Code access independently of Codex and Weixin", async () => {
+  let enabled = true;
+  invoke.mockImplementation(
+    async (command: string, args?: { enabled: boolean }) => {
+      if (command === "cr_code_set_enabled") enabled = !!args?.enabled;
+      return { enabled, phase: enabled ? "online" : "disabled" };
+    },
+  );
+  renderWithQueryClient(<MobileControlSection />);
+  const toggle = screen.getByRole("switch", { name: key("crCode.title") });
+  await waitFor(() => expect(toggle).toBeChecked());
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(invoke).toHaveBeenCalledWith("cr_code_set_enabled", {
+    enabled: false,
+  });
+  expect(screen.getByText(key("crCode.disabled"))).toBeVisible();
+  expect(screen.getByTitle(key("panelTitle"))).toBeVisible();
 });

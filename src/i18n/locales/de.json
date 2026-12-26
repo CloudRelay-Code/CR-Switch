@@ -1286,6 +1286,17 @@
       "about": "Über"
     },
     "mobileControl": {
+      "crCode": {
+        "title": "CR-Code automatisch koppeln",
+        "signedOut": "Auf beiden Geräten bei CloudRelay anmelden, um Sitzungen vom Handy aus zu steuern.",
+        "connecting": "Verbindung mit CloudRelay wird hergestellt…",
+        "online": "Bereit. CR-Code kann mit demselben Konto Sitzungen auf diesem Computer steuern.",
+        "consent": "Erneut bei CloudRelay anmelden und Konsolenzugriff erlauben.",
+        "missing": "Eine CR-Switch-Version mit CR-Code Gateway installieren.",
+        "unavailable": "Verbindung fehlgeschlagen. Neuer Versuch…",
+        "disabled": "CR-Code-Verbindungen zu diesem Computer sind aus.",
+        "failed": "Speichern fehlgeschlagen. Bitte erneut versuchen."
+      },
       "panelTitle": "Weixin-Verbindung und Fernsteuerung",
       "advanced": "Erweiterte Weixin-Einstellungen",
       "account": "Weixin-Konto-ID",

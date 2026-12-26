@@ -1286,6 +1286,17 @@
       "about": "정보"
     },
     "mobileControl": {
+      "crCode": {
+        "title": "CR-Code 자동 페어링",
+        "signedOut": "두 기기에서 같은 CloudRelay 계정으로 로그인하면 휴대폰으로 코딩 세션을 제어할 수 있습니다.",
+        "connecting": "CloudRelay에 연결 중…",
+        "online": "준비됨. 같은 계정의 CR-Code가 이 컴퓨터의 코딩 세션을 제어할 수 있습니다.",
+        "consent": "CloudRelay에 다시 로그인하고 콘솔 액세스를 허용하세요.",
+        "missing": "CR-Code Gateway가 포함된 CR-Switch를 설치하세요.",
+        "unavailable": "연결할 수 없습니다. 다시 시도 중…",
+        "disabled": "이 컴퓨터의 CR-Code 연결이 꺼져 있습니다.",
+        "failed": "설정을 저장하지 못했습니다. 다시 시도하세요."
+      },
       "panelTitle": "Weixin 연결 및 원격 제어",
       "advanced": "Weixin 고급 설정",
       "account": "Weixin 계정 ID",

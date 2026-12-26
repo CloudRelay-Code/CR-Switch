@@ -1286,6 +1286,17 @@
       "about": "About"
     },
     "mobileControl": {
+      "crCode": {
+        "title": "Pair CR-Code automatically",
+        "signedOut": "Sign in to CloudRelay on both devices to control coding sessions from your phone.",
+        "connecting": "Connecting to CloudRelay…",
+        "online": "Ready. CR-Code on your account can control coding sessions on this computer.",
+        "consent": "Sign in to CloudRelay again and allow console access.",
+        "missing": "Install a CR-Switch version that includes the CR-Code Gateway.",
+        "unavailable": "Unable to connect. Retrying…",
+        "disabled": "CR-Code connections to this computer are off.",
+        "failed": "Could not save this setting. Try again."
+      },
       "panelTitle": "Weixin connection and remote control",
       "advanced": "Advanced Weixin settings",
       "account": "Weixin account ID",

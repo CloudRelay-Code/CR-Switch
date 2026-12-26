@@ -1286,6 +1286,17 @@
       "about": "情報"
     },
     "mobileControl": {
+      "crCode": {
+        "title": "CR-Code を自動ペアリング",
+        "signedOut": "パソコンとスマホで同じ CloudRelay アカウントにログインすると、スマホから開発セッションを操作できます。",
+        "connecting": "CloudRelay に接続中…",
+        "online": "同じアカウントの CR-Code からこのパソコンの開発セッションを操作できます。",
+        "consent": "CloudRelay に再ログインしてコンソールへのアクセスを許可してください。",
+        "missing": "CR-Code Gateway を含む CR-Switch をインストールしてください。",
+        "unavailable": "接続できません。再試行中…",
+        "disabled": "このパソコンへの CR-Code 接続はオフです。",
+        "failed": "設定を保存できませんでした。再試行してください。"
+      },
       "panelTitle": "WeChat 接続とリモート操作",
       "advanced": "WeChat の詳細設定",
       "account": "WeChat アカウント ID",

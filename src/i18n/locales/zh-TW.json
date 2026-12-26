@@ -1286,6 +1286,17 @@
       "about": "關於"
     },
     "mobileControl": {
+      "crCode": {
+        "title": "CR-Code 自動配對",
+        "signedOut": "在電腦和手機登入同一雲驛帳號，即可從手機操作這台電腦的程式設計工作階段。",
+        "connecting": "正在連線到雲驛…",
+        "online": "已就緒。同帳號的 CR-Code 可連線並操作這台電腦的程式設計工作階段。",
+        "consent": "請重新登入雲驛並授權主控台存取。",
+        "missing": "缺少 CR-Code 閘道，請安裝含閘道的 CR-Switch 版本。",
+        "unavailable": "暫時無法連線，正在重試。",
+        "disabled": "已停止這台電腦上的 CR-Code 連線。",
+        "failed": "設定尚未儲存，請重試。"
+      },
       "panelTitle": "微信連線與遠端控制",
       "advanced": "微信進階設定",
       "account": "微信帳號 ID",

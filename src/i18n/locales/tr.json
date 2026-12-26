@@ -1286,6 +1286,17 @@
       "about": "Hakkında"
     },
     "mobileControl": {
+      "crCode": {
+        "title": "CR-Code ile otomatik eşleştir",
+        "signedOut": "Kodlama oturumlarını telefondan yönetmek için iki cihazda da aynı CloudRelay hesabıyla oturum açın.",
+        "connecting": "CloudRelay bağlantısı kuruluyor…",
+        "online": "Hazır. Aynı hesaptaki CR-Code bu bilgisayardaki oturumları yönetebilir.",
+        "consent": "CloudRelay oturumunu yeniden açın ve konsol erişimine izin verin.",
+        "missing": "CR-Code Gateway içeren bir CR-Switch sürümü kurun.",
+        "unavailable": "Bağlanılamadı. Yeniden deneniyor…",
+        "disabled": "Bu bilgisayara CR-Code bağlantıları kapalı.",
+        "failed": "Ayar kaydedilemedi. Tekrar deneyin."
+      },
       "panelTitle": "Weixin bağlantısı ve uzaktan denetim",
       "advanced": "Gelişmiş Weixin ayarları",
       "account": "Weixin hesap kimliği",
