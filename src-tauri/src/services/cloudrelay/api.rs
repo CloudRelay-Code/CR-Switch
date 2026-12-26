@@ -240,7 +240,11 @@ impl CloudRelayApi {
         } else {
             self.client.get(url).bearer_auth(key)
         };
-        self.json(request, RequestKind::Authorized).await
+        self.json(
+            request.header("X-CR-Switch-Catalog", "1"),
+            RequestKind::Authorized,
+        )
+        .await
     }
 
     pub(super) async fn capabilities(&self) -> Result<PublicCapabilities, CloudRelayError> {

@@ -53,6 +53,7 @@ fn keys() -> Json<Value> {
 }
 
 async fn models(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+    assert_eq!(headers.get("x-cr-switch-catalog").unwrap(), "1");
     let key = headers
         .get("x-goog-api-key")
         .and_then(|value| value.to_str().ok())
@@ -281,6 +282,8 @@ fn cloudrelay_cursor_projects_active_text_keys_and_identifies_gateway_only_upstr
     let cached = HashMap::from([(
         id.clone(),
         CachedModels {
+            managed: false,
+            generation: catalog.generation,
             reference: "fixture".into(),
             group_id: None,
             obtained: Instant::now(),
@@ -319,6 +322,8 @@ fn cloudrelay_cursor_projects_active_text_keys_and_identifies_gateway_only_upstr
     let response_cache = HashMap::from([(
         id.clone(),
         CachedModels {
+            managed: false,
+            generation: catalog.generation,
             reference: "fixture".into(),
             group_id: None,
             obtained: Instant::now(),
@@ -511,6 +516,60 @@ fn cloudrelay_compat_model_selection_falls_back_to_chat() {
         compatible_models(&AppType::OpenCode, &catalog, &key, None, false).unwrap_err(),
         Reason::ModelCatalogUnavailable
     );
+}
+
+#[test]
+fn cloudrelay_consumes_versioned_model_parameters_without_expanding_permissions() {
+    let key: CloudRelayKey = serde_json::from_value(json!({
+        "id":"1","name":"Test","platform":"openai","maskedKey":"****","status":"active"
+    }))
+    .unwrap();
+    let body = json!({"crs_version":1,"data":[
+        {"id":"future-v1","displayName":"Future","crs_protocols":["responses","chat"],
+         "supported_endpoint_types":["openai-responses"],
+         "crs_parameters":{"contextWindow":420000,"maxOutputTokens":80000,"configuredOutputTokens":32000,
+            "inputModalities":["text","image"],"reasoning":true,"reasoningEfforts":["low","high"],
+            "effortProtocols":["responses"],"defaultReasoningEffort":"low","toolCall":false}},
+        {"id":"gpt-5.4","crs_parameters":{"contextWindow":1000,"maxOutputTokens":1100}},
+        {"id":"invalid","crs_parameters":{"contextWindow":128000,"url":"untrusted"}}
+    ]});
+    let models = compatibility::parse_models(&body);
+    assert!(compatibility::match_model(
+        &AppType::Codex,
+        "openai",
+        Protocol::Responses,
+        &models[0]
+    ));
+    assert!(!compatibility::match_model(
+        &AppType::Cursor,
+        "openai",
+        Protocol::Chat,
+        &models[0]
+    ));
+    let build = |app: AppType| {
+        project(
+            &app,
+            "id",
+            &key,
+            "https://relay.example",
+            Protocol::Responses,
+            &models,
+        )
+        .settings_config
+    };
+    let codex = build(AppType::Codex);
+    let rows = &codex["modelCatalog"]["models"];
+    assert_eq!(rows[0]["contextWindow"], 420000);
+    assert_eq!(rows[0]["inputModalities"], json!(["text", "image"]));
+    assert_eq!(rows[0]["reasoningLevels"], json!(["low", "high"]));
+    assert_eq!(rows[0]["defaultReasoningLevel"], "low");
+    assert_eq!(rows[1]["contextWindow"], 500000);
+    assert!(rows[2].get("contextWindow").is_none());
+    let open = build(AppType::OpenCode);
+    assert_eq!(open["models"]["future-v1"]["limit"]["output"], 32000);
+    assert_eq!(open["models"]["future-v1"]["tool_call"], false);
+    let legacy = compatibility::parse_models(&json!({"data":body["data"]}));
+    assert!(legacy[0].remote_parameters.is_none());
 }
 
 #[test]
@@ -854,7 +913,26 @@ fn cloudrelay_table_defaults_follow_codebuddy_model_id_edits() {
         generation: 0,
         persistent: true,
     };
-    let empty_models = HashMap::from([("/v1/models".into(), Vec::new())]);
+    let mut empty_models = CachedModels {
+        managed: true,
+        generation: catalog.generation,
+        reference: "fixture".into(),
+        obtained: Instant::now(),
+        models: HashMap::from([("/v1/models".into(), Vec::new())]),
+    };
+    assert_eq!(
+        compatible_models_for_provider(
+            &app,
+            &catalog,
+            &key,
+            Some(&empty_models),
+            false,
+            Some(&effective)
+        )
+        .err(),
+        Some(Reason::NoCompatibleModel)
+    );
+    empty_models.managed = false;
     for cached in [None, Some(&empty_models)] {
         let selection =
             compatible_models_for_provider(&app, &catalog, &key, cached, false, Some(&effective))
@@ -979,6 +1057,8 @@ fn cloudrelay_sync_backfills_codex_and_claude_model_catalogs() {
     let models = HashMap::from([(
         id.clone(),
         CachedModels {
+            managed: false,
+            generation: catalog.generation,
             reference: "fixture-reference".into(),
             group_id: None,
             obtained: Instant::now(),
@@ -1754,7 +1834,62 @@ async fn check_table_sync_and_reapply(
         first_key_before.settings_config
     );
 
-    save_additive_edit(state, &app, &after_edit, synced, None);
+    // A site-managed catalog must bypass the five minute discovery cache on
+    // explicit sync, refresh this installed provider, and replay local edits.
+    *alternate_models.lock_recover() = Some(json!({"crs_version":1,"revision":9,"data":[
+        {"id":"gpt-5.4","crs_parameters":{"contextWindow":600000,"maxOutputTokens":64000}},
+        {"id":"gpt-fixture","crs_parameters":{"contextWindow":125000,"maxOutputTokens":21000}},
+        {"id":"future-v3","crs_parameters":{"contextWindow":200000,"maxOutputTokens":16000}}
+    ]}));
+    state.cloudrelay.sync_keys().await.unwrap();
+    reconcile(state).await.unwrap();
+    let remote = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    let live = additive_native_provider(&app, &id, &remote);
+    assert_eq!(live["models"][0]["contextWindow"], 300_000);
+    assert_eq!(live["models"][0]["maxTokens"], 64_000);
+    assert_eq!(live["models"][1]["contextWindow"], 125_000);
+    assert_eq!(live["models"][2]["id"], "future-v3");
+    let unrelated = state
+        .db
+        .get_provider_by_id(&first_id, &app)
+        .unwrap()
+        .unwrap();
+    assert_eq!(unrelated.settings_config, first_key_before.settings_config);
+    // A malformed response keeps the previous settings but disables fresh activation.
+    // A valid empty catalog must not revive a model from the user's edits.
+    for (body, reason) in [
+        (
+            json!({"crs_version":1,"data":"broken"}),
+            "modelCatalogUnavailable",
+        ),
+        (
+            json!({"crs_version":1,"revision":10,"data":[]}),
+            "noCompatibleModel",
+        ),
+    ] {
+        *alternate_models.lock_recover() = Some(body);
+        state.cloudrelay.sync_keys().await.unwrap();
+        reconcile(state).await.unwrap();
+        let held = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+        assert_eq!(
+            managed_meta(&held)
+                .unwrap()
+                .activation_disabled_reason
+                .as_deref(),
+            Some(reason)
+        );
+        assert_eq!(held.settings_config, remote.settings_config);
+        assert!(managed_meta(&held).unwrap().local_edits.is_some());
+    }
+    *alternate_models.lock_recover() = Some(json!({"crs_version":1,"revision":11,"data":[
+        {"id":"gpt-5.4","supported_endpoint_types":["openai-chat","openai-responses"]},
+        {"id":"gpt-fixture","supported_endpoint_types":["openai-chat","openai-responses"]}
+    ]}));
+    state.cloudrelay.sync_keys().await.unwrap();
+    reconcile(state).await.unwrap();
+    let restored = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert_eq!(restored.settings_config, after_edit.settings_config);
+    save_additive_edit(state, &app, &restored, synced, None);
     ProviderService::remove_from_live_config(state, app, &id).unwrap();
     check_copilot_saved_output_survives_window_reset(state, &id);
     check_codebuddy_saved_limit_survives_site_default_change(state, &id, alternate_models).await;

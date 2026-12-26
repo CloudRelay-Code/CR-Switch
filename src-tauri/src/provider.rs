@@ -768,6 +768,12 @@ pub struct ProviderMeta {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudRelayProviderMeta {
+    // Only used while deriving/editing a projection. The generated native
+    // settings are persisted, not the remote policy or the entire catalog.
+    #[serde(skip)]
+    pub(crate) model_defaults: crate::services::cloudrelay::ModelDefaults,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) catalog_fingerprint: Option<String>,
     /// 按客户端保存的模型及普通参数覆盖。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_edits: Option<CloudRelayLocalEdits>,

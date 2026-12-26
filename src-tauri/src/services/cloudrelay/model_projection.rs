@@ -1,9 +1,9 @@
-//! Maps bundled CloudRelay model parameters into each client's native config.
+//! Maps site and bundled CloudRelay model parameters into each client's native config.
 
 use serde_json::{json, Map, Value};
 
 use crate::app_config::AppType;
-use crate::services::cloudrelay::model_parameters::{lookup, ModelParameters};
+use crate::services::cloudrelay::model_parameters::{ModelDefaults, ModelParameters};
 
 use super::{CloudRelayKey, Protocol};
 
@@ -55,13 +55,16 @@ fn reasoning_map(p: &ModelParameters, protocol: Protocol, null_disables: bool) -
 }
 
 pub(super) fn codex_model(
+    defaults: &ModelDefaults,
     platform: Option<&str>,
     protocol: Protocol,
     id: &str,
     label: &str,
 ) -> Value {
     let mut row = json!({"model": id, "displayName": label});
-    let Some(p) = lookup(id) else { return row };
+    let Some(p) = defaults.lookup(id) else {
+        return row;
+    };
     row["contextWindow"] = json!(p.context_window);
     write_optional(&mut row, "inputModalities", input(p, TEXT_IMAGE));
     let mut levels: Vec<_> = p.efforts(protocol).iter().map(String::as_str).collect();
@@ -93,9 +96,17 @@ pub(super) fn codex_model(
     row
 }
 
-pub(super) fn keyed_model(app: &AppType, protocol: Protocol, id: &str, label: &str) -> Value {
+pub(super) fn keyed_model(
+    defaults: &ModelDefaults,
+    app: &AppType,
+    protocol: Protocol,
+    id: &str,
+    label: &str,
+) -> Value {
     let mut row = json!({"name": label});
-    let Some(p) = lookup(id) else { return row };
+    let Some(p) = defaults.lookup(id) else {
+        return row;
+    };
     row["limit"] = json!({"context": p.context_window});
     let output = if *app == AppType::OpenCode {
         Some(p.output_limit().unwrap_or(DEFAULT_OUTPUT))
@@ -147,13 +158,21 @@ pub(super) fn keyed_model(app: &AppType, protocol: Protocol, id: &str, label: &s
     row
 }
 
-pub(super) fn list_model(app: &AppType, protocol: Protocol, id: &str, label: &str) -> Value {
+pub(super) fn list_model(
+    defaults: &ModelDefaults,
+    app: &AppType,
+    protocol: Protocol,
+    id: &str,
+    label: &str,
+) -> Value {
     let mut row = json!({
         "id": id, "name": label, "input": ["text"],
         "contextWindow": DEFAULT_CONTEXT, "maxTokens": DEFAULT_OUTPUT, "reasoning": false,
         "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
     });
-    let Some(p) = lookup(id) else { return row };
+    let Some(p) = defaults.lookup(id) else {
+        return row;
+    };
     row["contextWindow"] = json!(p.context_window);
     write_optional(&mut row, "maxTokens", p.output_limit());
     write_optional(&mut row, "input", input(p, TEXT_IMAGE));
@@ -173,18 +192,25 @@ pub(super) fn list_model(app: &AppType, protocol: Protocol, id: &str, label: &st
     row
 }
 
-pub(super) fn hermes_model(id: &str, label: &str) -> Value {
-    let Some(p) = lookup(id) else {
-        return list_model(&AppType::Hermes, Protocol::Chat, id, label);
+pub(super) fn hermes_model(defaults: &ModelDefaults, id: &str, label: &str) -> Value {
+    let Some(p) = defaults.lookup(id) else {
+        return list_model(defaults, &AppType::Hermes, Protocol::Chat, id, label);
     };
     let mut row = json!({"id": id, "name": label, "context_length": p.context_window});
     write_optional(&mut row, "supports_vision", p.image_input());
     row
 }
 
-pub(super) fn kimi_model(protocol: Protocol, id: &str, label: &str) -> Value {
+pub(super) fn kimi_model(
+    defaults: &ModelDefaults,
+    protocol: Protocol,
+    id: &str,
+    label: &str,
+) -> Value {
     let mut row = json!({"model": id, "display_name": label, "max_context_size": DEFAULT_CONTEXT});
-    let Some(p) = lookup(id) else { return row };
+    let Some(p) = defaults.lookup(id) else {
+        return row;
+    };
     row["max_context_size"] = json!(p.context_window);
     let mut capabilities = Vec::new();
     if let Some(input) = &p.input_modalities {
@@ -245,8 +271,8 @@ pub(super) fn kimi_model(protocol: Protocol, id: &str, label: &str) -> Value {
     row
 }
 
-pub(super) fn buddy_model_fields(row: &mut Value, id: &str) {
-    let Some(p) = lookup(id) else { return };
+pub(super) fn buddy_model_fields(defaults: &ModelDefaults, row: &mut Value, id: &str) {
+    let Some(p) = defaults.lookup(id) else { return };
     row["maxInputTokens"] = json!(p.context_window);
     write_optional(row, "maxOutputTokens", p.output_limit());
     write_optional(row, "supportsImages", p.image_input());
@@ -254,12 +280,17 @@ pub(super) fn buddy_model_fields(row: &mut Value, id: &str) {
     write_optional(row, "supportsToolCall", p.tool_call);
 }
 
-pub(super) fn workbuddy_reasoning(row: &mut Value, key: &CloudRelayKey, id: &str) {
+pub(super) fn workbuddy_reasoning(
+    defaults: &ModelDefaults,
+    row: &mut Value,
+    key: &CloudRelayKey,
+    id: &str,
+) {
     // WorkBuddy writes raw Chat reasoning_effort values for these Moonshot models.
     if key.platform.as_deref() != Some("kimi") || !id.starts_with("kimi-k3") {
         return;
     }
-    let Some(p) = lookup(id) else { return };
+    let Some(p) = defaults.lookup(id) else { return };
     let levels = p.efforts(Protocol::Chat);
     let Some(default) = p
         .default_reasoning_effort
@@ -277,8 +308,8 @@ pub(super) fn workbuddy_reasoning(row: &mut Value, key: &CloudRelayKey, id: &str
     }
 }
 
-pub(super) fn copilot_model(id: &str, label: &str) -> Value {
-    let p = lookup(id);
+pub(super) fn copilot_model(defaults: &ModelDefaults, id: &str, label: &str) -> Value {
+    let p = defaults.lookup(id);
     json!({
         "id": id, "name": label,
         "maxContextWindowTokens": p.map_or(DEFAULT_CONTEXT, |p| p.context_window),
@@ -311,6 +342,7 @@ fn replace_generated(row: &mut Value, before: &Value, after: &Value) -> bool {
 }
 
 pub(super) fn refresh_protocol_defaults(
+    defaults: &ModelDefaults,
     app: &AppType,
     settings: &mut Value,
     platform: Option<&str>,
@@ -324,8 +356,8 @@ pub(super) fn refresh_protocol_defaults(
                 for (id, row) in models {
                     changed |= replace_generated(
                         row,
-                        &keyed_model(app, from, id, ""),
-                        &keyed_model(app, to, id, ""),
+                        &keyed_model(defaults, app, from, id, ""),
+                        &keyed_model(defaults, app, to, id, ""),
                     );
                 }
             }
@@ -334,8 +366,8 @@ pub(super) fn refresh_protocol_defaults(
             if let Some(models) = settings.get_mut("models").and_then(Value::as_object_mut) {
                 for row in models.values_mut() {
                     if let Some(id) = row.get("model").and_then(Value::as_str) {
-                        let before = kimi_model(from, id, "");
-                        let after = kimi_model(to, id, "");
+                        let before = kimi_model(defaults, from, id, "");
+                        let after = kimi_model(defaults, to, id, "");
                         changed |= replace_generated(row, &before, &after);
                     }
                 }
@@ -354,9 +386,9 @@ pub(super) fn refresh_protocol_defaults(
                     };
                     let generate = |protocol| {
                         if *app == AppType::Codex {
-                            codex_model(platform, protocol, id, "")
+                            codex_model(defaults, platform, protocol, id, "")
                         } else {
-                            list_model(app, protocol, id, "")
+                            list_model(defaults, app, protocol, id, "")
                         }
                     };
                     let before = generate(from);
@@ -370,14 +402,22 @@ pub(super) fn refresh_protocol_defaults(
     changed
 }
 
-pub(super) fn clear_codebuddy_model_defaults(settings: &mut Value, previous: &str) -> bool {
+pub(super) fn clear_codebuddy_model_defaults(
+    defaults: &ModelDefaults,
+    settings: &mut Value,
+    previous: &str,
+) -> bool {
     let mut before = json!({});
-    buddy_model_fields(&mut before, previous);
+    buddy_model_fields(defaults, &mut before, previous);
     // An ID typed into the editor may not have been returned by the site.
     replace_generated(settings, &before, &json!({}))
 }
 
-pub(super) fn fit_copilot_output_defaults(settings: &mut Value, effective: &Value) -> bool {
+pub(super) fn fit_copilot_output_defaults(
+    defaults: &ModelDefaults,
+    settings: &mut Value,
+    effective: &Value,
+) -> bool {
     let Some(effective_models) = effective.get("models").and_then(Value::as_array) else {
         return false;
     };
@@ -389,7 +429,7 @@ pub(super) fn fit_copilot_output_defaults(settings: &mut Value, effective: &Valu
         let Some(id) = row.get("id").and_then(Value::as_str) else {
             continue;
         };
-        let Some(parameters) = lookup(id) else {
+        let Some(parameters) = defaults.lookup(id) else {
             continue;
         };
         let configured_output = parameters.output_limit().unwrap_or(DEFAULT_OUTPUT);
