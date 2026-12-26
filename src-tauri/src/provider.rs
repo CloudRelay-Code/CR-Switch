@@ -775,6 +775,10 @@ pub struct CloudRelayProviderMeta {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) group_id: Option<String>,
+    /// Models advertised to this key, with the transport chosen for each.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) cursor_models:
+        std::collections::BTreeMap<String, crate::services::cloudrelay::compatibility::Protocol>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

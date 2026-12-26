@@ -39,6 +39,17 @@ pub(super) struct Seen {
     pub method: String,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Rejection {
+    Selection,
+    History,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Rejected {
+    reason: Rejection,
+}
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Empty {}
 #[derive(Deserialize)]
@@ -62,6 +73,9 @@ pub(super) enum Frame {
     },
     Seen {
         data: Seen,
+    },
+    Rejected {
+        data: Rejected,
     },
     Peer {
         id: u64,
@@ -364,6 +378,18 @@ pub(super) async fn serve(
                 }
                 if agent {
                     protocols.insert(protocol);
+                } else if protocol == "catalog" && data.method == "AvailableModels" {
+                    if let Some(progress) = progress {
+                        progress.catalog_requested();
+                    }
+                }
+            }
+            Frame::Rejected { data } if authorized_peer && !protocols.is_empty() => {
+                if let Some(progress) = progress {
+                    progress.rejected(match data.reason {
+                        Rejection::Selection => "cursorAgentSelection",
+                        Rejection::History => "cursorAgentHistory",
+                    });
                 }
             }
             Frame::Catalog { id, data: Empty {} } if authorized_peer => {
@@ -412,9 +438,10 @@ pub(super) async fn serve(
             Frame::Observation { data } if state.is_some() => {
                 // Different RPCs can be active concurrently. Only a recorded model
                 // invocation proves connection, and its own grant identifies the RPC.
+                let request_id = data.request_id.clone();
                 let protocol = helper.observe(data, &journal::path()).await?;
                 if let Some(progress) = progress {
-                    progress.publish("connected", Some(protocol.as_str()), None);
+                    progress.update("connected", Some(protocol.as_str()), None, Some(request_id));
                 }
             }
             Frame::EndTurn { data } if state.is_some() && journal::uuid(&data.turn) => {

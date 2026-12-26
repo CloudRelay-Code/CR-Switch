@@ -116,7 +116,13 @@ fn labels(
                 journal::label(raw, fallback)
             }
         };
-        let channel = safe(&card.name, "Channel");
+        let channel = safe(
+            providers::managed_meta(&card)
+                .and_then(|meta| meta.group_name.as_deref())
+                .filter(|group| !group.trim().is_empty())
+                .unwrap_or(&card.name),
+            "Channel",
+        );
         let model = safe(&row.model, "Model");
         for slot in &row.slot_ids {
             let name = if slot == "primary" {

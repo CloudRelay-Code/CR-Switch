@@ -206,7 +206,10 @@ fn cloudrelay_public_status_counts_only_local_key_placements() {
     for key in unknown.keys {
         assert!(key.provider_id.is_some());
         assert!(key.used_by_apps.is_none());
-        assert!(serde_json::to_value(key).unwrap().get("usedByApps").is_none());
+        assert!(serde_json::to_value(key)
+            .unwrap()
+            .get("usedByApps")
+            .is_none());
     }
 }
 
@@ -279,12 +282,22 @@ fn cloudrelay_cursor_projects_active_text_keys_and_identifies_gateway_only_upstr
         id.clone(),
         CachedModels {
             reference: "fixture".into(),
+            group_id: None,
             obtained: Instant::now(),
             models: by_endpoint,
         },
     )]);
     publish_catalog(&state, &catalog, &cached).unwrap();
     let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    let group = &managed_meta(&saved).unwrap().cursor_models;
+    assert_eq!(group.get("chat-text"), Some(&Protocol::Chat));
+    assert_eq!(group.get("responses-only"), Some(&Protocol::Responses));
+    assert!(!group.contains_key("image-only"));
+    let model_ids = crate::services::cursor_tools::agent_group_models(&state, &id).unwrap();
+    assert_eq!(
+        model_ids,
+        ["chat-text", "responses-only", "site-model-pending"]
+    );
     assert_eq!(
         saved.settings_config,
         json!({"connectionMode":"openai-compatible","baseUrl":"https://relay.example/v1","model":"chat-text","upstreamProtocol":"chat_completions"})
@@ -307,6 +320,7 @@ fn cloudrelay_cursor_projects_active_text_keys_and_identifies_gateway_only_upstr
         id.clone(),
         CachedModels {
             reference: "fixture".into(),
+            group_id: None,
             obtained: Instant::now(),
             models: HashMap::from([("/v1/models".into(), responses_catalog)]),
         },
@@ -314,6 +328,10 @@ fn cloudrelay_cursor_projects_active_text_keys_and_identifies_gateway_only_upstr
     publish_catalog(&state, &catalog, &response_cache).unwrap();
     let saved = state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
     assert_eq!(saved.settings_config["upstreamProtocol"], "responses");
+    assert_eq!(
+        crate::services::cursor_tools::agent_group_models(&state, &id).unwrap(),
+        ["responses-only"]
+    );
     assert_eq!(saved.settings_config["model"], "responses-only");
     let managed = managed_meta(&saved).unwrap();
     assert_eq!(managed.protocol, Some(Protocol::Responses));
@@ -919,6 +937,7 @@ fn cloudrelay_sync_backfills_codex_and_claude_model_catalogs() {
         id.clone(),
         CachedModels {
             reference: "fixture-reference".into(),
+            group_id: None,
             obtained: Instant::now(),
             models: HashMap::from([("/v1/models".into(), discovered)]),
         },

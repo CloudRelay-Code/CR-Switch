@@ -13,10 +13,14 @@ pub(crate) async fn cursor_agent_load(
 
 #[tauri::command]
 pub(crate) async fn cursor_agent_save(
+    app: AppHandle,
     state: State<'_, AppState>,
     profile: agent::Profile,
 ) -> Result<agent::Profile, String> {
     let state = state.inner().clone();
+    if let Some(id) = profile.group_provider() {
+        crate::services::cursor_tools::discover_agent_group(&app, &state, id).await;
+    }
     tokio::task::spawn_blocking(move || agent::save(&state, profile))
         .await
         .map_err(|_| "cursorAgentProfile")?

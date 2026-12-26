@@ -95,6 +95,7 @@ type ModelsByEndpoint = HashMap<String, Vec<Model>>;
 #[derive(Clone)]
 struct CachedModels {
     reference: String,
+    group_id: Option<String>,
     obtained: Instant,
     models: ModelsByEndpoint,
 }
@@ -161,6 +162,32 @@ fn compatible_models(
     } else {
         Reason::ModelCatalogUnavailable
     })
+}
+
+// A single key can serve both Chat and Responses. The card's default
+// transport cannot describe the entire group.
+fn cursor_group_models(
+    key: &CloudRelayKey,
+    catalog: &CloudRelayCatalog,
+    discovered: &ModelsByEndpoint,
+) -> BTreeMap<String, Protocol> {
+    let mut out = BTreeMap::new();
+    let Some(platform) = key.platform.as_deref() else {
+        return out;
+    };
+    let Ok(protocols) = key_protocols(&AppType::Cursor, catalog, key, true) else {
+        return out;
+    };
+    for protocol in protocols {
+        if let Some(models) = discovered.get(model_catalog_path(platform, protocol)) {
+            for model in models {
+                if compatibility::match_model(&AppType::Cursor, platform, protocol, model) {
+                    out.entry(model.id.clone()).or_insert(protocol);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn local_models(app: &AppType, provider: &Provider) -> Vec<Model> {
@@ -378,6 +405,7 @@ async fn discover_models(
     generation: u64,
     id: String,
     key_id: String,
+    group_id: Option<String>,
     paths: Vec<&'static str>,
 ) -> Option<(String, CachedModels)> {
     let credential = cloudrelay.key_for_model_catalog(generation, &key_id).ok()?;
@@ -388,7 +416,9 @@ async fn discover_models(
         .get(&id)
         .cloned();
     if let Some(old) = old.filter(|entry| {
-        entry.reference == credential.reference && entry.obtained.elapsed() < CATALOG_LIFETIME
+        entry.reference == credential.reference
+            && entry.group_id == group_id
+            && entry.obtained.elapsed() < CATALOG_LIFETIME
     }) {
         return Some((id, old));
     }
@@ -402,6 +432,7 @@ async fn discover_models(
         id,
         CachedModels {
             reference: credential.reference,
+            group_id,
             obtained: Instant::now(),
             models,
         },
@@ -440,6 +471,7 @@ pub(crate) async fn editor_models(
         catalog.generation,
         provider_id.into(),
         key.id.clone(),
+        key.group_id.clone(),
         catalog_paths(platform),
     )
     .await
@@ -496,6 +528,7 @@ pub(crate) async fn reconcile(state: &AppState) -> Result<(), AppError> {
                                 catalog.generation,
                                 card_id(origin, &account.id, &key.id),
                                 key.id.clone(),
+                                key.group_id.clone(),
                                 catalog_paths(platform),
                             )
                         })
@@ -1608,6 +1641,14 @@ fn publish_catalog(
                     provider.sort_index = previous.sort_index;
                     provider.created_at = previous.created_at;
                 }
+                if app == AppType::Cursor {
+                    if let (Some(meta), Some(discovered)) = (
+                        provider.meta.as_mut().and_then(|m| m.cloudrelay.as_mut()),
+                        models.get(id),
+                    ) {
+                        meta.cursor_models = cursor_group_models(key, catalog, &discovered.models);
+                    }
+                }
                 updates.push((app.clone(), provider));
             }
         }
@@ -1700,6 +1741,7 @@ fn retain_projection(previous: &Provider, key: Option<&CloudRelayKey>, reason: &
     }
     cloudrelay.detached = key.is_none();
     cloudrelay.activation_disabled_reason = Some(reason.into());
+    cloudrelay.cursor_models.clear();
     provider
 }
 

@@ -31,7 +31,10 @@ use uuid::Uuid;
 pub(crate) struct Status {
     phase: &'static str,
     protocol: Option<&'static str>,
+    catalog_requested: bool,
     code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_request_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     clients: Option<Vec<launch::Client>>,
 }
@@ -40,7 +43,9 @@ impl Status {
         Self {
             phase,
             protocol: None,
+            catalog_requested: false,
             code: None,
+            last_request_id: None,
             clients: None,
         }
     }
@@ -64,6 +69,10 @@ pub(crate) fn status() -> Status {
 pub(crate) fn save(state: &AppState, profile: Profile) -> Result<Profile, String> {
     let saved = profile::save(state, profile)?;
     let mut current = STATUS.write().unwrap_or_else(|e| e.into_inner());
+    // A successful turn for the old key is not evidence for the new group.
+    if matches!(current.1.phase, "waiting" | "connected") {
+        current.1 = Status::new("waiting");
+    }
     if matches!(
         current.1.code.as_deref(),
         Some("cursorAgentBinding" | "cursorAgentRevision")
@@ -91,21 +100,54 @@ struct Progress {
 }
 impl Progress {
     fn publish(&self, phase: &'static str, protocol: Option<&'static str>, code: Option<String>) {
+        self.update(phase, protocol, code, None);
+    }
+
+    fn update(
+        &self,
+        phase: &'static str,
+        protocol: Option<&'static str>,
+        code: Option<String>,
+        last_request_id: Option<String>,
+    ) {
         let mut current = STATUS.write().unwrap_or_else(|e| e.into_inner());
         if current.0 == self.generation {
             current.1 = Status {
                 phase,
                 protocol,
+                catalog_requested: current.1.catalog_requested
+                    && matches!(phase, "waiting" | "connected"),
                 code,
+                last_request_id,
                 clients: None,
             };
             self.state.send_replace(current.1.clone());
         }
     }
 
+    fn catalog_requested(&self) {
+        let mut current = STATUS.write().unwrap_or_else(|e| e.into_inner());
+        let status = &current.1;
+        if current.0 == self.generation && status.phase == "waiting" && !status.catalog_requested {
+            current.1.catalog_requested = true;
+            self.state.send_replace(current.1.clone());
+        }
+    }
+
+    fn rejected(&self, code: &'static str) {
+        if status().code.as_deref() != Some("cursorAgentBinding") {
+            self.publish("waiting", None, Some(code.into()));
+        }
+    }
+
     fn binding_error(&self) {
         let s = status();
-        self.publish(s.phase, s.protocol, Some("cursorAgentBinding".into()));
+        self.update(
+            s.phase,
+            s.protocol,
+            Some("cursorAgentBinding".into()),
+            s.last_request_id,
+        );
     }
 }
 
@@ -187,6 +229,29 @@ pub(crate) async fn shutdown() {
     }
 }
 
+// Never close an editor with unsaved work. Only wait after an explicit start,
+// before opening a port or creating any temporary certificate material.
+async fn wait_for_exit(
+    progress: &Progress,
+    running: impl Fn() -> Result<bool, String> + Send + Copy + 'static,
+) -> Result<bool, String> {
+    let mut waited = false;
+    while spawn_blocking(running)
+        .await
+        .map_err(|_| "cursorAgentLaunch")??
+    {
+        if !waited {
+            progress.publish("waitingForExit", None, None);
+            waited = true;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    if waited {
+        progress.publish("starting", None, None);
+    }
+    Ok(waited)
+}
+
 pub(crate) async fn start(
     app: tauri::AppHandle,
     state: AppState,
@@ -207,6 +272,18 @@ pub(crate) async fn start(
             biased;
             _ = &mut stop => return Ok(()),
             result = starting => result.map_err(|_| "cursorAgentLaunch")??,
+        };
+        let waited = tokio::select! {
+            biased;
+            _ = &mut stop => return Ok(()),
+            _ = tokio::time::sleep(Duration::from_secs(120)) => return Err("cursorAlreadyRunning".into()),
+            result = wait_for_exit(&progress, peer::running) => result?,
+        };
+        let client = if waited {
+            spawn_blocking(move || launch::choose(Some(&client.id)))
+                .await.map_err(|_| "cursorAgentLaunch")??
+        } else {
+            client
         };
         // Cleanup must stay within this generation. A detached blocking task could
         // otherwise remove certificates belonging to a later launch after cancellation.

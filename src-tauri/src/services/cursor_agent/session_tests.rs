@@ -84,7 +84,84 @@ async fn registration_is_exclusive_and_shutdown_waits_for_cleanup() {
 }
 
 #[tokio::test]
+#[serial_test::serial(cursor_agent_session)]
+async fn existing_editor_waits_for_normal_exit_and_can_be_canceled() {
+    let start = register(|progress, mut stop| async move {
+        tokio::select! {
+            _ = &mut stop => Ok(()),
+            _ = wait_for_exit(&progress, || Ok(true)) => panic!("still running"),
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(start.phase, "waitingForExit");
+    shutdown().await;
+    assert_eq!(status().phase, "stopped");
+
+    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    let start = register(|progress, stop| async move {
+        let waited = wait_for_exit(&progress, || {
+            Ok(RUNNING.swap(false, std::sync::atomic::Ordering::SeqCst))
+        })
+        .await?;
+        assert!(waited);
+        progress.publish("waiting", None, None);
+        let _ = stop.await;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(start.phase, "waitingForExit");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while status().phase != "waiting" {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap();
+    shutdown().await;
+}
+
+#[tokio::test]
+#[serial_test::serial(cursor_agent_session)]
+async fn catalog_and_rejection_do_not_confirm_model_usage() {
+    shutdown().await;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    register(|progress, stop| async move {
+        progress.publish("waiting", None, None);
+        let _ = tx.send(progress.clone());
+        let _ = stop.await;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let progress = rx.await.unwrap();
+    progress.catalog_requested();
+    assert_eq!(status().phase, "waiting");
+    assert!(status().catalog_requested);
+    assert_eq!(status().protocol, None);
+    progress.update("connected", Some("classic"), None, Some("old".into()));
+    progress.catalog_requested();
+    assert_eq!(status().phase, "connected");
+    progress.rejected("cursorAgentSelection");
+    assert_eq!(status().phase, "waiting");
+    assert_eq!(status().code.as_deref(), Some("cursorAgentSelection"));
+    assert!(status().last_request_id.is_none());
+    progress.binding_error();
+    progress.rejected("cursorAgentHistory");
+    assert_eq!(status().code.as_deref(), Some("cursorAgentBinding"));
+    drop(progress);
+    shutdown().await;
+}
+
+#[tokio::test]
 async fn control_frames_are_bounded_and_reject_unknown_payload_fields() {
+    for reason in ["selection", "history", "untrusted-text"] {
+        let data = format!("{{\"kind\":\"rejected\",\"data\":{{\"reason\":\"{reason}\"}}}}\n")
+            .into_bytes();
+        let frame = pipe::read_frame(&mut data.as_slice(), &mut Vec::new()).await;
+        assert_eq!(frame.is_ok(), reason != "untrusted-text");
+    }
     let mut bytes=br#"{"kind":"seen","data":{"protocol":"inference","method":"RunInference","body":"SENTINEL"}}
 "#.as_slice();
     assert!(pipe::read_frame(&mut bytes, &mut Vec::new()).await.is_err());
