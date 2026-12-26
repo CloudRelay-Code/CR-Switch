@@ -146,6 +146,7 @@
     }
     // 微信与远控轮询会重画分组。规则按父页面当前选择应用到新生成的节点。
     body.dataset.activeGroup = group;
+    if (mobileManager) body.scrollTop = 0;
   }
 
   function beginPage(name, sectionNav = {}) {
@@ -164,6 +165,7 @@
           .forEach((element) => resizeObserver.observe(element));
       }
     }
+    const restoreNavFocus = mobileManager && root.querySelector("nav")?.contains(document.activeElement);
     root.replaceChildren();
     root.dataset.page = name;
     positionPanel();
@@ -178,9 +180,11 @@
       nav.append(button);
     }
     root.append(nav);
+    if (restoreNavFocus) nav.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
     const body = document.createElement("article");
     body.setAttribute("role", "region");
     body.setAttribute("aria-label", labels[name]);
+    if (mobileManager) body.tabIndex = 0;
     if (sectionNav.groups?.length) {
       const buttons = document.createElement("div");
       buttons.className = "crs-groups";

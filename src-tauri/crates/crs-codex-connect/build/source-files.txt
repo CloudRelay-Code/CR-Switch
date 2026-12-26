@@ -1437,6 +1437,7 @@ src/App.tsx
 src/assets/icons/chatgpt.svg
 src/assets/icons/claude.svg
 src/assets/icons/cloudrelay-logo.png
+src/codex-mobile.css
 src/codex-mobile.html
 src/codex-mobile.ts
 src/components/AgyAccountQuotaFooter.tsx
