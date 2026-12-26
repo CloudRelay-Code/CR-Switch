@@ -52,6 +52,8 @@ struct Mock {
     group_only: AtomicBool,
     availability_missing: AtomicBool,
     browser_revocations: AtomicUsize,
+    browser_refreshes: AtomicUsize,
+    browser_expired: AtomicBool,
     first_key_group: AtomicUsize,
     group_updates: AtomicUsize,
 }
@@ -324,6 +326,10 @@ async fn browser_token(
     } else {
         assert_eq!(form["grant_type"], "refresh_token");
         assert_eq!(form["refresh_token"], "desktop-refresh");
+        mock.browser_refreshes.fetch_add(1, Ordering::SeqCst);
+        if mock.browser_expired.load(Ordering::SeqCst) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
     }
     let scope = if mock.console_enabled.load(Ordering::SeqCst) {
         "keys:export keys:group console:manage"
@@ -467,6 +473,244 @@ async fn cloudrelay_missing_keychain_keeps_session_in_memory() {
             .secret,
         "fixture-unredacted-key-1-1"
     );
+    assert!(!service.status().session_restorable);
+    fixture.vault.unavailable.store(false, Ordering::SeqCst);
+    service.sync_keys().await.unwrap();
+    assert!(service.status().session_restorable);
+    drop(service);
+    let restarted = fixture.service();
+    restarted.restore().await;
+    assert_eq!(restarted.status().phase, CloudRelayPhase::SignedIn);
+}
+
+async fn authorize_browser(service: &CloudRelayService) {
+    let flow = service.prepare_browser().await.unwrap();
+    let params: HashMap<_, _> = flow.url.query_pairs().into_owned().collect();
+    let callback = format!(
+        "{}?code=fixture-code&state={}",
+        params["redirect_uri"], params["state"]
+    );
+    let (result, response) = tokio::join!(service.complete_browser(flow), reqwest::get(callback));
+    assert!(response.unwrap().status().is_success());
+    result.unwrap();
+}
+
+#[tokio::test]
+async fn cloudrelay_quick_switch_survives_restart_and_isolates_grants_and_keys() {
+    let fixture = Fixture::new().await;
+    let first = fixture.service();
+    authorize_browser(&first).await;
+    let old = first.status().generation;
+    first.switch_account(old, None).await.unwrap();
+    let picker = first.status();
+    assert_eq!(picker.phase, CloudRelayPhase::SignedOut);
+    assert!(picker.account.is_none() && picker.keys.is_empty());
+    assert_eq!(picker.remembered_accounts[0].id, "1");
+    assert!(!picker.session_restorable);
+    let public = serde_json::to_string(&picker).unwrap();
+    assert!(!public.contains("refresh") && !public.contains("desktop-access"));
+    assert!(!fixture.disk().contains("desktop-refresh"));
+    assert_eq!(fixture.mock.browser_revocations.load(Ordering::SeqCst), 0);
+    fixture.mock.account.store(2, Ordering::SeqCst);
+    first
+        .login_password("other@example.test", "fixture-password")
+        .await
+        .unwrap();
+    assert_eq!(first.status().account.unwrap().id, "2");
+    drop(first);
+
+    let service = fixture.service();
+    service.restore().await;
+    let second = service.status();
+    assert_eq!(second.account.unwrap().id, "2");
+    assert_eq!(second.remembered_accounts[0].id, "1");
+    assert_eq!(fixture.mock.browser_refreshes.load(Ordering::SeqCst), 0);
+    fixture.mock.account.store(1, Ordering::SeqCst);
+    service
+        .switch_account(second.generation, Some("1"))
+        .await
+        .unwrap();
+    let current = service.status();
+    assert_eq!(current.phase, CloudRelayPhase::SignedIn);
+    assert_eq!(current.account.unwrap().id, "1");
+    assert!(!current.can_use_console);
+    assert_eq!(current.remembered_accounts[0].id, "2");
+    assert_eq!(fixture.mock.browser_refreshes.load(Ordering::SeqCst), 1);
+    assert!(service.key_for_activation(second.generation, "1").is_err());
+    assert_eq!(
+        service
+            .key_for_activation(current.generation, "1")
+            .unwrap()
+            .secret,
+        "fixture-unredacted-key-1-1"
+    );
+    assert_eq!(
+        service.switch_account(second.generation, Some("2")).await,
+        Err(CloudRelayError::StaleSession)
+    );
+    assert_eq!(
+        service
+            .switch_account(current.generation, Some("999"))
+            .await,
+        Err(CloudRelayError::StaleSession)
+    );
+    assert_eq!(service.status().account.unwrap().id, "1");
+
+    service.logout().await.unwrap();
+    assert_eq!(fixture.mock.browser_revocations.load(Ordering::SeqCst), 1);
+    drop(service);
+    let picker = fixture.service();
+    picker.restore().await;
+    assert_eq!(picker.status().phase, CloudRelayPhase::SignedOut);
+    assert_eq!(picker.status().remembered_accounts[0].id, "2");
+    assert_eq!(
+        picker
+            .switch_account(picker.status().generation, Some("1"))
+            .await,
+        Err(CloudRelayError::StaleSession)
+    );
+    fixture.mock.account.store(2, Ordering::SeqCst);
+    picker
+        .switch_account(picker.status().generation, Some("2"))
+        .await
+        .unwrap();
+    assert_eq!(picker.status().account.unwrap().id, "2");
+    assert!(picker.status().remembered_accounts.is_empty());
+}
+
+#[tokio::test]
+async fn cloudrelay_switch_only_commits_when_the_device_can_retain_the_account() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    authorize_browser(&service).await;
+    let current = service.status();
+    service.state().device_writable = false;
+    assert_eq!(
+        service.switch_account(current.generation, None).await,
+        Err(CloudRelayError::CredentialStoreUnavailable)
+    );
+    assert_eq!(service.status().account, current.account);
+    assert_eq!(service.status().generation, current.generation);
+    assert!(service.status().remembered_accounts.is_empty());
+    assert_eq!(fixture.mock.browser_revocations.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn cloudrelay_signing_out_after_memory_only_reauthorization_removes_old_login() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    authorize_browser(&service).await;
+    service
+        .switch_account(service.status().generation, None)
+        .await
+        .unwrap();
+    fixture.vault.unavailable.store(true, Ordering::SeqCst);
+    authorize_browser(&service).await;
+    assert!(!service.status().session_restorable);
+    service.logout().await.unwrap();
+    drop(service);
+    fixture.vault.unavailable.store(false, Ordering::SeqCst);
+    let restarted = fixture.service();
+    restarted.restore().await;
+    assert!(restarted.status().remembered_accounts.is_empty());
+    assert_eq!(restarted.status().phase, CloudRelayPhase::SignedOut);
+}
+
+#[tokio::test]
+async fn cloudrelay_forgetting_inactive_account_revokes_only_its_grant() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    authorize_browser(&service).await;
+    service
+        .switch_account(service.status().generation, None)
+        .await
+        .unwrap();
+    fixture.mock.account.store(2, Ordering::SeqCst);
+    service
+        .login_password("other@example.test", "fixture-password")
+        .await
+        .unwrap();
+    let current = service.status();
+    assert_eq!(
+        service.forget_account(current.generation, "2").await,
+        Err(CloudRelayError::StaleSession)
+    );
+    service
+        .forget_account(current.generation, "1")
+        .await
+        .unwrap();
+    assert_eq!(fixture.mock.browser_revocations.load(Ordering::SeqCst), 1);
+    assert_eq!(service.status().account.unwrap().id, "2");
+    assert_eq!(service.status().keys.len(), current.keys.len());
+    assert!(service.status().remembered_accounts.is_empty());
+    assert!(!fixture
+        .vault
+        .entries
+        .lock()
+        .unwrap()
+        .values()
+        .any(|v| v == "desktop-refresh"));
+}
+
+#[tokio::test]
+async fn cloudrelay_expired_quick_login_does_not_reopen_browser_or_expose_another_account() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    authorize_browser(&service).await;
+    service
+        .switch_account(service.status().generation, None)
+        .await
+        .unwrap();
+    fixture.mock.account.store(2, Ordering::SeqCst);
+    service
+        .login_password("other@example.test", "fixture-password")
+        .await
+        .unwrap();
+    fixture.mock.browser_expired.store(true, Ordering::SeqCst);
+    service
+        .switch_account(service.status().generation, Some("1"))
+        .await
+        .unwrap();
+    let expired = service.status();
+    assert_eq!(expired.phase, CloudRelayPhase::SignedOut);
+    assert_eq!(expired.error, Some(CloudRelayError::SessionExpired));
+    assert!(expired.account.is_none() && expired.keys.is_empty());
+    assert_eq!(expired.remembered_accounts.len(), 1);
+    assert_eq!(expired.remembered_accounts[0].id, "2");
+    service
+        .switch_account(expired.generation, Some("2"))
+        .await
+        .unwrap();
+    assert_eq!(service.status().account.unwrap().id, "2");
+}
+
+#[tokio::test]
+async fn cloudrelay_quick_login_rechecks_identity_and_removes_duplicate_authorizations() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    authorize_browser(&service).await;
+    service
+        .switch_account(service.status().generation, None)
+        .await
+        .unwrap();
+    authorize_browser(&service).await;
+    assert!(service.status().remembered_accounts.is_empty());
+    service
+        .switch_account(service.status().generation, None)
+        .await
+        .unwrap();
+    fixture.mock.account.store(9, Ordering::SeqCst);
+    service
+        .switch_account(service.status().generation, Some("1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        service.status().error,
+        Some(CloudRelayError::SessionExpired)
+    );
+    assert!(service.status().account.is_none());
+    assert!(service.status().keys.is_empty());
+    assert!(service.status().remembered_accounts.is_empty());
 }
 
 #[tokio::test]

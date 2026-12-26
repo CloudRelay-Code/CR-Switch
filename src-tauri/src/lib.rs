@@ -1621,6 +1621,8 @@ pub fn run() {
             commands::cloudrelay_sync_keys,
             commands::cloudrelay_list_key_groups,
             commands::cloudrelay_change_key_group,
+            commands::cloudrelay_switch_account,
+            commands::cloudrelay_forget_account,
             commands::cloudrelay_logout,
             commands::cloudrelay_copy_key,
             commands::cursor_agent_load,

@@ -98,6 +98,22 @@ function fixture() {
 }
 
 describe("CloudRelay account navigation", () => {
+  it("opens account switching separately from signing out in the console", async () => {
+    const { props } = fixture();
+    renderWithQueryClient(
+      <CloudRelayPage
+        {...props}
+        status={{ ...status, sessionRestorable: true }}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole("button", { name: "更多账户操作" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "切换账号" }));
+    expect(props.onLogin).toHaveBeenCalledOnce();
+    expect(props.onLogout).not.toHaveBeenCalled();
+  });
+
   it("keeps browser grants in the same compact key list without requesting new permissions", () => {
     const { requests, props } = fixture();
     renderWithQueryClient(

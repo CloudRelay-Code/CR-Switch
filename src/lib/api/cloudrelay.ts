@@ -53,6 +53,7 @@ export interface CloudRelayStatus {
     | "browserPending"
     | "offline";
   account?: { id: string; email: string } | null;
+  rememberedAccounts?: { id: string; email: string }[];
   keys: CloudRelayKey[];
   browserAvailable: boolean;
   passwordAvailable: boolean;
@@ -76,6 +77,7 @@ const errorKeys = new Set([
   "browserDenied",
   "browserTimedOut",
   "sessionExpired",
+  "refreshUncertain",
   "network",
   "rateLimited",
   "credentialStoreUnavailable",
@@ -117,6 +119,16 @@ export const cloudRelayApi = {
       { generation, keyId, groupId },
     ),
   logout: () => invoke<CloudRelayStatus>("cloudrelay_logout"),
+  switchAccount: (generation: number, accountId: string | null) =>
+    invoke<CloudRelayStatus>("cloudrelay_switch_account", {
+      generation,
+      accountId,
+    }),
+  forgetAccount: (generation: number, accountId: string) =>
+    invoke<CloudRelayStatus>("cloudrelay_forget_account", {
+      generation,
+      accountId,
+    }),
   copy: (generation: number, keyId: string, cursorProviderId?: string) =>
     invoke<void>("cloudrelay_copy_key", {
       generation,

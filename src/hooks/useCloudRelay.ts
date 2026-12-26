@@ -7,6 +7,7 @@ import { APP_IDS } from "@/config/appSpecs";
 
 const statusKey = ["cloudrelay", "status"] as const;
 const providersKey = ["providers"] as const;
+const recoveryDelays = [3_000, 15_000, 60_000];
 
 interface StatusRead {
   order: number;
@@ -249,6 +250,51 @@ export function useCloudRelay() {
     onSuccess: (next, command) => publish(next, command, true),
   });
 
+  // A failed initial restore is cached by the native service. Reading status
+  // again cannot resume it. Retry only a known network failure, never an
+  // uncertain token rotation or a grant that the user has signed out of.
+  const recovery = useRef({ revision: -1, attempt: 0 });
+  const recover = sync.mutate;
+  useEffect(() => {
+    if (
+      status?.phase !== "offline" ||
+      status.error !== "network" ||
+      !status.sessionRestorable
+    ) {
+      recovery.current.attempt = 0;
+      return;
+    }
+    const revision = status.sessionRevision ?? status.generation;
+    if (revision !== recovery.current.revision) {
+      recovery.current = { revision, attempt: 0 };
+    }
+    if (sync.isPending || status.syncing) return;
+    let started = false;
+    const retry = () => {
+      const current = latestStatus();
+      if (
+        started ||
+        !navigator.onLine ||
+        current?.phase !== "offline" ||
+        current.error !== "network" ||
+        !current.sessionRestorable ||
+        (current.sessionRevision ?? current.generation) !== revision
+      )
+        return;
+      started = true;
+      recovery.current.attempt += 1;
+      recover({ order: ++order.current, generation: current.generation });
+    };
+    const delay = recoveryDelays[recovery.current.attempt];
+    const timer =
+      delay === undefined ? undefined : window.setTimeout(retry, delay);
+    window.addEventListener("online", retry);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [latestStatus, recover, status, sync.isPending, sync.submittedAt]);
+
   useEffect(() => {
     let disposed = false;
     const unlisten = listen("cloudrelay-status-changed", () => {
@@ -323,6 +369,22 @@ export function useCloudRelay() {
       }
     },
     cancelLogin: () => run(cloudRelayApi.cancel),
+    switchAccount: async (generation: number, accountId: string | null) => {
+      const started = beginCommand();
+      const next = await cloudRelayApi.switchAccount(generation, accountId);
+      await publish(next, started, true);
+      if (accountId && next.phase === "signedOut" && next.error)
+        throw next.error;
+    },
+    forgetAccount: async (generation: number, accountId: string) => {
+      try {
+        await run(() => cloudRelayApi.forgetAccount(generation, accountId));
+      } catch (error) {
+        // Remote revocation can fail after the device has forgotten the grant.
+        void refreshStatus().catch(() => {});
+        throw error;
+      }
+    },
     synchronize: () => sync.mutateAsync(beginCommand()),
     changeKeyGroup: async (
       generation: number,

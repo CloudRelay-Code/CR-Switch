@@ -124,6 +124,7 @@ impl From<CloudRelayError> for crate::error::AppError {
 pub struct CloudRelayStatus {
     pub phase: CloudRelayPhase,
     pub account: Option<CloudRelayAccount>,
+    pub remembered_accounts: Vec<CloudRelayAccount>,
     pub keys: Vec<CloudRelayKey>,
     pub browser_available: bool,
     pub password_available: bool,
@@ -162,6 +163,10 @@ enum LoginKind {
 struct DeviceData {
     origin: String,
     saved_login: Option<SavedLogin>,
+    // Only saved_login can be restored automatically. Account switching keeps
+    // inactive refresh references here, never a second copy of their secrets.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    remembered_logins: Vec<SavedLogin>,
     snapshot: Option<Snapshot>,
     // References are journaled before writing the vault. Anything not referenced by
     // the committed catalog, a login, or an enabled placement can be removed.
@@ -393,6 +398,12 @@ impl CloudRelayService {
         CloudRelayStatus {
             phase: state.phase,
             account: catalog.account,
+            remembered_accounts: state
+                .device
+                .remembered_logins
+                .iter()
+                .map(|login| login.account.clone())
+                .collect(),
             keys: catalog.keys,
             browser_available: state.capabilities.browser,
             password_available: state.capabilities.password,
@@ -664,7 +675,7 @@ impl CloudRelayService {
         if let Some(snapshot) = &device.snapshot {
             referenced.extend(snapshot.keys.iter().map(|entry| entry.reference.clone()));
         }
-        if let Some(login) = &device.saved_login {
+        for login in device.saved_login.iter().chain(&device.remembered_logins) {
             referenced.insert(login.refresh_reference.clone());
         }
         let original_len = device.references.len();

@@ -337,8 +337,8 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
   ]);
 
   useEffect(() => {
-    if (cloudRelay.status?.account) setCloudRelayLoginOpen(false);
-  }, [cloudRelay.status?.account]);
+    if (cloudRelayAccountId) setCloudRelayLoginOpen(false);
+  }, [cloudRelayAccountId]);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("general");
   const [appConfigScrollTarget, setAppConfigScrollTarget] = useState<AppId>();
@@ -1893,6 +1893,7 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
                   status: cloudRelayStatus,
                   synchronize: cloudRelay.synchronize,
                   login: () => setCloudRelayLoginOpen(true),
+                  quickLogin: cloudRelay.switchAccount,
                   account: () => openPage("cloudrelay"),
                 }
               : undefined
@@ -2062,6 +2063,7 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
             statusUnavailable={!!cloudRelay.statusError}
             onRetryStatus={() => void cloudRelay.refreshStatus()}
             onLogin={() => setCloudRelayLoginOpen(true)}
+            onQuickLogin={cloudRelay.switchAccount}
             synchronize={cloudRelay.synchronize}
             onSync={() => void cloudRelay.synchronize().catch(showError)}
             onLogout={() => void cloudRelay.logout().catch(showError)}
@@ -2411,6 +2413,8 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
         onTotp={cloudRelay.verifyTotp}
         onBrowser={cloudRelay.loginBrowser}
         onCancel={cloudRelay.cancelLogin}
+        onSwitchAccount={cloudRelay.switchAccount}
+        onForgetAccount={cloudRelay.forgetAccount}
       />
       <CloudRelayRechargeDialog
         status={hasConsole(cloudRelayStatus) ? cloudRelayStatus : undefined}
