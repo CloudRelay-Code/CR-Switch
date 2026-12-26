@@ -392,6 +392,16 @@ impl CloudRelayService {
         self.state().notice_acknowledged = true;
     }
 
+    /// Only the current, authenticated session may advertise this computer.
+    pub(crate) fn pairing_session(&self) -> Option<(u64, String, bool)> {
+        if self.account_origin() != api::SITE {
+            return None;
+        }
+        let state = self.state();
+        let session = state.session.as_ref()?;
+        Some((state.revision, session.account.id.clone(), session.can_use_console))
+    }
+
     pub fn status(&self) -> CloudRelayStatus {
         let state = self.state();
         let catalog = state.catalog();
