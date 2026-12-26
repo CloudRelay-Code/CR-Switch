@@ -7,7 +7,8 @@ use uuid::Uuid;
 use super::api::{PasswordResponse, Tokens};
 use super::catalog::CloudRelayGroup;
 use super::{
-    CloudRelayAccount, CloudRelayError, CloudRelayPhase, CloudRelayService, LoginKind, State,
+    CloudRelayAccount, CloudRelayError, CloudRelayPhase, CloudRelayService, DeviceData, LoginKind,
+    State,
 };
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -16,6 +17,17 @@ pub(super) struct SavedLogin {
     pub(super) account: CloudRelayAccount,
     pub(super) kind: LoginKind,
     pub(super) refresh_reference: String,
+}
+
+impl DeviceData {
+    fn take_remembered(&mut self, account_id: &str) -> Result<SavedLogin, CloudRelayError> {
+        let index = self
+            .remembered_logins
+            .iter()
+            .position(|login| login.account.id == account_id)
+            .ok_or(CloudRelayError::StaleSession)?;
+        Ok(self.remembered_logins.remove(index))
+    }
 }
 
 pub(super) struct ActiveSession {
@@ -179,6 +191,95 @@ impl CloudRelayService {
         self.sync_current().await
     }
 
+    /// Select a remembered account, or leave the current account available for
+    /// quick sign-in while the user adds another one. Opening the picker is local
+    /// to the UI, so it never revokes or rotates the active grant.
+    pub(crate) async fn switch_account(
+        &self,
+        generation: u64,
+        account_id: Option<&str>,
+    ) -> Result<(), CloudRelayError> {
+        let gate = self.refresh_gate.lock().await;
+        let (revision, selected) = {
+            let mut state = self.state();
+            if !state.initialized
+                || state.generation != generation
+                || state.syncing
+                || !matches!(
+                    state.phase,
+                    CloudRelayPhase::SignedIn
+                        | CloudRelayPhase::SignedOut
+                        | CloudRelayPhase::Offline
+                )
+                || (state.device.saved_login.is_none()
+                    && (state.session.is_some() || account_id.is_none()))
+            {
+                return Err(CloudRelayError::StaleSession);
+            }
+            let mut device = state.device.clone();
+            let selected = account_id
+                .map(|id| device.take_remembered(id))
+                .transpose()?;
+            if let Some(previous) = device.saved_login.take() {
+                device.remembered_logins.insert(0, previous);
+            }
+            device.saved_login = selected.clone();
+            device.snapshot = None;
+            // Commit the switch before dropping a usable session. The new
+            // account must prove its identity before any keys become visible.
+            self.write_device(&mut state, device)?;
+            state.revision = state.revision.wrapping_add(1);
+            state.generation = state.generation.wrapping_add(1);
+            state.session = None;
+            state.memory_snapshot = None;
+            state.memory_keys.clear();
+            state.notice_acknowledged = true;
+            state.error = None;
+            state.phase = if selected.is_some() {
+                CloudRelayPhase::Checking
+            } else {
+                CloudRelayPhase::SignedOut
+            };
+            self.reap_unused(&mut state);
+            (state.revision, selected)
+        };
+        drop(gate);
+        if let Some(login) = selected {
+            // As in startup restore, the status carries the result, including
+            // offline or expired. The committed switch still needs projection.
+            let _ = self.restore_session(revision, login).await;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn forget_account(
+        &self,
+        generation: u64,
+        account_id: &str,
+    ) -> Result<(), CloudRelayError> {
+        let _gate = self.refresh_gate.lock().await;
+        let (login, token) = {
+            let mut state = self.state();
+            if state.generation != generation {
+                return Err(CloudRelayError::StaleSession);
+            }
+            let mut device = state.device.clone();
+            let login = device.take_remembered(account_id)?;
+            let token = self.vault.load(&login.refresh_reference);
+            self.write_device(&mut state, device)?;
+            self.reap_unused(&mut state);
+            (login, token)
+        };
+        match token {
+            Ok(Some(token)) => self
+                .api
+                .revoke(login.kind, &token)
+                .await
+                .map_err(|_| CloudRelayError::RevocationFailed),
+            _ => Err(CloudRelayError::RevocationFailed),
+        }
+    }
+
     pub(crate) async fn login_password(
         &self,
         email: &str,
@@ -274,18 +375,14 @@ impl CloudRelayService {
 
     pub(crate) fn cancel_login(&self) {
         let mut state = self.state();
-        if state.session.is_none() {
+        if state.session.is_none() && state.device.saved_login.is_none() {
             state.revision = state.revision.wrapping_add(1);
             state.generation = state.generation.wrapping_add(1);
             if let Some(attempt) = state.browser_cancel.take() {
                 let _ = attempt.send(true);
             }
             state.totp_token = None;
-            state.phase = if state.device.saved_login.is_some() {
-                CloudRelayPhase::Offline
-            } else {
-                CloudRelayPhase::SignedOut
-            };
+            state.phase = CloudRelayPhase::SignedOut;
             state.error = None;
         }
     }
@@ -341,6 +438,13 @@ impl CloudRelayService {
         }
         if !restored {
             state.error = None;
+            // The new sign-in supersedes any older grant for this same account,
+            // including when the new session cannot be saved. Otherwise signing
+            // out could leave that account available for quick sign-in.
+            if state.device.take_remembered(&account.id).is_ok() {
+                let device = state.device.clone();
+                let _ = self.write_device(&mut state, device);
+            }
             if state
                 .device
                 .snapshot
@@ -701,6 +805,9 @@ impl CloudRelayService {
         }
         .await;
 
+        // If the vault was locked at sign-in, a later successful key sync can
+        // persist the grant too. Never save a token in the middle of rotation.
+        let _refresh = self.refresh_gate.lock().await;
         let mut state = self.state();
         if state.revision == revision || state.session.is_none() {
             state.syncing = false;
@@ -709,6 +816,18 @@ impl CloudRelayService {
             match result {
                 Ok(()) => {
                     state.phase = CloudRelayPhase::SignedIn;
+                    if state.device.saved_login.is_none() && state.memory_snapshot.is_none() {
+                        if let Some(refresh) =
+                            state.session.as_ref().and_then(|s| s.refresh.clone())
+                        {
+                            if let Err(error) =
+                                self.save_refresh(&mut state, &account, kind, &refresh)
+                            {
+                                state.error = Some(error);
+                            }
+                            self.reap_unused(&mut state);
+                        }
+                    }
                 }
                 Err(error) => {
                     state.error = Some(error);

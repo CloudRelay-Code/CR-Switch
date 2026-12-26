@@ -198,6 +198,39 @@ pub async fn cloudrelay_change_key_group(
 }
 
 #[tauri::command]
+pub async fn cloudrelay_switch_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    generation: u64,
+    account_id: Option<String>,
+) -> Result<CloudRelayStatus, String> {
+    state
+        .cloudrelay
+        .switch_account(generation, account_id.as_deref())
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = reconcile(state.inner()).await;
+    notify(&app);
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn cloudrelay_forget_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    generation: u64,
+    account_id: String,
+) -> Result<CloudRelayStatus, String> {
+    let result = state
+        .cloudrelay
+        .forget_account(generation, &account_id)
+        .await;
+    notify(&app);
+    result.map_err(|error| error.to_string())?;
+    Ok(public_status(state.inner()))
+}
+
+#[tauri::command]
 pub async fn cloudrelay_logout(
     app: AppHandle,
     state: State<'_, AppState>,

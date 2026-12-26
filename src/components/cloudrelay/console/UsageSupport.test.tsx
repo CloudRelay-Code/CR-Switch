@@ -357,6 +357,7 @@ describe("Support", () => {
 
   it("clears the visible draft and prefill when accounts change", async () => {
     const client = new QueryClient();
+    const prefill = "云端错误 ID #73";
     const renderAccount = (id: string) => (
       <QueryClientProvider client={client}>
         <Support
@@ -365,12 +366,14 @@ describe("Support", () => {
             ...props.status,
             account: { id, email: `${id}@example.test` },
           }}
-          initialAction="云端错误 ID #73"
+          initialAction={prefill}
         />
       </QueryClientProvider>
     );
     const view = render(renderAccount("18"));
-    fireEvent.change(await screen.findByLabelText("问题描述"), {
+    const description = await screen.findByLabelText("问题描述");
+    expect(description).toHaveValue(prefill);
+    fireEvent.change(description, {
       target: { value: "previous draft" },
     });
     view.rerender(renderAccount("19"));

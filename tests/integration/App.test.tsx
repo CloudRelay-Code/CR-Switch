@@ -301,6 +301,70 @@ describe("App integration with MSW", () => {
     );
   }, 15000);
 
+  it("switches CloudRelay accounts through the account menu without launching a browser", async () => {
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    const first = { id: "42", email: "first@example.invalid" };
+    const second = { id: "84", email: "second@example.invalid" };
+    let status: CloudRelayStatus = {
+      ...cloudRelayStatus([]),
+      account: first,
+      browserAvailable: true,
+      sessionRestorable: true,
+      rememberedAccounts: [second],
+    };
+    const select = vi.fn();
+    const browser = vi.fn();
+    server.use(
+      http.post("http://tauri.local/cloudrelay_get_status", () =>
+        HttpResponse.json(status),
+      ),
+      http.post(
+        "http://tauri.local/cloudrelay_switch_account",
+        async ({ request }) => {
+          select(await request.json());
+          status = {
+            ...status,
+            account: second,
+            generation: 8,
+            rememberedAccounts: [first],
+          };
+          return HttpResponse.json(status);
+        },
+      ),
+      http.post("http://tauri.local/cloudrelay_start_browser_login", () => {
+        browser();
+        return HttpResponse.json(status);
+      }),
+    );
+    localStorage.setItem("cc-switch-last-view", "cloudrelay");
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    await screen.findByText(first.email);
+    fireEvent.keyDown(screen.getByRole("button", { name: "更多账户操作" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "切换账号" }));
+    const picker = await screen.findByRole("dialog", { name: "切换账号" });
+    await act(async () => emitTauriEvent("cloudrelay-status-changed", null));
+    expect(select).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(picker).getByRole("button", {
+        name: /second@example.invalid.*一键登录/,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "切换账号" })).toBeNull(),
+    );
+    expect(await screen.findByText(second.email)).toBeVisible();
+    expect(select).toHaveBeenCalledOnce();
+    expect(select).toHaveBeenCalledWith({ generation: 7, accountId: "84" });
+    expect(browser).not.toHaveBeenCalled();
+  }, 15_000);
+
   it("opens Help without leaving the provider page and copies the author's WeChat ID", async () => {
     setSettings({
       firstRunNoticeConfirmed: true,

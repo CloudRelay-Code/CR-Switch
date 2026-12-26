@@ -1,8 +1,10 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowRightLeft,
   Ellipsis,
   UserRound,
   RefreshCw,
@@ -64,6 +66,7 @@ interface HubProps {
   status: ConsoleStatus;
   initialUsageKey?: string;
   onSync: () => void;
+  onSwitchAccount: () => void;
   onLogout: () => void;
   notices: ReactNode;
   synchronize: () => Promise<CloudRelayStatus>;
@@ -173,10 +176,12 @@ export function AccountHub({
   children,
   initialUsageKey,
   onSync,
+  onSwitchAccount,
   onLogout,
   notices,
 }: HubProps) {
   const c = useCopy();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const [{ section, action }, setPage] = useState<{
     section: ConsoleSection;
@@ -374,6 +379,15 @@ export function AccountHub({
                 <RefreshCw className="size-4" />
                 {c("同步密钥", "Sync keys")}
               </DropdownMenuItem>
+              {status.sessionRestorable && (
+                <DropdownMenuItem
+                  disabled={status.syncing}
+                  onSelect={onSwitchAccount}
+                >
+                  <ArrowRightLeft className="size-4" />
+                  {t("cloudrelay.switchAccount", "切换账号")}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={onLogout}>
                 <LogOut className="size-4" />
                 {c("退出账号", "Sign out")}
