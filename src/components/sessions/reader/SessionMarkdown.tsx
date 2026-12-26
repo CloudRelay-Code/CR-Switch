@@ -40,6 +40,8 @@ export interface SessionMarkdownProps {
   variant?: "body" | "note";
   /** 打开外链（http/https/mailto）；不传时调用 `open_external` 命令 */
   onOpenLink?: (url: string) => void;
+  /** 站点文档只允许同源 HTTPS 链接，不解析为本地文件，也不请求图片。 */
+  webBaseUrl?: string;
   /** 远程图片是否直接加载；默认 false，需用户点击后才发请求 */
   autoLoadRemoteImages?: boolean;
   /** 本地图片（`![](/abs/path.png)`）的渲染；不传时显示为路径 chip */
@@ -190,6 +192,7 @@ interface RenderContext {
   searchQuery?: string;
   linkReferences: LinkReferences;
   projectDir?: string;
+  webBaseUrl?: string;
 }
 
 const EMPTY_CONTEXT: RenderContext = { linkReferences: EMPTY_LINK_REFERENCES };
@@ -814,8 +817,28 @@ const renderInlineCode = (
 );
 
 const renderLink = (node: MarkdownNode, source: string, ctx: RenderContext) => {
-  const target = resolveLinkTarget(node, source, ctx.linkReferences);
   const range = getLinkLabelRange(node);
+  if (ctx.webBaseUrl && range) {
+    const raw = getTargetSource(node, source, ctx.linkReferences);
+    const label = renderChildren(node, source, ctx, range);
+    if (!raw) return <>{label}</>;
+    try {
+      const base = new URL(ctx.webBaseUrl);
+      const url = new URL(stripAngleBrackets(raw), base);
+      if (
+        url.protocol === "https:" &&
+        url.origin === base.origin &&
+        !url.username &&
+        !url.password
+      ) {
+        return <ExternalLink url={url.href}>{label}</ExternalLink>;
+      }
+    } catch {
+      // Invalid targets in a downloaded guide are just text.
+    }
+    return <>{label}</>;
+  }
+  const target = resolveLinkTarget(node, source, ctx.linkReferences);
 
   // 解析不出目标（引用未定义、相对路径、非白名单协议）时按 CommonMark
   // 原样输出，方括号和目标一起保留；lezer 对任何 `[...]` 都会产出 Link 节点，
@@ -852,6 +875,7 @@ const renderImage = (
   source: string,
   ctx: RenderContext,
 ) => {
+  if (ctx.webBaseUrl) return <>{getLinkLabelSource(node, source)}</>;
   const target = resolveImageTarget(node, source, ctx.linkReferences);
 
   if (!target) {
@@ -1074,7 +1098,11 @@ const MarkdownTree = memo(function MarkdownTree({
   content,
   searchQuery,
   projectDir,
-}: Pick<SessionMarkdownProps, "content" | "searchQuery" | "projectDir">) {
+  webBaseUrl,
+}: Pick<
+  SessionMarkdownProps,
+  "content" | "searchQuery" | "projectDir" | "webBaseUrl"
+>) {
   const tree = useMemo(() => parseMarkdown(content), [content]);
   const linkReferences = useMemo(
     () => collectLinkReferences(tree.topNode, content),
@@ -1086,8 +1114,9 @@ const MarkdownTree = memo(function MarkdownTree({
         searchQuery,
         linkReferences,
         projectDir,
+        webBaseUrl,
       }),
-    [content, linkReferences, projectDir, searchQuery, tree],
+    [content, linkReferences, projectDir, searchQuery, tree, webBaseUrl],
   );
   return <>{rendered}</>;
 });
@@ -1098,6 +1127,7 @@ export const SessionMarkdown = memo(function SessionMarkdown({
   projectDir,
   variant = "body",
   onOpenLink,
+  webBaseUrl,
   autoLoadRemoteImages = false,
   renderLocalImage,
   className,
@@ -1135,6 +1165,7 @@ export const SessionMarkdown = memo(function SessionMarkdown({
           content={content}
           searchQuery={searchQuery}
           projectDir={projectDir}
+          webBaseUrl={webBaseUrl}
         />
       </div>
     </MarkdownActionsContext.Provider>

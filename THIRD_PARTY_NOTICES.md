@@ -28,6 +28,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## CloudRelay CR-Switch documentation
+
+The Chinese and English files in `docs/guides/cr-switch-{zh,en}.md` are offline
+copies of the [CloudRelay CR-Switch guide](https://vpsairobot.com/docs/tools/cr-switch).
+The original setup instructions and import example come from `sub2api-official`,
+revision `3b145a053735a239e21f4e2a16677a594b105aa4`, under
+`frontend/src/views/docs/content/local/{zh,en}/cr-switch.md`. The updated guides
+include proxy groups, the wallet, referrals and support.
+
 ## Codex-Dream-Skin
 
 The bundled desktop theme styles derive from Codex-Dream-Skin v1.5.20 at commit `1c2e8fea9e44e2ce8384bbd1c8759b99397c5d7d`, through the CodexPlusPlus renderer. [Theme source](https://github.com/Fei-Away/Codex-Dream-Skin/tree/1c2e8fea9e44e2ce8384bbd1c8759b99397c5d7d)
