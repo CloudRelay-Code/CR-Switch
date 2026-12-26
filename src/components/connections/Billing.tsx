@@ -1,6 +1,6 @@
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, LoaderCircle, RefreshCw } from "lucide-react";
 import { useUsageSummary } from "@/lib/query/usage";
 import {
   consoleKey,
@@ -34,13 +34,29 @@ const CloudUsage = lazy(() =>
 const Support = lazy(() =>
   import("../cloudrelay/console/Support").then((m) => ({ default: m.Support })),
 );
+const Referrals = lazy(() =>
+  import("../cloudrelay/console/MoreAffiliate").then((m) => ({
+    default: m.MoreAffiliate,
+  })),
+);
 const Channels = lazy(() =>
   import("../cloudrelay/console/Channels").then((m) => ({
     default: m.Channels,
   })),
 );
 
+const panels = {
+  wallet: Wallet,
+  support: Support,
+  invite: Referrals,
+  channels: Channels,
+  usage: CloudUsage,
+};
+
+export type BillingPage = "billing" | "wallet" | "invite" | "support";
+
 type BillingProps = Pick<ConnectionsProps, "onLogin" | "onAdvanced"> & {
+  page: BillingPage;
   status?: ConsoleStatus;
   signedIn: boolean;
   initialUsage?: UsageTarget;
@@ -49,6 +65,44 @@ type BillingProps = Pick<ConnectionsProps, "onLogin" | "onAdvanced"> & {
   onWallet: (show: boolean) => void;
   canPay: boolean;
 };
+
+function WalletBalance({ status }: Pick<ConsoleProps, "status">) {
+  const c = useCopy();
+  const profile = useConsoleQuery<RelayProfile>(status, "/user/profile");
+  const label = c("刷新余额", "Refresh balance");
+  return (
+    <div className="conn-section-head">
+      <h2 className="flex-wrap">
+        {c("可用积分", "Available credits")}
+        {profile.isError ? (
+          <span role="alert" className="cr-error">
+            {c(
+              "余额读取失败，请刷新。",
+              "Could not load the balance. Refresh to retry.",
+            )}
+          </span>
+        ) : (
+          <span className="select-text tabular-nums">
+            {credits(profile.data?.balance, 6)}
+          </span>
+        )}
+      </h2>
+      <button
+        type="button"
+        className="conn-icon"
+        onClick={() => void profile.refetch()}
+        disabled={profile.isFetching}
+        aria-label={label}
+        title={label}
+      >
+        <RefreshCw
+          size={17}
+          className={profile.isFetching ? "animate-spin" : ""}
+        />
+      </button>
+    </div>
+  );
+}
 
 function Overview({
   status,
@@ -144,32 +198,49 @@ function Overview({
   );
 }
 
-function LocalUsage({ signedIn, onLogin, onAdvanced }: BillingProps) {
+function LocalUsage({ onAdvanced }: Pick<BillingProps, "onAdvanced">) {
   const copy = useCopy();
   const { data } = useUsageSummary({ preset: "today" });
   return (
+    <div className="conn-setting">
+      <strong>
+        {copy("本机今日请求", "Local requests today")} ·{" "}
+        {data?.totalRequests ?? "—"}
+      </strong>
+      <button className="conn-link" onClick={() => onAdvanced("usage")}>
+        {copy("用量明细", "Usage details")}
+        <ArrowRight size={16} />
+      </button>
+    </div>
+  );
+}
+
+function AccountAccess({ page, signedIn, onLogin, onAdvanced }: BillingProps) {
+  const copy = useCopy();
+  return (
     <section className="conn-panel">
-      <div className="conn-setting">
-        <strong>
-          {copy("本机今日请求", "Local requests today")} ·{" "}
-          {data?.totalRequests ?? "—"}
-        </strong>
-        <button className="conn-link" onClick={() => onAdvanced("usage")}>
-          {copy("用量明细", "Usage details")}
-          <ArrowRight size={16} />
-        </button>
-      </div>
+      {page === "billing" && <LocalUsage onAdvanced={onAdvanced} />}
       <div className="conn-setting">
         <span>
-          {signedIn
-            ? copy(
-                "当前账户未授权读取云端账单。",
-                "This account does not have billing access.",
-              )
-            : copy(
-                "登录后查看云端余额、账单及充值记录。",
-                "Sign in to see your credits and billing history.",
-              )}
+          {page !== "billing"
+            ? signedIn
+              ? copy(
+                  "当前登录无法访问此功能，请检查网络和账户授权。",
+                  "Check your connection and account permissions to use this feature.",
+                )
+              : copy(
+                  "登录 CloudRelay 后即可使用。",
+                  "Sign in to CloudRelay to continue.",
+                )
+            : signedIn
+              ? copy(
+                  "当前账户未授权读取云端账单。",
+                  "This account does not have billing access.",
+                )
+              : copy(
+                  "登录后查看云端余额、账单及充值记录。",
+                  "Sign in to see your credits and billing history.",
+                )}
         </span>
         <button
           className="conn-open"
@@ -185,7 +256,7 @@ function LocalUsage({ signedIn, onLogin, onAdvanced }: BillingProps) {
 }
 
 export default function Billing(props: BillingProps) {
-  const { status, wallet, onWallet, onAdvanced, canPay } = props;
+  const { page, status, wallet, onWallet, onAdvanced, canPay } = props;
   const copy = useCopy();
   const client = useQueryClient();
   const initial = props.initialUsage;
@@ -216,6 +287,7 @@ export default function Billing(props: BillingProps) {
       return;
     }
     setAction(target);
+    if (page !== "billing") return;
     onWallet(section === "wallet");
     setDetail(section === "wallet" ? undefined : section);
   };
@@ -228,13 +300,9 @@ export default function Billing(props: BillingProps) {
     )
       throw new Error("balanceUnavailable");
   };
-  const Panel = wallet
-    ? Wallet
-    : detail === "support"
-      ? Support
-      : detail === "channels"
-        ? Channels
-        : CloudUsage;
+  // Direct sidebar destinations share the panels opened from a billing record.
+  const section = page !== "billing" ? page : wallet ? "wallet" : detail;
+  const Panel = section && section !== "local" ? panels[section] : undefined;
   const title = wallet
     ? copy("充值与订单", "Wallet & orders")
     : detail === "local" && initial?.kind === "local"
@@ -269,7 +337,7 @@ export default function Billing(props: BillingProps) {
       {actions}
     </div>
   );
-  if (!wallet && detail === "local" && initial?.kind === "local") {
+  if (section === "local" && initial?.kind === "local") {
     return (
       <LocalDashboard
         initialAppType={initial.app}
@@ -280,13 +348,14 @@ export default function Billing(props: BillingProps) {
   }
   return (
     <>
-      {header()}
+      {page === "billing" && header()}
       {!status ? (
-        <LocalUsage {...props} />
-      ) : wallet || detail ? (
+        <AccountAccess {...props} />
+      ) : Panel ? (
         <Suspense
           fallback={<LoaderCircle role="status" className="animate-spin" />}
         >
+          {page === "wallet" && <WalletBalance status={status} />}
           <Panel
             status={status}
             navigate={navigate}

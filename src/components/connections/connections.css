@@ -66,7 +66,7 @@
   flex-shrink: 0;
 }
 .conn-side {
-  width: clamp(170px, 16vw, 230px);
+  width: clamp(182px, 16vw, 230px);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -101,6 +101,7 @@
   padding-top: 24px;
 }
 .conn-side nav,
+.conn-help,
 .conn-side-bottom {
   display: grid;
   gap: 5px;
@@ -110,6 +111,7 @@
   margin: 15px 0;
 }
 .conn-side nav button,
+.conn-help button,
 .conn-advanced,
 .conn-user {
   height: 3.08em;
@@ -126,8 +128,38 @@
 }
 .conn-side nav button {
   font-size: 1.04em;
+  height: auto;
+  min-height: 3.08em;
+  padding-block: 6px;
 }
-.conn-side nav button:hover,
+.conn-nav-label {
+  min-width: 0;
+  line-height: 1.35;
+}
+.conn-nav-label small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.85em;
+  font-weight: 540;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+.conn-nav-short,
+.conn-mobile-help {
+  display: none;
+}
+.conn-help {
+  gap: 2px;
+}
+.conn-help button,
+.conn-advanced {
+  height: 36px;
+  color: var(--secondary);
+  font-size: 0.95em;
+}
+.conn-side nav button:not([aria-current]):hover,
+.conn-help button:not([aria-current]):hover,
 .conn-advanced:hover,
 .conn-user:hover,
 .conn-activity:hover,
@@ -136,13 +168,16 @@
   background: var(--hover);
   color: var(--ink);
 }
-.conn-side nav button[aria-current="page"] {
+.conn-side button[aria-current="page"] {
   background: var(--nav-selected);
   color: var(--active-text);
   font-weight: 650;
 }
-.dark .conn-side nav button[aria-current="page"] {
+.dark .conn-side button[aria-current="page"] {
   color: #f1f8ff;
+}
+.conn-side button[aria-current="page"] small {
+  color: inherit;
 }
 .conn-side-bottom {
   margin-top: auto;
@@ -184,10 +219,6 @@
   stroke-linejoin: round;
   fill: none;
   vector-effect: non-scaling-stroke;
-}
-.conn-advanced {
-  color: var(--secondary);
-  font-size: 0.95em;
 }
 .conn-advanced svg:last-child,
 .conn-user > svg:last-child {
@@ -824,6 +855,170 @@ button.conn-group-head:hover {
 .conn-content .usage-content {
   padding: 0;
 }
+.conn-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 11em;
+  gap: clamp(20px, 3vw, 40px);
+  align-items: start;
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 12px clamp(4px, 1.2vw, 20px) 40px;
+}
+.conn-guide-index {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: var(--gutter);
+  max-height: calc(100vh - var(--bar) - 2 * var(--gutter));
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 2px;
+  font-size: 0.94em;
+}
+.conn-guide-index strong {
+  padding: 4px 9px 8px;
+}
+.conn-guide-index select {
+  display: none;
+}
+.conn-guide-index button {
+  padding: 7px 9px;
+  border-radius: 7px;
+  color: var(--secondary);
+  text-align: start;
+}
+.conn-guide-index button:hover,
+.conn-guide-index button:focus-visible {
+  color: var(--active-text);
+  background: var(--nav-selected);
+}
+.conn-guide-text {
+  --text-1: var(--ink);
+  --text-2: var(--secondary);
+  --text-3: var(--secondary);
+  --action-text: var(--active-text);
+  --bg-subtle: var(--rail);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.75;
+}
+.conn-guide-text h2 {
+  font-size: 1.55em;
+  font-weight: 670;
+}
+.conn-guide-text > p {
+  margin-top: 6px;
+  color: var(--secondary);
+}
+.conn-guide-text section > h3 {
+  scroll-margin-top: var(--gutter);
+  margin: 24px 0 9px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+  font-size: 1.17em;
+  font-weight: 630;
+}
+.conn-guide-text section > h3:focus-visible {
+  outline: none;
+  color: var(--active-text);
+}
+.conn-guide-text [data-session-markdown] {
+  font-size: inherit;
+  line-height: inherit;
+}
+.conn-guide-text :is(li, p) + :is(li, p) {
+  margin-top: 8px;
+}
+.conn-guide-text :is(th, td, .border, .border-b) {
+  border-color: var(--hairline);
+}
+.conn-guide-text table code {
+  white-space: nowrap;
+}
+@media (max-width: 735px) {
+  .conn-guide {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 0;
+    gap: 16px;
+  }
+  .conn-guide-index {
+    position: static;
+    grid-column: 1;
+    max-height: none;
+    overflow: visible;
+  }
+  .conn-guide-index strong,
+  .conn-guide-index button {
+    display: none;
+  }
+  .conn-guide-index select {
+    display: block;
+    min-width: 0;
+    height: 40px;
+    padding-inline: 10px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    color: var(--ink);
+  }
+}
+@media (max-width: 555px) {
+  .conn-guide-text table {
+    position: relative;
+  }
+  .conn-guide-text thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .conn-guide-text :is(tbody, tr, td) {
+    display: block;
+  }
+  .conn-guide-text tr {
+    padding-block: 8px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .conn-guide-text td {
+    padding: 3px 0;
+    border: none;
+  }
+  .conn-guide-text td:first-child {
+    font-size: 1.12em;
+    font-weight: 650;
+  }
+}
+@media (max-width: 460px) {
+  .conn-web-guide {
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+  }
+  .conn-web-guide span {
+    display: none;
+  }
+}
+/* Use the simple interface palette for the shared CloudRelay panels. */
+.conn-content .cr-stack {
+  --bg-card: var(--surface);
+  --bg-subtle: var(--paper);
+  --text-1: var(--ink);
+  --text-2: var(--secondary);
+  --border-strong: color-mix(in srgb, var(--ink) 25%, var(--surface));
+  --action-text: var(--active-text);
+  --action-soft: var(--selected);
+  --action-bg: #096eda;
+  --action-hover: #095fbc;
+  --action-edge: transparent;
+  --action-fg: white;
+  --action-dot-cover: 100%;
+}
+.conn-content .cr-panel {
+  border-color: var(--hairline);
+}
+.conn-content .cr-row select.w-auto {
+  width: auto;
+}
 .conn-section-head {
   justify-content: space-between;
   gap: 12px;
@@ -1030,6 +1225,28 @@ button.conn-group-head:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+@media (min-width: 861px) {
+  .conn-side:not(:lang(zh)) {
+    min-width: 216px;
+  }
+}
+@media (min-width: 556px) and (max-height: 740px) {
+  .conn-side nav {
+    gap: 3px;
+    margin-block: 6px;
+  }
+  .conn-side nav button {
+    min-height: 39px;
+  }
+  .conn-side-bottom {
+    gap: 3px;
+    padding-bottom: 8px;
+  }
+  .conn-activity {
+    padding-block: 6px;
+    gap: 4px;
+  }
+}
 @media (min-width: 861px) and (max-height: 710px) {
   .connections {
     --gutter: 13px;
@@ -1062,7 +1279,7 @@ button.conn-group-head:hover {
     margin-top: 11px;
   }
 }
-@media (max-height: 625px) {
+@media (max-height: 650px) {
   .conn-activity > svg {
     height: 34px;
   }
@@ -1071,7 +1288,13 @@ button.conn-group-head:hover {
     padding-block: 5px;
   }
 }
-@media (max-height: 520px) {
+@media (max-height: 625px) {
+  .is-mac .conn-activity > svg,
+  [data-density="comfortable"] .conn-activity > svg {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
   .conn-activity {
     display: none;
   }
@@ -1086,7 +1309,9 @@ button.conn-group-head:hover {
   .conn-lines {
     padding-inline: 2px;
   }
-  .conn-side nav button {
+  .conn-side nav button,
+  .conn-side-bottom .conn-help button,
+  .conn-advanced {
     gap: 10px;
     padding-inline: 10px;
   }
@@ -1103,6 +1328,7 @@ button.conn-group-head:hover {
   }
   .conn-side nav span,
   .conn-brand span,
+  .conn-side-bottom .conn-help span,
   .conn-advanced span,
   .conn-advanced svg:last-child,
   .conn-user > span:nth-child(2),
@@ -1143,7 +1369,7 @@ button.conn-group-head:hover {
     border-inline-end: none;
   }
   .conn-side nav {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     margin: 0;
     gap: 3px;
   }
@@ -1151,11 +1377,23 @@ button.conn-group-head:hover {
     flex-direction: column;
     gap: 4px;
     font-size: 12px;
-    height: 52px;
+    min-height: 52px;
     padding: 0;
   }
-  .conn-side nav span {
+  .conn-side nav .conn-nav-short {
     display: block;
+  }
+  .conn-mobile-help {
+    display: block;
+    margin-top: 12px;
+  }
+  .conn-mobile-help .conn-help {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .conn-mobile-help button {
+    height: 44px;
+    gap: 9px;
+    padding-inline: 0;
   }
   .conn-brand,
   .conn-side-bottom {
