@@ -1354,6 +1354,7 @@
   "cursor": {
     "appManagement": "Kullanıcının yönettiği masaüstü uygulaması",
     "savedCards": "Kaydedilen sağlayıcılar",
+    "availableGroups": "Kullanılabilir gruplar",
     "cardSaved": "Sağlayıcı kartı CRS'ye kaydedildi",
     "workspace": "Cursor sağlayıcıları",
     "directObservation": "Doğrudan sohbet isteklerini Cursor gönderir. CRS bu isteği gözlemlemedi.",

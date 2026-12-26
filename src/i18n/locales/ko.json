@@ -1354,6 +1354,7 @@
   "cursor": {
     "appManagement": "사용자가 관리하는 데스크톱 앱",
     "savedCards": "저장된 공급자",
+    "availableGroups": "사용 가능한 그룹",
     "cardSaved": "CRS에 공급자 카드를 저장했습니다",
     "workspace": "Cursor 공급자",
     "directObservation": "직접 연결 채팅은 Cursor가 전송합니다. CRS에서 이 요청을 관측하지 못했습니다.",

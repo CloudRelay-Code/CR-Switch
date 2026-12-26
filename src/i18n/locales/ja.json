@@ -1354,6 +1354,7 @@
   "cursor": {
     "appManagement": "ユーザー管理のデスクトップアプリ",
     "savedCards": "保存したプロバイダー",
+    "availableGroups": "利用可能なグループ",
     "cardSaved": "プロバイダーカードを CRS に保存しました",
     "workspace": "Cursor プロバイダー",
     "directObservation": "直接接続のチャットは Cursor が送信します。CRS はこのリクエストを観測していません。",

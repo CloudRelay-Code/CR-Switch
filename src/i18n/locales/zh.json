@@ -1354,6 +1354,7 @@
   "cursor": {
     "appManagement": "由用户管理的桌面应用",
     "savedCards": "已保存的供应商",
+    "availableGroups": "可用分组",
     "cardSaved": "供应商卡片已保存到 CRS",
     "workspace": "Cursor 供应商",
     "directObservation": "直连聊天由 Cursor 发起。CRS 未观测到此请求。",

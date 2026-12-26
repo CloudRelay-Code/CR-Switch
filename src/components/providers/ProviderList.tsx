@@ -127,6 +127,7 @@ interface ProviderListProps {
   onSetAsDefault?: (provider: Provider, modelId?: string) => void;
   /** 切换式应用必传：按模式 tab 算卡片 */
   switchMode?: SwitchModeProps;
+  cursorCard?: (provider: Provider) => CardPresentation;
   isLoading?: boolean;
   /** 搜索面板开关由页头按钮控制时传入；不传则列表自己管（只能 ⌘F 打开） */
   searchOpen?: boolean;
@@ -158,6 +159,7 @@ export function ProviderList({
   onCreate,
   onSetAsDefault,
   switchMode,
+  cursorCard,
   isLoading = false,
   searchOpen,
   onSearchOpenChange,
@@ -437,7 +439,7 @@ export function ProviderList({
 
   const sections = useMemo<ProviderSection[]>(() => {
     if (appHas(appId, "manualSetup")) {
-      return buildCursorSections(filteredProviders, t, setCursorSetupId);
+      return buildCursorSections(filteredProviders, t, setCursorSetupId, cursorCard);
     }
     if (switchMode) {
       // 队列按没过滤的全部供应商剔掉已不存在的 id：序号和上下移要按完整队列算，
@@ -549,6 +551,7 @@ export function ProviderList({
     });
   }, [
     switchMode,
+    cursorCard,
     appId,
     t,
     sortedProviders,

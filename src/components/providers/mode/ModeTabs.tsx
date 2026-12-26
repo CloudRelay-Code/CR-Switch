@@ -43,6 +43,8 @@ interface ModeTabsProps {
   active: AppMode;
   view: AppMode;
   onView: (mode: AppMode) => void;
+  help?: Record<AppMode, string>;
+  actions?: React.ReactNode;
   failover?: {
     enabled: boolean;
     disabled?: boolean;
@@ -65,6 +67,8 @@ export function ModeTabs({
   active,
   view,
   onView,
+  help,
+  actions,
   failover,
   onOpenRouteSettings,
   onOpenStackSettings,
@@ -132,7 +136,7 @@ export function ModeTabs({
       <HelpTip title={t("mode.help.title")} className="-ms-2">
         {modes.map((mode) => (
           <span key={mode} className="block">
-            {t(`mode.help.${mode}`)}
+            {help?.[mode] ?? t(`mode.help.${mode}`)}
           </span>
         ))}
       </HelpTip>
@@ -145,6 +149,7 @@ export function ModeTabs({
         />
       )}
 
+      {actions}
       {failover && (
         <HoverTip content={t("mode.failover")}>
           <label className="flex shrink-0 cursor-pointer items-center gap-1.5">

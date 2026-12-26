@@ -99,7 +99,29 @@ export function buildCursorSections(
   providers: Provider[],
   t: TFunction,
   openSetup: (providerId: string) => void,
+  cursorCard?: (provider: Provider) => CardPresentation,
 ): ProviderSection[] {
+  if (cursorCard) {
+    return [
+      {
+        key: "cursor",
+        readyTitle: t("cursor.availableGroups"),
+        items: providers.map((provider) => ({
+          provider,
+          presentation: {
+            ...cursorCard(provider),
+            menuItems: [
+              {
+                key: "setupCursor",
+                label: t("cursor.setup.title"),
+                onSelect: () => openSetup(provider.id),
+              },
+            ],
+          },
+        })),
+      },
+    ];
+  }
   return [
     {
       key: "saved",

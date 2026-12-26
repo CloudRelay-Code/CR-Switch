@@ -1354,6 +1354,7 @@
   "cursor": {
     "appManagement": "User-managed desktop app",
     "savedCards": "Saved providers",
+    "availableGroups": "Available groups",
     "cardSaved": "Provider card saved in CRS",
     "workspace": "Cursor providers",
     "directObservation": "Cursor handles direct chats. CRS has not observed this request.",

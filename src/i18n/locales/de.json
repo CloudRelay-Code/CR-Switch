@@ -1354,6 +1354,7 @@
   "cursor": {
     "appManagement": "Selbst verwaltete Desktop-App",
     "savedCards": "Gespeicherte Anbieter",
+    "availableGroups": "Verfügbare Gruppen",
     "cardSaved": "Anbieterkarte in CRS gespeichert",
     "workspace": "Cursor-Anbieter",
     "directObservation": "Cursor sendet direkte Chatanfragen. CRS hat diese Anfrage nicht beobachtet.",

@@ -102,7 +102,7 @@ import { WindowControls } from "@/components/shell/WindowControls";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
-import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
+import { CursorWorkspace, type CursorListProps } from "@/components/cursor/CursorWorkspace";
 import { CloudRelayLoginDialog } from "@/components/cloudrelay/CloudRelayLoginDialog";
 import { CloudRelayRechargeDialog } from "@/components/cloudrelay/CloudRelayRechargeDialog";
 import { ProviderKeysContext, type KeySelection, type ProviderKeys } from "@/components/cloudrelay/providerKeys";
@@ -1672,14 +1672,16 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
           ? t("appPage.memory")
           : undefined;
 
+  const showConnectionStatus =
+    currentView === "providers" && (Boolean(modeAppId) || activeApp === "cursor");
   const renderAppPageHeader = () => (
     <AppPageHeader
       variant="app"
       icon={<AppGlyph app={activeApp} size={20} badgeClassName="bg-app" />}
       title={APP_DISPLAY_NAME[activeApp]}
-      truncateTitle={currentView === "providers" && Boolean(modeAppId)}
+      truncateTitle={showConnectionStatus}
       titleExtra={
-        currentView === "providers" && modeAppId ? (
+        showConnectionStatus ? (
           <div
             ref={setConnectionStatusSlot}
             className="ms-2 flex min-w-0 max-w-[280px] items-center"
@@ -1689,7 +1691,7 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
       subtitle={
         activeApp === "openclaw" ||
         activeApp === "hermes" ||
-        (currentView === "providers" && modeAppId)
+        showConnectionStatus
           ? undefined
           : appPageName
       }
@@ -1902,50 +1904,65 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
       );
     }
 
+    const providerList = (cursor?: CursorListProps) => (
+      <ProviderList
+        key={activeApp}
+        {...listCallbacks}
+        {...cursor}
+        providers={providers}
+        currentProviderId={currentProviderId}
+        appId={activeApp}
+        recommendedProviderIds={recommendedProviderIds}
+        isLoading={isLoading}
+        onSwitch={(provider) =>
+          void (appHas(activeApp, "piFamily")
+            ? handleEnablePiProvider(provider, activeApp)
+            : activeApp === "kimi" || activeApp === "copilot"
+              ? handleAddNativeProvider(provider, activeApp)
+              : switchProvider(provider))
+        }
+        onRemoveFromConfig={
+          appHas(activeApp, "additive")
+            ? (provider) => setConfirmAction({ provider, action: "remove" })
+            : undefined
+        }
+        onDisableOmo={
+          activeApp === "opencode" ? handleDisableOmo : undefined
+        }
+        onDisableOmoSlim={
+          activeApp === "opencode" ? handleDisableOmoSlim : undefined
+        }
+        onSetAsDefault={
+          activeApp === "openclaw" || activeApp === "opencode"
+            ? (provider, modelId) =>
+                void setAsDefaultModel(provider, modelId)
+            : activeApp === "hermes" || activeApp === "kimi"
+              ? (provider) => void switchProvider(provider)
+              : undefined
+        }
+      />
+    );
+
+    if (activeApp === "cursor") {
+      return (
+        <CursorWorkspace
+          providers={providers}
+          loading={isLoading}
+          statusSlot={connectionStatusSlot}
+          scrollRef={providerScrollContainerRef}
+          onSync={cloudRelayAccountId ? providerKeys?.refresh : undefined}
+          renderList={providerList}
+        />
+      );
+    }
+
     return (
       <div
         ref={providerScrollContainerRef}
         id="main-content"
         className="min-h-0 flex-1 overflow-y-auto scroll-stable overflow-x-hidden px-6 pb-12 pt-4"
       >
-        <div className="space-y-4">
-          {activeApp === "cursor" && <CursorWorkspace providers={providers} />}
-          <ProviderList
-            key={activeApp}
-            {...listCallbacks}
-            providers={providers}
-            currentProviderId={currentProviderId}
-            appId={activeApp}
-            recommendedProviderIds={recommendedProviderIds}
-            isLoading={isLoading}
-            onSwitch={(provider) =>
-              void (appHas(activeApp, "piFamily")
-                ? handleEnablePiProvider(provider, activeApp)
-                : activeApp === "kimi" || activeApp === "copilot"
-                  ? handleAddNativeProvider(provider, activeApp)
-                  : switchProvider(provider))
-            }
-            onRemoveFromConfig={
-              appHas(activeApp, "additive")
-                ? (provider) => setConfirmAction({ provider, action: "remove" })
-                : undefined
-            }
-            onDisableOmo={
-              activeApp === "opencode" ? handleDisableOmo : undefined
-            }
-            onDisableOmoSlim={
-              activeApp === "opencode" ? handleDisableOmoSlim : undefined
-            }
-            onSetAsDefault={
-              activeApp === "openclaw" || activeApp === "opencode"
-                ? (provider, modelId) =>
-                    void setAsDefaultModel(provider, modelId)
-                : activeApp === "hermes" || activeApp === "kimi"
-                  ? (provider) => void switchProvider(provider)
-                  : undefined
-            }
-          />
-        </div>
+        <div className="space-y-4">{providerList()}</div>
       </div>
     );
   };

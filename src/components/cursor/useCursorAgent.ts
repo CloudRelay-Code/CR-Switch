@@ -49,6 +49,7 @@ export function useAgentSession() {
   const active =
     value?.phase === "connected" ||
     value?.phase === "starting" ||
+    value?.phase === "waitingForExit" ||
     value?.phase === "waiting";
 
   useEffect(() => {
@@ -127,7 +128,7 @@ export function channelKey(providerId: string, model: string) {
   return JSON.stringify([providerId, model]);
 }
 
-function destination({ settingsConfig: config }: Provider) {
+export function destination({ settingsConfig: config }: Provider) {
   if (typeof config.baseUrl !== "string") return;
   let url: URL;
   try {
