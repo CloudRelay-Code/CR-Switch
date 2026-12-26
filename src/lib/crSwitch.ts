@@ -4,6 +4,7 @@ import repository from "@/config/crSwitchRepository.txt?raw";
 
 export const REPOSITORY_URL = repository.trim();
 export const RELEASES_URL = "https://cr-switch-download.cloudrelay.cn/";
+export const USER_GUIDE_URL = "https://vpsairobot.com/docs/tools/cr-switch";
 export const AUTHOR_WECHAT_ID = authorWechat.trim();
 
 export function authorContactHint(t: TFunction) {
