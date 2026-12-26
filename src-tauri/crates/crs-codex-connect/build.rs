@@ -1,5 +1,5 @@
-//! Embed the source that produced this build. A release recipient can rebuild from the
-//! archive and offer the same sources without a Git checkout or an external account.
+//! Produce the corresponding source from the build inputs. Standalone builds serve it
+//! offline. The CloudRelay pipeline publishes it alongside the versioned installers.
 use flate2::{Compression, write::GzEncoder};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -49,6 +49,7 @@ fn part_of_source(path: &str) -> bool {
         .all(|part| matches!(part, Component::Normal(_)))
         && (ROOT_FILES.contains(&path)
             || [
+                "gateway/cursor/",
                 "src/",
                 "src-tauri/",
                 "assets/",
@@ -155,7 +156,7 @@ fn build_archive(root: &Path, output: &Path) -> io::Result<()> {
         }
     }
     let archive = fs::File::create(output)?;
-    let mut tar = Builder::new(GzEncoder::new(BufWriter::new(archive), Compression::fast()));
+    let mut tar = Builder::new(GzEncoder::new(BufWriter::new(archive), Compression::default()));
     for (path, absolute) in &included {
         println!("cargo:rerun-if-changed={}", absolute.display());
         let file = fs::File::open(absolute)?;
@@ -184,6 +185,33 @@ fn build_archive(root: &Path, output: &Path) -> io::Result<()> {
 fn main() {
     let krate = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let root = krate.parent().unwrap().parent().unwrap().parent().unwrap();
-    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("CR-Switch-source.tar.gz");
+    const NAME: &str = "CR-Switch-source.tar.gz";
+    println!("cargo:rustc-check-cfg=cfg(crs_external_source)");
+    println!("cargo:rerun-if-env-changed=CR_SWITCH_SOURCE_DIR");
+    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join(NAME);
     build_archive(root, &output).expect("package the CR-Switch corresponding source");
+
+    let Some(directory) = env::var_os("CR_SWITCH_SOURCE_DIR") else { return };
+    let directory = PathBuf::from(directory);
+    assert!(directory.is_absolute() && directory.is_dir(), "expected an absolute source output directory");
+    let package: serde_json::Value = serde_json::from_slice(&fs::read(root.join("package.json")).unwrap()).unwrap();
+    let version = package["version"].as_str().expect("missing application version");
+    assert!(version.split('.').count() == 3 && version.split('.').all(|p| {
+        !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())
+    }), "invalid application version");
+
+    // Universal builds use two targets. Neither may silently replace a different source archive.
+    let destination = directory.join(NAME);
+    println!("cargo:rerun-if-changed={}", destination.display());
+    let staged = directory.join(format!(".{NAME}.{}", std::process::id()));
+    fs::copy(&output, &staged).expect("stage corresponding source");
+    let result = fs::hard_link(&staged, &destination);
+    fs::remove_file(&staged).unwrap();
+    if let Err(err) = result {
+        assert!(err.kind() == io::ErrorKind::AlreadyExists
+            && fs::read(&output).unwrap() == fs::read(&destination).unwrap(),
+            "cannot publish identical source at {}: {err}", destination.display());
+    }
+    println!("cargo:rustc-cfg=crs_external_source");
+    println!("cargo:rustc-env=CRS_SOURCE_URL=https://downloads.vpsairobot.com/cr-switch/releases/v{version}/{NAME}");
 }
