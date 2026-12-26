@@ -12,6 +12,7 @@ const pairs: [AppId, string][] = [
   ["grokbuild", "grok"],
   ["kimi", "kimi"],
   ["dsh", "deepseek"],
+  ["mcode", "minimax"],
   ["zcode", "zhipu"],
 ];
 
@@ -31,6 +32,43 @@ describe("isCloudRelayKeyRecommended", () => {
     expect(
       isCloudRelayKeyRecommended(fixture(appId, platform), appId, now),
     ).toBe(true);
+  });
+
+  it("uses the synchronized model for Hermes, even on an OpenAI-compatible platform", () => {
+    const key = fixture("hermes", "openai");
+    const provider = {
+      id: "nous",
+      name: "Nous Research",
+      settingsConfig: { models: [{ id: "Hermes-4-405B" }] },
+      meta: {
+        cloudrelay: { platform: "openai", nativeModel: "Hermes-4-405B" },
+      },
+    };
+    expect(isCloudRelayKeyRecommended(key, "hermes", now, provider)).toBe(true);
+    expect(
+      isCloudRelayKeyRecommended(
+        { ...key, status: "inactive" },
+        "hermes",
+        now,
+        provider,
+      ),
+    ).toBe(false);
+    expect(
+      isCloudRelayKeyRecommended(
+        { ...key, expiresAt: new Date(now).toISOString() },
+        "hermes",
+        now,
+        provider,
+      ),
+    ).toBe(false);
+    expect(
+      isCloudRelayKeyRecommended(
+        fixture("codex", "openai"),
+        "codex",
+        now,
+        provider,
+      ),
+    ).toBe(false);
   });
 
   const ineligibleKeys: [string, Partial<CloudRelayKey>][] = [
@@ -62,7 +100,7 @@ describe("isCloudRelayKeyRecommended", () => {
   });
 
   it.each(["hermes", "constructor" as AppId] as const)(
-    "excludes an unmapped %s client even when compatible",
+    "does not assume the OpenAI platform is native for %s",
     (appId) => {
       expect(
         isCloudRelayKeyRecommended(fixture(appId, "openai"), appId, now),

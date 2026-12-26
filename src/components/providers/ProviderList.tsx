@@ -95,55 +95,9 @@ const verticalDragModifiers: Modifier[] = [
   ({ transform }) => ({ ...transform, x: 0 }),
 ];
 
-type SectionItem = ProviderSection["items"][number];
-
-function cloudRelayCardGroup(
-  provider: Provider,
-  recommendedProviderIds?: ReadonlySet<string>,
-) {
-  const cloudRelay = provider.meta?.cloudrelay;
-  if (!cloudRelay || cloudRelay.detached) return "other";
-  return recommendedProviderIds?.has(provider.id) ? "recommended" : "imported";
-}
-
-function orderCloudRelaySections(
-  sections: ProviderSection[],
-  recommendedProviderIds?: ReadonlySet<string>,
-) {
-  const dragGroups = new Map<string, ReadonlySet<string>>();
-  if (!recommendedProviderIds?.size) return { sections, dragGroups };
-
-  const orderedSections = sections.map((section) => {
-    if (section.key === "queue") return section;
-
-    const cloudRelaySlots: number[] = [];
-    const groups = {
-      recommended: [] as SectionItem[],
-      imported: [] as SectionItem[],
-      other: [] as SectionItem[],
-    };
-    section.items.forEach((item, index) => {
-      const group = cloudRelayCardGroup(item.provider, recommendedProviderIds);
-      groups[group].push(item);
-      if (group !== "other") cloudRelaySlots.push(index);
-    });
-    if (!groups.recommended.length || !groups.imported.length) return section;
-
-    // 同一分区内同组的卡片共用一组 ID。
-    for (const group of Object.values(groups)) {
-      const ids = new Set(group.map(({ provider }) => provider.id));
-      for (const id of ids) dragGroups.set(id, ids);
-    }
-
-    // 只替换 CloudRelay 托管供应商占用的位置。
-    const items = [...section.items];
-    [...groups.recommended, ...groups.imported].forEach((item, index) => {
-      items[cloudRelaySlots[index]] = item;
-    });
-    return { ...section, items };
-  });
-
-  return { sections: orderedSections, dragGroups };
+function hasAttachedGroup(provider: Provider) {
+  const relay = provider.meta?.cloudrelay;
+  return !!relay && !relay.detached;
 }
 
 interface ProviderListProps {
@@ -427,7 +381,11 @@ export function ProviderList({
     }
   }, [isSearchOpen, focusSearch]);
 
-  // 每家可被搜到的文字：名称、备注、官网、请求地址（请求地址要解析配置，只随列表变化重算）
+  // 搜索和推荐复用同一份系列识别结果，不在每次输入时重新解析供应商配置。
+  const families = useMemo(
+    () => new Map(sortedProviders.map((p) => [p.id, providerFamily(p, appId)])),
+    [sortedProviders, appId],
+  );
   const searchIndex = useMemo(
     () =>
       sortedProviders.map((provider) => ({
@@ -437,7 +395,9 @@ export function ProviderList({
           provider.meta?.cloudrelay?.name,
           provider.meta?.cloudrelay?.groupName,
           provider.meta?.cloudrelay?.platform,
+          provider.meta?.cloudrelay?.nativeModel,
           ...Object.keys(provider.meta?.cloudrelay?.cursorModels ?? {}),
+          families.get(provider.id),
           provider.notes,
           provider.websiteUrl,
           extractProviderBaseUrl(provider.settingsConfig),
@@ -446,7 +406,7 @@ export function ProviderList({
           .join("\n")
           .toLowerCase(),
       })),
-    [sortedProviders],
+    [sortedProviders, families],
   );
 
   const relayKeys = useProviderKeys();
@@ -625,20 +585,24 @@ export function ProviderList({
     switchWorkBuddyAccount,
   ]);
 
-  const { sections: displaySections, dragGroups } = useMemo(() => {
-    if (!cursorCard)
-      return orderCloudRelaySections(sections, recommendedProviderIds);
-    const families = new Map(
-      sortedProviders.map((p) => [p.id, providerFamily(p, appId)]),
-    );
-    const { displaySections, dragGroups } = groupProviderSections(
-      sections,
-      appId,
-      families,
-      null,
-    );
-    return { sections: displaySections, dragGroups };
-  }, [cursorCard, sections, appId, sortedProviders, recommendedProviderIds]);
+  const activeId = switchMode
+    ? switchMode.active === "direct"
+      ? switchMode.directId
+      : switchMode.routeId
+    : appId === "hermes"
+      ? (hermesModelConfig?.provider ?? null)
+      : currentProviderId;
+  const { displaySections, dragGroups } = useMemo(
+    () =>
+      groupProviderSections(
+        sections,
+        appId,
+        families,
+        activeId,
+        recommendedProviderIds,
+      ),
+    [sections, appId, families, activeId, recommendedProviderIds],
+  );
 
   const handleDisplayedDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -789,10 +753,6 @@ export function ProviderList({
         key={provider.id}
         provider={provider}
         appId={appId}
-        recommended={
-          cloudRelayCardGroup(provider, recommendedProviderIds) ===
-          "recommended"
-        }
         presentation={
           canReenableCloudRelay &&
           isCloudRelayReenableReason(
@@ -899,10 +859,7 @@ export function ProviderList({
   );
 
   const showAvailability =
-    relayKeys?.app === appId &&
-    filteredProviders.some(
-      (provider) => cloudRelayCardGroup(provider) !== "other",
-    );
+    relayKeys?.app === appId && filteredProviders.some(hasAttachedGroup);
   const renderSectionTitle = (section: ProviderSection) => (
     <div className="flex items-center gap-1 text-caption font-semibold text-fg-2">
       <h2 className="m-0 text-caption font-semibold">{section.title}</h2>
@@ -972,8 +929,8 @@ export function ProviderList({
             onDragEnd={handleDisplayedDragEnd}
           >
             {displaySections.map((section, index) => {
-              const hasGroups = section.items.some(
-                ({ provider }) => cloudRelayCardGroup(provider) !== "other",
+              const hasGroups = section.items.some(({ provider }) =>
+                hasAttachedGroup(provider),
               );
               return (
                 <section key={section.key} className="space-y-2">
@@ -1038,7 +995,6 @@ interface SortableProviderCardProps {
   appId: AppId;
   presentation: CardPresentation;
   isCurrent: boolean;
-  recommended: boolean;
   onEdit: (provider: Provider) => void;
   onDelete: (provider: Provider) => void;
   onDuplicate: (provider: Provider) => void;

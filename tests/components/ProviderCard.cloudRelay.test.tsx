@@ -13,7 +13,7 @@ it.each([
   ["stack", "protocolChanged", "bg-stack-soft"],
   [undefined, "credentialChanged", "hover:bg-subtle"],
 ] as const)(
-  "shows a compact group and recommendation while preserving the %s tone and %s notice",
+  "shows a compact group without a per-row star while preserving the %s tone and %s notice",
   async (tone, reason, background) => {
     const i18n = createInstance();
     await i18n.init({
@@ -23,7 +23,7 @@ it.each([
     const queryClient = createTestQueryClient();
     const onSwitch = vi.fn();
     const onEdit = vi.fn();
-    const view = (recommended: boolean) => (
+    render(
       <I18nextProvider i18n={i18n}>
         <QueryClientProvider client={queryClient}>
           <ProviderCard
@@ -43,7 +43,6 @@ it.each([
             }}
             appId="claude"
             isCurrent
-            recommended={recommended}
             presentation={{
               tone,
               chips: [],
@@ -57,20 +56,18 @@ it.each([
             onOpenWebsite={vi.fn()}
           />
         </QueryClientProvider>
-      </I18nextProvider>
+      </I18nextProvider>,
     );
-    const { rerender } = render(view(true));
     const card = screen
       .getByRole("heading", { name: "CloudRelay key" })
       .closest<HTMLElement>("div.group")!;
     const details = within(card);
     expect(card).toHaveClass(background);
     expect(card).not.toHaveClass("ring-2");
+    expect(card.querySelector("svg.lucide-star")).toBeNull();
     expect(
-      details
-        .getByTitle(zh.cloudrelay.recommended)
-        .querySelector("svg.lucide-star"),
-    ).toHaveAttribute("aria-hidden", "true");
+      details.queryByTitle(zh.cloudrelay.recommended),
+    ).not.toBeInTheDocument();
     const badge = within(
       details.getByTitle("Shared Claude · Anthropic · 1.2×"),
     );
@@ -85,12 +82,5 @@ it.each([
     expect(onEdit).toHaveBeenCalledWith(
       expect.objectContaining({ id: "cloudrelay-fixture" }),
     );
-
-    rerender(view(false));
-    expect(
-      details.queryByTitle(zh.cloudrelay.recommended),
-    ).not.toBeInTheDocument();
-    expect(card).toHaveClass(background);
-    expect(details.getByText(zh.cloudrelay.reasons[reason])).toBeVisible();
   },
 );

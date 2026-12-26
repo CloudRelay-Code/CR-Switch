@@ -291,16 +291,6 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
   const cloudRelayKeys =
     currentView === "providers" ? (cloudRelay.status?.keys ?? []) : [];
   const cloudRelayNow = useCloudRelayExpiry(cloudRelayKeys);
-  const recommendedProviderIds = new Set<string>();
-  for (const key of cloudRelayKeys) {
-    if (
-      key.providerId &&
-      isCloudRelayKeyRecommended(key, activeApp, cloudRelayNow)
-    ) {
-      recommendedProviderIds.add(key.providerId);
-    }
-  }
-
   useEffect(() => {
     if (currentView === "cloudrelay" || currentView === "providers") {
       void refreshCloudRelayStatus().catch(() => undefined);
@@ -510,6 +500,21 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
   });
   const { data: piCurrentState } = usePiCurrentState(activeApp === "pi");
   const providers = useMemo(() => data?.providers ?? {}, [data]);
+  const recommendedProviderIds = new Set<string>();
+  for (const key of cloudRelayKeys) {
+    if (
+      key.providerId &&
+      isCloudRelayKeyRecommended(
+        key,
+        activeApp,
+        cloudRelayNow,
+        providers[key.providerId],
+      )
+    ) {
+      recommendedProviderIds.add(key.providerId);
+    }
+  }
+
   const currentProviderId = data?.currentProviderId ?? "";
   useEffect(() => {
     if (currentProviderId && cloudRelayAccountId) void refreshCloudRelayStatus().catch(() => undefined);
