@@ -84,6 +84,8 @@ docs/guides/codex-official-auth-preservation-guide-zh.md
 docs/guides/codex-unified-session-history-guide-en.md
 docs/guides/codex-unified-session-history-guide-ja.md
 docs/guides/codex-unified-session-history-guide-zh.md
+docs/guides/cr-switch-en.md
+docs/guides/cr-switch-zh.md
 docs/guides/cursor-agent-byok-zh.md
 docs/guides/deeplink-site-integration-guide-en.md
 docs/guides/deeplink-site-integration-guide-ja.md
@@ -337,10 +339,10 @@ docs/release-notes/v4.0.56-en.md
 docs/release-notes/v4.0.56-ja.md
 docs/release-notes/v4.0.56-zh.md
 docs/release-notes/v4.0.57-en.md
-docs/release-notes/v4.0.58-en.md
 docs/release-notes/v4.0.57-ja.md
-docs/release-notes/v4.0.58-ja.md
 docs/release-notes/v4.0.57-zh.md
+docs/release-notes/v4.0.58-en.md
+docs/release-notes/v4.0.58-ja.md
 docs/release-notes/v4.0.58-zh.md
 docs/release-notes/v4.0.6-en.md
 docs/release-notes/v4.0.6-ja.md
@@ -1113,6 +1115,8 @@ src-tauri/src/services/cloudrelay/provider_edit_tests.rs
 src-tauri/src/services/cloudrelay/provider_edits.rs
 src-tauri/src/services/cloudrelay/provider_tests.rs
 src-tauri/src/services/cloudrelay/providers.rs
+src-tauri/src/services/cloudrelay/provision.rs
+src-tauri/src/services/cloudrelay/provision_tests.rs
 src-tauri/src/services/cloudrelay/session.rs
 src-tauri/src/services/cloudrelay/tests.rs
 src-tauri/src/services/code_assist_plan.rs
@@ -1321,6 +1325,7 @@ src-tauri/src/services/sync_protocol.rs
 src-tauri/src/services/usage_cache.rs
 src-tauri/src/services/usage_http.rs
 src-tauri/src/services/usage_stats.rs
+src-tauri/src/services/usage_stats/route_metrics.rs
 src-tauri/src/services/usage_stats/tests.rs
 src-tauri/src/services/webdav.rs
 src-tauri/src/services/webdav_auto_sync.rs
@@ -1511,6 +1516,21 @@ src/components/cloudrelay/console/console.css
 src/components/cloudrelay/providerKeys.ts
 src/components/common/FullScreenPanel.tsx
 src/components/common/UnreadableEntriesNotice.tsx
+src/components/connections/Billing.tsx
+src/components/connections/Connections.tsx
+src/components/connections/Documentation.tsx
+src/components/connections/LineMetrics.tsx
+src/components/connections/Preferences.tsx
+src/components/connections/ProxyGroups.tsx
+src/components/connections/RouteIcon.tsx
+src/components/connections/RouteMenu.tsx
+src/components/connections/connections.css
+src/components/connections/guide.ts
+src/components/connections/performance.ts
+src/components/connections/routes.ts
+src/components/connections/usePerformance.ts
+src/components/connections/useRouteMenu.ts
+src/components/connections/useRoutes.ts
 src/components/cursor/CursorAgentEditor.tsx
 src/components/cursor/CursorAgentJournal.tsx
 src/components/cursor/CursorAgentPanel.tsx
@@ -2334,6 +2354,7 @@ tests/components/CodexStaleClientsNotice.test.tsx
 tests/components/CommonConfigEditor.test.tsx
 tests/components/CommonConfigModalBehavior.test.tsx
 tests/components/ConfirmDialog.test.tsx
+tests/components/Connections.test.tsx
 tests/components/CopilotCliQuotaFooter.test.tsx
 tests/components/CopilotProviderForm.test.tsx
 tests/components/CopilotVscodeSettings.test.tsx
@@ -2349,6 +2370,7 @@ tests/components/CustomIconNameDialog.test.tsx
 tests/components/DailyMemoryPanel.test.tsx
 tests/components/DatabaseUpgrade.manualRelease.test.tsx
 tests/components/DeepLinkImportDialog.test.tsx
+tests/components/Documentation.test.tsx
 tests/components/DropdownMenu.test.tsx
 tests/components/DshAccountCard.test.tsx
 tests/components/DshAddProviderDialog.test.tsx
@@ -2439,6 +2461,7 @@ tests/components/ProviderKeyPicker.test.tsx
 tests/components/ProviderList.test.tsx
 tests/components/ProviderPresetSelector.test.tsx
 tests/components/ProviderStatsTable.test.tsx
+tests/components/ProxyGroups.test.tsx
 tests/components/QuotaLines.test.tsx
 tests/components/Register.cloudRelay.test.tsx
 tests/components/RelayKeyScope.test.tsx
@@ -2612,6 +2635,7 @@ tests/hooks/usePromptActions.test.tsx
 tests/hooks/useProviderActions.test.tsx
 tests/hooks/useProxyStatus.test.tsx
 tests/hooks/useRefreshLocalSkillMetadata.test.tsx
+tests/hooks/useRoutePerformance.test.tsx
 tests/hooks/useSessionContentSearch.test.tsx
 tests/hooks/useSessionSearch.test.ts
 tests/hooks/useSettings.test.tsx
@@ -2642,6 +2666,7 @@ tests/lib/claudePlan.test.ts
 tests/lib/clipboard.test.ts
 tests/lib/cloudrelayRecommendations.test.ts
 tests/lib/cn.test.ts
+tests/lib/connectionRoutes.test.ts
 tests/lib/copilotQuota.test.tsx
 tests/lib/cursorAgent.test.ts
 tests/lib/frontendLogger.test.ts
@@ -2656,6 +2681,7 @@ tests/lib/providerFamilies.test.ts
 tests/lib/quotaManualOnly.test.tsx
 tests/lib/registeredCommands.test.ts
 tests/lib/requestOverrides.test.ts
+tests/lib/routePerformance.test.ts
 tests/lib/sequentialBulkAction.test.ts
 tests/lib/sessionsApi.test.ts
 tests/lib/sessionsQuery.test.tsx

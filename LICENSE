@@ -7,5 +7,7 @@ under version 3 of the GNU Affero General Public License. The original
 CC Switch code retains its MIT license and copyright notice. The complete
 license texts, attributions and covered paths are in THIRD_PARTY_NOTICES.md.
 
-Each build offers its corresponding source as CR-Switch-source.tar.gz via the
-source download link in its remote-control page.
+The remote-control page offers the corresponding source as CR-Switch-source.tar.gz.
+CloudRelay releases also provide it alongside each version's installers at
+https://downloads.vpsairobot.com/cr-switch/releases/v<VERSION>/CR-Switch-source.tar.gz
+where <VERSION> is the installed version. Standalone builds serve it locally.
