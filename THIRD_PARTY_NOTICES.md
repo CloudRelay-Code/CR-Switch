@@ -28,6 +28,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## CloudRelay status page
+
+The local sign-in page in `src-tauri/src/services/browser_callback.html` adapts the pixel cloud, palette and bilingual layout from CloudRelay's `sub2api-official` template `frontend/src/components/admin/edgeNodes/EdgeCustomerTemplate.ts` at commit `8a92a10df50323a702d1a603fa471ae215b25580` (LGPL-3.0). CR-Switch supplies its own sign-in messages and browser behavior.
+
 ## Codex-Dream-Skin
 
 The bundled desktop theme styles derive from Codex-Dream-Skin v1.5.20 at commit `1c2e8fea9e44e2ce8384bbd1c8759b99397c5d7d`, through the CodexPlusPlus renderer. [Theme source](https://github.com/Fei-Away/Codex-Dream-Skin/tree/1c2e8fea9e44e2ce8384bbd1c8759b99397c5d7d)
