@@ -12,6 +12,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { providersApi } from "@/lib/api/providers";
 import type { CloudRelayStatus } from "@/lib/api/cloudrelay";
+import { consoleKey, credits } from "@/lib/api/relayConsole";
 import type { AppMode } from "@/types/proxy";
 import { version as appVersion } from "../../package.json";
 import {
@@ -32,6 +33,7 @@ const skillsPanelMocks = vi.hoisted(() => ({
   initialViews: [] as string[],
 }));
 const windowMocks = vi.hoisted(() => ({
+  mainWindowVisible: vi.fn<() => boolean | undefined>(),
   isLinux: vi.fn(() => false),
   isMaximized: vi.fn(),
   isFullscreen: vi.fn(),
@@ -50,6 +52,16 @@ vi.mock("@/lib/platform", async (importOriginal) => ({
 
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => windowMocks,
+}));
+
+vi.mock("@tauri-apps/api/app", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/app")>()),
+  getVersion: async () => appVersion,
+}));
+
+vi.mock("@/lib/windowActivity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/windowActivity")>()),
+  getWindowVisibility: windowMocks.mainWindowVisible,
 }));
 
 vi.mock("sonner", () => ({
@@ -261,6 +273,7 @@ describe("App integration with MSW", () => {
     toastErrorMock.mockReset();
     toastInfoMock.mockReset();
     skillsPanelMocks.initialViews = [];
+    windowMocks.mainWindowVisible.mockReset();
     windowMocks.isLinux.mockReturnValue(false);
     windowMocks.isMaximized.mockResolvedValue(false);
     windowMocks.isFullscreen.mockResolvedValue(false);
@@ -517,6 +530,121 @@ describe("App integration with MSW", () => {
 
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(toastSuccessMock).toHaveBeenCalled();
+  }, 10_000);
+
+  it("opens checkout when CloudRelay credits run out and refreshes the balance after payment", async () => {
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    windowMocks.mainWindowVisible.mockReturnValue(true);
+    const status = {
+      ...cloudRelayStatus([]),
+      account: { id: "42", email: "fixture@example.invalid" },
+      canUseConsole: true,
+      sessionRevision: 1,
+    };
+    let balance = 1;
+    const createOrder = vi.fn();
+    const order = {
+      id: 21,
+      out_trade_no: "fixture-order",
+      status: "PENDING",
+      amount: 6,
+      pay_amount: 30,
+      currency: "CNY",
+      payment_type: "alipay",
+      expires_at: "2099-01-01T00:00:00Z",
+    };
+    server.use(
+      http.post("http://tauri.local/cloudrelay_get_status", () =>
+        HttpResponse.json(status),
+      ),
+      http.post("http://tauri.local/cloudrelay_public_request", () =>
+        HttpResponse.json({ payment_enabled: true }),
+      ),
+      http.post(
+        "http://tauri.local/cloudrelay_console_request",
+        async ({ request }) => {
+          const { path, data } = (await request.json()) as {
+            path: string;
+            data: object;
+          };
+          switch (path) {
+            case "/user/profile":
+              return HttpResponse.json({ balance });
+            case "/support/summary":
+              return HttpResponse.json({ unread_tickets: 0 });
+            case "/announcements":
+              return HttpResponse.json([]);
+            case "/payment/checkout-info":
+              return HttpResponse.json({
+                methods: { alipay: { single_min: 10, currency: "CNY" } },
+                balance_recharge_multiplier: 0.2,
+              });
+            case "/payment/orders":
+              createOrder(data);
+              return HttpResponse.json({
+                ...order,
+                order_id: order.id,
+                qr_code: "https://pay.example.invalid/scan",
+              });
+            case "/payment/orders/21":
+              return HttpResponse.json(order);
+            case "/payment/orders/verify":
+              balance = 6;
+              return HttpResponse.json({ ...order, status: "COMPLETED" });
+            default:
+              throw new Error("Unexpected CloudRelay request " + path);
+          }
+        },
+      ),
+    );
+    const { default: App } = await import("@/App");
+    const { client } = renderApp(App);
+    const profileKey = [...consoleKey(status), "/user/profile", {}];
+    const refreshBalance = (next: number) =>
+      act(async () => {
+        balance = next;
+        await client.invalidateQueries({ queryKey: profileKey });
+      });
+    const dialog = { name: "CloudRelay 余额不足" };
+    await waitFor(() =>
+      expect(client.getQueryData(profileKey)).toEqual({ balance: 1 }),
+    );
+    expect(screen.queryByRole("dialog", dialog)).toBeNull();
+
+    await refreshBalance(0);
+    const firstPrompt = await screen.findByRole("dialog", dialog);
+    expect(createOrder).not.toHaveBeenCalled();
+    fireEvent.click(within(firstPrompt).getByRole("button", { name: "稍后" }));
+    await refreshBalance(0);
+    expect(screen.queryByRole("dialog", dialog)).toBeNull();
+
+    await refreshBalance(0.1);
+    await screen.findByText(credits(0.1) + "✦");
+    await refreshBalance(-0.1);
+    const checkout = within(await screen.findByRole("dialog", dialog));
+    expect(await checkout.findByLabelText("充值金额 (CNY)")).toHaveValue("30");
+    expect(createOrder).not.toHaveBeenCalled();
+    fireEvent.click(checkout.getByRole("button", { name: "创建充值订单" }));
+    expect(
+      await checkout.findByRole("img", { name: "付款二维码" }),
+    ).toBeVisible();
+    expect(createOrder).toHaveBeenCalledTimes(1);
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 30,
+        payment_type: "alipay",
+        order_type: "balance",
+      }),
+    );
+    fireEvent.click(checkout.getByRole("button", { name: "查询到账" }));
+    expect(await checkout.findByText("已到账")).toBeVisible();
+    expect(await screen.findByText(credits(6) + "✦")).toBeInTheDocument();
+    fireEvent.click(checkout.getByRole("button", { name: "关闭" }));
+    expect(screen.getByTestId("provider-list")).toBeVisible();
   }, 10_000);
 
   it("refreshes recommendations after saving a CloudRelay provider edit", async () => {

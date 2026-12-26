@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -37,6 +37,7 @@ import {
   consoleRequest,
   credits,
   lowBalance,
+  refreshConsoleAccount,
   useConsoleQuery,
   useCopy,
   type ConsoleProps,
@@ -65,6 +66,7 @@ const More = lazy(() => import("./More").then((m) => ({ default: m.More })));
 interface HubProps {
   status: ConsoleStatus;
   initialUsageKey?: string;
+  onWalletVisibilityChange?: (visible: boolean) => void;
   onSync: () => void;
   onSwitchAccount: () => void;
   onLogout: () => void;
@@ -175,6 +177,7 @@ export function AccountHub({
   onOpenClient,
   children,
   initialUsageKey,
+  onWalletVisibilityChange,
   onSync,
   onSwitchAccount,
   onLogout,
@@ -194,6 +197,11 @@ export function AccountHub({
   const [created, setCreated] = useState<{ id: string; app: AppId }>();
   const navigate: ConsoleProps["navigate"] = (section, action) =>
     setPage({ section, action });
+  useEffect(() => {
+    if (section !== "wallet" || !onWalletVisibilityChange) return;
+    onWalletVisibilityChange(true);
+    return () => onWalletVisibilityChange(false);
+  }, [section, onWalletVisibilityChange]);
   const profile = useConsoleQuery<RelayProfile>(status, "/user/profile");
   const settings = useConsoleQuery<RelaySettings>(status, "/settings/public");
   const tickets = useConsoleQuery<{ unread_tickets: number }>(
@@ -213,14 +221,7 @@ export function AccountHub({
     gcTime: 60_000,
     refetchInterval: 120_000,
   });
-  const refresh = async () => {
-    await client.invalidateQueries({ queryKey: consoleKey(status) });
-    if (
-      client.getQueryState([...consoleKey(status), "/user/profile", {}])
-        ?.status === "error"
-    )
-      throw new Error("balanceUnavailable");
-  };
+  const refresh = () => refreshConsoleAccount(client, status);
   const refreshKeys = async () => {
     const next = await synchronize();
     if (

@@ -64,6 +64,7 @@ interface CloudRelayPageProps {
   onChangeGroup?: (id: string) => void;
   onOpenClient: (app: AppId) => void;
   initialUsageKey?: string;
+  onWalletVisibilityChange?: (visible: boolean) => void;
   onManageKeys: () => void;
 }
 
@@ -81,6 +82,7 @@ export function CloudRelayPage({
   onOpenClient,
   onManageKeys,
   initialUsageKey,
+  onWalletVisibilityChange,
 }: CloudRelayPageProps) {
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState("");
@@ -360,6 +362,7 @@ export function CloudRelayPage({
           (showConsole ? (
             <AccountHub
               initialUsageKey={initialUsageKey}
+              onWalletVisibilityChange={onWalletVisibilityChange}
               status={status}
               synchronize={synchronize}
               notices={notices}

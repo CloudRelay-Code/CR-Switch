@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery, type QueryClient } from "@tanstack/react-query";
 import type { CloudRelayStatus } from "./cloudrelay";
 
 export type ConsoleStatus = CloudRelayStatus & {
@@ -66,6 +66,27 @@ export function consoleKey(status: ConsoleStatus) {
   return ["relay-console", status.account.id, status.generation] as const;
 }
 
+const profilePath = "/user/profile";
+const refetchIntervals: Partial<Record<string, number>> = {
+  [profilePath]: 30_000,
+  "/announcements": 120_000,
+  "/support/summary": 120_000,
+  "/usage/dashboard/stats": 120_000,
+  "/usage/dashboard/trend": 120_000,
+  "/channel-monitors/group-availability": 120_000,
+};
+
+export async function refreshConsoleAccount(
+  client: QueryClient,
+  status: ConsoleStatus,
+) {
+  const key = consoleKey(status);
+  await client.invalidateQueries({ queryKey: key });
+  if (client.getQueryState([...key, profilePath, {}])?.status === "error") {
+    throw new Error("balanceUnavailable");
+  }
+}
+
 export function useConsoleQuery<T>(
   status: ConsoleStatus | undefined,
   path: string,
@@ -83,16 +104,8 @@ export function useConsoleQuery<T>(
     retry: false,
     staleTime: 45_000,
     gcTime: 60_000,
-    refetchInterval: [
-      "/user/profile",
-      "/announcements",
-      "/support/summary",
-      "/usage/dashboard/stats",
-      "/usage/dashboard/trend",
-      "/channel-monitors/group-availability",
-    ].includes(path)
-      ? 120_000
-      : false,
+    refetchInterval: refetchIntervals[path] ?? false,
+    refetchOnWindowFocus: path === profilePath ? "always" : undefined,
   });
 }
 
@@ -141,7 +154,8 @@ export function credits(value?: number, precision = 2) {
 export function useRelaySummary(status?: CloudRelayStatus) {
   const copy = useCopy();
   const active = hasConsole(status) ? status : undefined;
-  const profile = useConsoleQuery<RelayProfile>(active, "/user/profile").data;
+  const profileQuery = useConsoleQuery<RelayProfile>(active, profilePath);
+  const profile = profileQuery.data;
   const tickets = useConsoleQuery<{ unread_tickets: number }>(
     active,
     "/support/summary",
@@ -150,15 +164,21 @@ export function useRelaySummary(status?: CloudRelayStatus) {
     active,
     "/announcements",
   ).data;
-  const settings = useConsoleQuery<RelaySettings>(
+  const settingsQuery = useConsoleQuery<RelaySettings>(
     active,
     "/settings/public",
-  ).data;
+  );
+  const settings = settingsQuery.data;
   if (!active) return;
   const unread =
     (tickets?.unread_tickets ?? 0) +
     (notices?.filter((item) => !item.read_at).length ?? 0);
   return {
+    balance: profileQuery.isSuccess ? profile?.balance : undefined,
+    canTopUp:
+      settingsQuery.isSuccess &&
+      settings?.payment_enabled === true &&
+      !settings.payment_balance_disabled,
     trailing: profile ? `${credits(profile.balance)}✦` : undefined,
     trailingLabel: profile
       ? copy(

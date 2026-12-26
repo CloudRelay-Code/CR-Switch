@@ -104,6 +104,7 @@ import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
 import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
 import { CloudRelayLoginDialog } from "@/components/cloudrelay/CloudRelayLoginDialog";
+import { CloudRelayRechargeDialog } from "@/components/cloudrelay/CloudRelayRechargeDialog";
 import { ProviderKeysContext, type KeySelection, type ProviderKeys } from "@/components/cloudrelay/providerKeys";
 import { CloudRelayGroupDialog } from "@/components/cloudrelay/CloudRelayGroupDialog";
 import {
@@ -264,6 +265,7 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
   const cloudRelayStatus = cloudRelay.status;
   const cloudRelayAccountId = cloudRelayStatus?.account?.id;
   const relaySummary = useRelaySummary(cloudRelayStatus);
+  const [relayWalletVisible, setRelayWalletVisible] = useState(false);
   const [relayUsage, setRelayUsage] = useState<{accountId:string; keyId:string}>();
   useEffect(() => {
     if (currentView !== "cloudrelay" || cloudRelayAccountId !== relayUsage?.accountId) setRelayUsage(undefined);
@@ -2024,6 +2026,7 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
           <CloudRelayPage
             key={cloudRelay.status?.account?.id}
             initialUsageKey={relayUsage?.accountId === cloudRelayAccountId ? relayUsage?.keyId : undefined}
+            onWalletVisibilityChange={setRelayWalletVisible}
             status={cloudRelay.status}
             statusUnavailable={!!cloudRelay.statusError}
             onRetryStatus={() => void cloudRelay.refreshStatus()}
@@ -2380,6 +2383,18 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
         onCancel={cloudRelay.cancelLogin}
         onSwitchAccount={cloudRelay.switchAccount}
         onForgetAccount={cloudRelay.forgetAccount}
+      />
+      <CloudRelayRechargeDialog
+        status={hasConsole(cloudRelayStatus) ? cloudRelayStatus : undefined}
+        balance={relaySummary?.balance}
+        canTopUp={relaySummary?.canTopUp === true}
+        walletVisible={currentView === "cloudrelay" && relayWalletVisible}
+        blocked={
+          mainWindowVisible !== true ||
+          deepLinkBlocking ||
+          startupNoticeBlocking ||
+          cloudRelayLoginOpen
+        }
       />
       </ProviderKeysContext.Provider>
     </WindowControlsContext.Provider>
