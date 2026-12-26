@@ -18,14 +18,15 @@ beforeEach(() => {
   invoke.mockReset().mockResolvedValue({ status: "ok", advanced });
 });
 describe("Codex mobile control", () => {
-  it("opens the Weixin and remote management pages with a separate manager-only advanced form", async () => {
+  it("opens the manager-only advanced dialog from the mobile page event", async () => {
     renderWithQueryClient(<MobileControlSection />);
     const frame = screen.getByTitle(key("panelTitle"));
     expect(frame).toHaveAttribute(
       "src",
       expect.stringContaining("codex-mobile.html"),
     );
-    fireEvent.click(screen.getByRole("button", { name: key("advanced") }));
+    fireEvent(window, new Event("crs-open-weixin-form"));
+    expect(screen.getByRole("dialog", { name: key("advanced") })).toBeVisible();
     expect(await screen.findByDisplayValue("test-account")).toBeVisible();
     expect(screen.getByLabelText(key("token"))).toHaveValue("");
     fireEvent.change(screen.getByLabelText(key("cli")), {
@@ -44,7 +45,7 @@ describe("Codex mobile control", () => {
   });
   it("keeps a failed save visible and preserves the unsaved CLI edit", async () => {
     renderWithQueryClient(<MobileControlSection />);
-    fireEvent.click(screen.getByRole("button", { name: key("advanced") }));
+    fireEvent(window, new Event("crs-open-weixin-form"));
     await screen.findByDisplayValue("test-account");
     fireEvent.change(screen.getByLabelText(key("cli")), {
       target: { value: "/test/cli" },

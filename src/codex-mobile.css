@@ -1,0 +1,244 @@
+/* CR-Switch manager styles for the shared Codex mobile renderer. */
+body[data-crs-mobile-settings] {
+  @apply bg-app font-sans text-body text-fg-1;
+  color-scheme: inherit;
+}
+
+#crs-desktop-panel {
+  --crs-text: var(--text-1);
+  --crs-text-secondary: var(--text-2);
+  --crs-bg-primary: var(--bg-app);
+  --crs-bg-hover: var(--bg-subtle);
+  --crs-bg-elevated: var(--bg-card);
+  --crs-settings-card-border: hsl(var(--border));
+  --crs-success: var(--success-text);
+  --crs-warning: var(--warning-text);
+  --crs-danger: var(--danger-text);
+}
+
+#crs-desktop-panel > nav,
+#crs-desktop-panel > .crs-groups {
+  @apply shrink-0 items-end gap-x-4 gap-y-0 p-0;
+}
+
+#crs-desktop-panel > .crs-groups {
+  @apply border-0;
+}
+
+#crs-desktop-panel > :is(nav, .crs-groups) > button {
+  @apply relative h-9 rounded-none border-0 bg-transparent px-0.5 py-0 font-medium text-fg-2 transition-colors motion-reduce:transition-none;
+  outline-offset: -2px;
+}
+
+#crs-desktop-panel > .crs-groups > button {
+  @apply h-8 text-caption;
+}
+
+#crs-desktop-panel > :is(nav, .crs-groups) > button:hover,
+#crs-desktop-panel
+  > :is(nav, .crs-groups)
+  > button:is([aria-current="page"], [aria-pressed="true"]) {
+  @apply bg-transparent text-fg-1;
+}
+
+#crs-desktop-panel
+  > :is(nav, .crs-groups)
+  > button:is([aria-current="page"], [aria-pressed="true"]) {
+  @apply font-semibold;
+}
+
+#crs-desktop-panel
+  > :is(nav, .crs-groups)
+  > button:is([aria-current="page"], [aria-pressed="true"])::after {
+  @apply pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-action;
+  content: "";
+}
+
+#crs-desktop-panel > article {
+  @apply flex-1 overflow-x-hidden overflow-y-auto pb-10 pl-0 pr-1 pt-4;
+}
+
+#crs-desktop-panel .crs-panel,
+#crs-desktop-panel .crs-settings-group {
+  @apply grid min-w-0 gap-3;
+}
+
+#crs-desktop-panel .crs-settings-group {
+  @apply gap-7;
+}
+
+#crs-desktop-panel .crs-settings-section-title {
+  @apply mb-3 mt-0 flex min-h-7 flex-wrap items-center gap-2 text-section text-fg-1;
+}
+
+#crs-desktop-panel .crs-settings-card {
+  @apply rounded-panel bg-surface;
+}
+
+#crs-desktop-panel .crs-row {
+  @apply min-h-[52px] flex-wrap gap-x-4 gap-y-2 px-4 py-3;
+}
+
+#crs-desktop-panel .crs-row > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#crs-desktop-panel :is(.crs-weixin-controls, .crs-remote-controls) {
+  @apply max-w-full;
+}
+
+#crs-desktop-panel .crs-row-title {
+  @apply text-body font-medium text-fg-1;
+}
+
+#crs-desktop-panel .crs-row-description {
+  @apply mt-0.5 text-caption text-fg-2;
+}
+
+#crs-desktop-panel .crs-weixin-status-message {
+  white-space: normal;
+}
+
+#crs-desktop-panel .crs-provider-badge {
+  @apply inline-flex min-h-5 items-center rounded-full bg-subtle px-2 text-badge font-medium text-fg-2;
+}
+
+#crs-desktop-panel .crs-provider-badge[data-tone="active"] {
+  @apply bg-success-soft text-success-text;
+}
+
+#crs-desktop-panel .crs-provider-badge[data-tone="off"] {
+  @apply bg-danger-soft text-danger-text;
+}
+
+#crs-desktop-panel .crs-weixin-title-badge {
+  @apply m-0;
+}
+
+#crs-desktop-panel button:is(.crs-action-button, .crs-menu-trigger),
+#crs-desktop-panel dialog button {
+  @apply inline-flex h-control-sm max-w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-border-strong bg-surface px-3 py-0 text-body font-medium text-fg-1 transition-colors motion-reduce:transition-none;
+}
+
+#crs-desktop-panel
+  button:is(.crs-action-button, .crs-menu-trigger):hover:not(:disabled),
+#crs-desktop-panel dialog button:hover {
+  @apply bg-subtle;
+}
+
+#crs-desktop-panel button[data-primary="true"]:not(:disabled) {
+  @apply bg-action font-semibold text-action-fg;
+  border-color: var(--action-edge);
+}
+
+#crs-desktop-panel button[data-primary="true"]:hover:not(:disabled) {
+  @apply bg-action-hover;
+}
+
+#crs-desktop-panel button:disabled {
+  @apply cursor-default opacity-45;
+}
+
+#crs-desktop-panel input {
+  @apply h-control rounded-control border-border-strong bg-surface px-2.5 py-0 text-body text-fg-1;
+}
+
+#crs-desktop-panel button.crs-toggle {
+  @apply h-[18px] w-[30px] shrink-0 border-0 bg-control-off transition-colors motion-reduce:transition-none;
+}
+
+#crs-desktop-panel button.crs-toggle::after {
+  @apply left-0.5 top-0.5 size-3.5 shadow-v7-sm transition-transform motion-reduce:transition-none;
+}
+
+#crs-desktop-panel button.crs-toggle[aria-checked="true"] {
+  @apply bg-action;
+}
+
+#crs-desktop-panel button.crs-toggle[aria-checked="true"]::after {
+  @apply translate-x-3 bg-action-fg;
+}
+
+#crs-desktop-panel .crs-remote-segmented {
+  @apply min-h-control-sm flex-wrap gap-0.5 rounded-panel bg-subtle p-0.5;
+}
+
+#crs-desktop-panel .crs-remote-segmented button {
+  @apply min-h-0 rounded-control border-0 bg-transparent px-2.5 py-1 text-caption text-fg-2;
+}
+
+#crs-desktop-panel .crs-remote-segmented button[aria-checked="true"] {
+  @apply bg-surface font-medium text-fg-1 shadow-v7-sm;
+}
+
+#crs-desktop-panel .crs-menu-popover {
+  @apply rounded-panel bg-surface shadow-v7-md;
+}
+
+#crs-desktop-panel .crs-menu-item {
+  @apply rounded-control bg-transparent text-start text-body text-fg-1;
+}
+
+#crs-desktop-panel .crs-menu-item:is(:hover, :focus-visible) {
+  @apply bg-subtle;
+}
+
+#crs-desktop-panel .crs-remote-banner {
+  @apply m-0 rounded-panel bg-surface text-caption;
+  overflow-wrap: anywhere;
+}
+
+#crs-desktop-panel .crs-remote-banner[data-tone="warn"] {
+  @apply bg-warning-soft;
+}
+
+#crs-desktop-panel .crs-remote-banner[data-tone="ok"] {
+  @apply bg-success-soft;
+}
+
+#crs-desktop-panel .crs-provider-empty {
+  @apply rounded-panel border border-border bg-surface p-4 text-fg-2;
+}
+
+#crs-desktop-panel .crs-remote-pairing {
+  @apply grid gap-3 border-t border-border p-4;
+}
+
+#crs-desktop-panel :is(.crs-remote-pairing-head, .crs-remote-qrs) {
+  @apply flex flex-wrap items-start gap-3;
+}
+
+#crs-desktop-panel .crs-remote-pairing-head {
+  @apply items-center justify-between;
+}
+
+#crs-desktop-panel .crs-remote-qr img {
+  @apply rounded-control;
+}
+
+#crs-desktop-panel .crs-remote-qrs figcaption {
+  @apply mt-2 text-caption text-fg-2;
+  overflow-wrap: anywhere;
+}
+
+#crs-desktop-panel dialog {
+  @apply w-[calc(100%-2rem)] max-w-md rounded-dialog border-border bg-surface p-5 text-fg-1 shadow-v7-lg;
+}
+
+#crs-desktop-panel dialog::backdrop {
+  @apply bg-overlay;
+}
+
+#crs-desktop-panel dialog h3 {
+  @apply text-title font-semibold;
+}
+
+#crs-desktop-panel dialog p {
+  @apply mb-4 mt-1 text-body text-fg-2;
+}
+
+#crs-desktop-panel dialog .crs-actions {
+  @apply justify-end;
+}

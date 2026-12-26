@@ -26,6 +26,7 @@ vi.mock("sonner", () => ({
 vi.mock("@/components/ui/dialog", () => ({
   Dialog: ({ open, children }: any) =>
     open ? <div data-testid="dialog-root">{children}</div> : null,
+  DialogClose: ({ children }: any) => children,
   DialogContent: ({ children }: any) => <div>{children}</div>,
   DialogHeader: ({ children }: any) => <div>{children}</div>,
   DialogFooter: ({ children }: any) => <div>{children}</div>,
@@ -152,9 +153,6 @@ describe("SettingsPage integration", () => {
     expect(
       screen.getByTitle("settings.mobileControl.panelTitle"),
     ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "settings.mobileControl.advanced" }),
-    ).toBeEnabled();
   });
 
   it("loads default settings from MSW", async () => {

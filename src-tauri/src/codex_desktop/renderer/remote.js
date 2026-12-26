@@ -467,7 +467,7 @@
    */
   function crsRemoteCaptureKeydown(event) {
     const target = event.target instanceof Element ? event.target : null;
-    if (!target?.matches("[data-crs-remote-robot-field]") || !target.closest(".crs-remote-page")) return;
+    if (!target?.matches("[data-crs-remote-robot-field]") || !target.closest("[data-crs-remote-panel]")) return;
     event.stopPropagation();
     if (event.key === "Enter") {
       event.preventDefault();
