@@ -10,10 +10,59 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestDesktopSessionUsesExactServerLeaf(t *testing.T) {
+	pair, pem, err := sessionLeaf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pair.Certificate) != 1 || !leaf.BasicConstraintsValid || leaf.IsCA || leaf.KeyUsage != 0 ||
+		leaf.CheckSignatureFrom(leaf) == nil || leaf.Subject.CommonName == "" ||
+		!slices.Equal(leaf.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}) ||
+		!slices.Equal(leaf.DNSNames, desktopHosts) || leaf.NotAfter.Sub(leaf.NotBefore) > 24*time.Hour+time.Minute {
+		t.Fatal("expected a short-lived, server-only leaf for this session")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM([]byte(pem)) {
+		t.Fatal("missing process trust material")
+	}
+	for _, host := range desktopHosts {
+		if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: host}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, invalid := range []x509.VerifyOptions{
+		{Roots: roots, DNSName: "unrelated.invalid"},
+		{Roots: roots, DNSName: "unknown.api5.cursor.sh"},
+		{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}},
+		{Roots: roots, CurrentTime: leaf.NotAfter.Add(time.Second)},
+		{Roots: x509.NewCertPool(), DNSName: desktopHosts[0]},
+	} {
+		if _, err := leaf.Verify(invalid); err == nil {
+			t.Fatal("unexpected certificate acceptance")
+		}
+	}
+	other, _, err := sessionLeaf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := x509.ParseCertificate(other.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := next.Verify(x509.VerifyOptions{Roots: roots, DNSName: desktopHosts[0]}); err == nil {
+		t.Fatal("trust carried over to a different session")
+	}
+}
 
 func TestPeerDenied(t *testing.T) {
 	s, err := start(t.Context(), func(context.Context, uint16, uint16) bool { return false }, http.NotFoundHandler())

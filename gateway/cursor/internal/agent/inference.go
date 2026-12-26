@@ -129,7 +129,8 @@ type invocation struct {
 
 // One worker serializes authorizations for the turn. The calling goroutine
 // remains responsive to cancellation and is the only writer to the stream.
-func (s *Service) serveInference(parent context.Context, in <-chan *inferenceInput, send func(*inferenceOutput) error) error {
+func (s *Service) serveInference(parent context.Context, in <-chan *inferenceInput, send func(*inferenceOutput) error) (result error) {
+	defer func() { s.reportRejection(result) }()
 	ctx, cancel := s.linked(parent)
 	defer cancel()
 	handshake := time.NewTimer(30 * time.Second)
