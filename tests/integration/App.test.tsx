@@ -201,6 +201,10 @@ vi.mock("@/components/ConfirmDialog", () => ({
     ) : null,
 }));
 
+vi.mock("@/components/theme-provider", () => ({
+  useTheme: () => ({ theme: "system", setTheme: vi.fn() }),
+}));
+
 // 设置页要 ThemeProvider，这里只看导航进去时发生了什么
 vi.mock("@/components/settings/SettingsPage", () => ({
   SettingsPage: () => <div data-testid="settings-page" />,
@@ -949,25 +953,29 @@ describe("App integration with MSW", () => {
     );
   }, 15000);
 
-  it("shows a dismissible database warning while the provider page stays usable", async () => {
+  it.each(["advanced", "connections"])("keeps the database fallback warning visible in %s", async (mode) => {
+    localStorage.setItem("cr-switch-interface", mode);
     const { default: App } = await import("@/App");
     const path = "/profiles/old/cc-switch.db";
     renderApp(() => (
       <App databaseWarning={{ kind: "database_warning", path }} />
     ));
 
-    expect(await screen.findByTestId("provider-list")).toBeVisible();
-    const originalFolder = screen.getByTitle(path);
+    const currentPage = mode === "connections"
+      ? await screen.findByRole("heading", { name: "代理组" })
+      : await screen.findByTestId("provider-list");
+    const originalFolder = within(document.querySelector<HTMLElement>("#content-area")!).getByTitle(path);
     expect(originalFolder).toBeVisible();
     const notice = originalFolder.closest('[role="status"]') as HTMLElement;
     fireEvent.click(
       within(notice).getByRole("button", { name: /关闭|close/i }),
     );
     expect(screen.queryByTitle(path)).toBeNull();
-    expect(screen.getByTestId("provider-list")).toBeVisible();
+    expect(currentPage).toBeVisible();
   }, 15000);
 
-  it("switches CloudRelay accounts through the account menu without launching a browser", async () => {
+  it.each(["advanced", "connections"])("switches CloudRelay accounts in %s without launching a browser", async (mode) => {
+    localStorage.setItem("cr-switch-interface", mode);
     setSettings({
       firstRunNoticeConfirmed: true,
       newLayoutNoticeConfirmed: true,
@@ -1009,11 +1017,16 @@ describe("App integration with MSW", () => {
     localStorage.setItem("cc-switch-last-view", "cloudrelay");
     const { default: App } = await import("@/App");
     renderApp(App);
-    await screen.findByText(first.email);
-    fireEvent.keyDown(screen.getByRole("button", { name: "更多账户操作" }), {
-      key: "Enter",
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "切换账号" }));
+    if (mode === "connections") {
+      fireEvent.click(await screen.findByRole("button", { name: first.email }));
+      fireEvent.click(await screen.findByRole("button", { name: "切换账号" }));
+    } else {
+      await screen.findByText(first.email);
+      fireEvent.keyDown(screen.getByRole("button", { name: "更多账户操作" }), {
+        key: "Enter",
+      });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "切换账号" }));
+    }
     const picker = await screen.findByRole("dialog", { name: "切换账号" });
     await act(async () => emitTauriEvent("cloudrelay-status-changed", null));
     expect(select).not.toHaveBeenCalled();
@@ -1167,7 +1180,10 @@ describe("App integration with MSW", () => {
     expect(toastSuccessMock).toHaveBeenCalled();
   }, 10_000);
 
-  it("opens checkout when CloudRelay credits run out and refreshes the balance after payment", async () => {
+  it.each(["advanced", "connections"])("opens checkout once in %s and refreshes credits after payment", async (mode) => {
+    localStorage.setItem("cr-switch-interface", mode);
+    const balanceText = (value: number) =>
+      mode === "connections" ? credits(value, 6) + " ✦" : credits(value) + "✦";
     setSettings({
       firstRunNoticeConfirmed: true,
       newLayoutNoticeConfirmed: true,
@@ -1258,7 +1274,7 @@ describe("App integration with MSW", () => {
     expect(screen.queryByRole("dialog", dialog)).toBeNull();
 
     await refreshBalance(0.1);
-    await screen.findByText(credits(0.1) + "✦");
+    await screen.findByText(balanceText(0.1));
     await refreshBalance(-0.1);
     const checkout = within(await screen.findByRole("dialog", dialog));
     expect(await checkout.findByLabelText("充值金额 (CNY)")).toHaveValue("30");
@@ -1277,9 +1293,16 @@ describe("App integration with MSW", () => {
     );
     fireEvent.click(checkout.getByRole("button", { name: "查询到账" }));
     expect(await checkout.findByText("已到账")).toBeVisible();
-    expect(await screen.findByText(credits(6) + "✦")).toBeInTheDocument();
+    expect(await screen.findByText(balanceText(6))).toBeInTheDocument();
     fireEvent.click(checkout.getByRole("button", { name: "关闭" }));
-    expect(screen.getByTestId("provider-list")).toBeVisible();
+    if (mode === "connections") {
+      fireEvent.click(screen.getByRole("button", { name: "钱包余额" }));
+      await screen.findByRole("heading", { name: "钱包余额" });
+      await refreshBalance(0);
+      expect(screen.queryByRole("dialog", dialog)).toBeNull();
+    } else {
+      expect(screen.getByTestId("provider-list")).toBeVisible();
+    }
   }, 10_000);
 
   it("refreshes recommendations after saving a CloudRelay provider edit", async () => {

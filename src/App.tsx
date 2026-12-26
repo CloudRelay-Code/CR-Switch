@@ -2216,6 +2216,33 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
     setCurrentView("connections");
   };
 
+  const databaseNotice = databaseWarning && !databaseWarningDismissed && (
+    <NoticeSlot className="mx-4 mt-3 shrink-0">
+      <Notice
+        tone="warning"
+        title={t("dbUpgrade.fallbackTitle")}
+        onDismiss={() => dismissDatabaseWarning(true)}
+        dismissLabel={t("common.close")}
+        actions={
+          <Button
+            size="compact"
+            variant="outline"
+            title={databaseWarning.path}
+            onClick={() => {
+              void invoke("open_startup_database_folder", {
+                side: "original",
+              }).catch(() => toast.error(t("dbUpgrade.actionError")));
+            }}
+          >
+            {t("dbUpgrade.openOriginal")}
+          </Button>
+        }
+      >
+        {t("dbUpgrade.fallbackDescription")}
+      </Notice>
+    </NoticeSlot>
+  );
+
   const renderAdvanced = () => (
       <div className="flex h-screen overflow-hidden bg-app text-fg-1 selection:bg-action/25">
         <Sidebar
@@ -2241,32 +2268,7 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
           id="content-area"
           className="relative isolate flex min-w-0 flex-1 flex-col overflow-hidden bg-app"
         >
-          {databaseWarning && !databaseWarningDismissed && (
-            <NoticeSlot className="mx-4 mt-3 shrink-0">
-              <Notice
-                tone="warning"
-                title={t("dbUpgrade.fallbackTitle")}
-                onDismiss={() => dismissDatabaseWarning(true)}
-                dismissLabel={t("common.close")}
-                actions={
-                  <Button
-                    size="compact"
-                    variant="outline"
-                    title={databaseWarning.path}
-                    onClick={() => {
-                      void invoke("open_startup_database_folder", {
-                        side: "original",
-                      }).catch(() => toast.error(t("dbUpgrade.actionError")));
-                    }}
-                  >
-                    {t("dbUpgrade.openOriginal")}
-                  </Button>
-                }
-              >
-                {t("dbUpgrade.fallbackDescription")}
-              </Notice>
-            </NoticeSlot>
-          )}
+          {databaseNotice}
           {showEnvBanner && envConflicts.length > 0 && (
             <EnvWarningBanner
               conflicts={envConflicts}
@@ -2315,6 +2317,8 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
         {inConnections ? (
           <Suspense fallback={<PageLoading />}>
             <Connections
+              databaseNotice={databaseNotice}
+              onWalletVisibilityChange={setRelayWalletVisible}
               visibleApps={visibleApps}
               status={cloudRelayStatus}
               onLogin={() => setCloudRelayLoginOpen(true)}
@@ -2488,11 +2492,11 @@ function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
         status={hasConsole(cloudRelayStatus) ? cloudRelayStatus : undefined}
         balance={relaySummary?.balance}
         canTopUp={relaySummary?.canTopUp === true}
-        walletVisible={currentView === "cloudrelay" && relayWalletVisible}
+        walletVisible={(inConnections || currentView === "cloudrelay") && relayWalletVisible}
         blocked={
           mainWindowVisible !== true ||
           deepLinkBlocking ||
-          startupNoticeBlocking ||
+          (!inConnections && startupNoticeBlocking) ||
           cloudRelayLoginOpen
         }
       />

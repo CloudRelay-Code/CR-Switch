@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useState } from "react";
+import { lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -56,6 +56,8 @@ export type UsageTarget =
   | { kind: "local"; app: Client; providerName: string };
 
 export interface ConnectionsProps {
+  databaseNotice?: ReactNode;
+  onWalletVisibilityChange?: (visible: boolean) => void;
   onConfigure: (app: Client, provider?: Provider) => void;
   status?: CloudRelayStatus;
   visibleApps: VisibleApps;
@@ -188,10 +190,16 @@ function Today({ open }: { open: () => void }) {
 }
 
 export default function Connections(props: ConnectionsProps) {
-  const { status, onLogin, onAdvanced } = props;
+  const { status, onLogin, onAdvanced, onWalletVisibilityChange } = props;
   const c = useCopy();
   const [page, setPage] = useState<Page>("proxy");
   const [wallet, setWallet] = useState(false);
+  const viewingWallet = page === "wallet" || (page === "billing" && wallet);
+  useEffect(() => {
+    if (!viewingWallet || !onWalletVisibilityChange) return;
+    onWalletVisibilityChange(true);
+    return () => onWalletVisibilityChange(false);
+  }, [viewingWallet, onWalletVisibilityChange]);
   const [billingVisit, setBillingVisit] = useState(0);
   const [usageTarget, setUsageTarget] = useState<UsageTarget>();
   const controls = useContext(WindowControlsContext);
@@ -319,7 +327,7 @@ export default function Connections(props: ConnectionsProps) {
           </button>
         </div>
       </aside>
-      <div className="conn-body">
+      <div className="conn-body" id="content-area">
         <header className="conn-top" {...drag} style={DRAG_REGION_STYLE}>
           <h1>
             {page === "proxy" || page === "docs" || page === "support"
@@ -396,6 +404,7 @@ export default function Connections(props: ConnectionsProps) {
             )}
           {controls && <div className="conn-window">{controls}</div>}
         </header>
+        {props.databaseNotice}
         <main className="conn-scroll" key={page} id="main-content">
           <div className="conn-content">
             {routes.issue && (
