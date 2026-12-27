@@ -52,13 +52,46 @@ it("does not consume the offer behind a mode dialog", async () => {
   try {
     render(<CodexActivationDialogs />);
     await act(async () => {});
+    expect(api.previewCodexHistory).not.toHaveBeenCalled();
     expect(screen.queryByText("settings.historyImport.title")).toBeNull();
     expect(localStorage.getItem("crs.history.asked.a")).toBeNull();
   } finally {
-    blocking.remove();
+    await act(async () => blocking.remove());
   }
   expect(await screen.findByText("settings.historyImport.title")).toBeVisible();
 });
+it.each(["hidden", "alertdialog"])(
+  "only submits a fresh ticket when %s interrupts a preview",
+  async (blocker) => {
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "alertdialog");
+    api.previewCodexHistory
+      .mockImplementationOnce(async () => {
+        if (blocker === "hidden") visibility.mockReturnValue("hidden");
+        else document.body.appendChild(dialog);
+        return { ...offer, ticket: "stale" };
+      })
+      .mockResolvedValueOnce({ ...offer, ticket: "fresh" });
+    try {
+      render(<CodexActivationDialogs />);
+      await act(async () => {});
+      expect(api.previewCodexHistory).toHaveBeenCalledOnce();
+      expect(screen.queryByText("settings.historyImport.title")).toBeNull();
+      expect(localStorage.getItem("crs.history.asked.a")).toBeNull();
+    } finally {
+      await act(async () => {
+        visibility.mockRestore();
+        dialog.remove();
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    }
+    fireEvent.click(await screen.findByText("settings.historyImport.action"));
+    await waitFor(() =>
+      expect(api.migrateCodexHistoryOnce.mock.calls).toEqual([["fresh"]]),
+    );
+  },
+);
 it("does not mark empty, unavailable or previously decided history", async () => {
   api.previewCodexHistory
     .mockResolvedValueOnce(null)

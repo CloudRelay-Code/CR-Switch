@@ -23,6 +23,15 @@ function markShown(offer: CodexHistoryOffer) {
   }
 }
 
+function isDialogSlotAvailable() {
+  return (
+    document.visibilityState !== "hidden" &&
+    !document.querySelector(
+      '[role="dialog"]:not([data-state="closed"]),[role="alertdialog"]:not([data-state="closed"])',
+    )
+  );
+}
+
 export function waitForDialogSlot(signal: AbortSignal): Promise<boolean> {
   if (signal.aborted) return Promise.resolve(false);
   return new Promise((resolve) => {
@@ -34,14 +43,7 @@ export function waitForDialogSlot(signal: AbortSignal): Promise<boolean> {
     };
     const cancel = () => finish(false);
     const check = () => {
-      if (
-        document.visibilityState !== "hidden" &&
-        !document.querySelector(
-          '[role="dialog"]:not([data-state="closed"]),[role="alertdialog"]:not([data-state="closed"])',
-        )
-      ) {
-        finish(true);
-      }
+      if (isDialogSlotAvailable()) finish(true);
     };
     const observer = new MutationObserver(check);
     observer.observe(document.body, {
@@ -56,17 +58,27 @@ export function waitForDialogSlot(signal: AbortSignal): Promise<boolean> {
   });
 }
 
+async function previewHistoryWhenReady(signal: AbortSignal) {
+  while (!signal.aborted) {
+    if (!isDialogSlotAvailable()) {
+      await waitForDialogSlot(signal);
+      continue;
+    }
+    const next = await settingsApi.previewCodexHistory().catch(() => null);
+    // 票据有时限。探测期间若被遮挡，等恢复可见后再获取新票据。
+    if (!signal.aborted && isDialogSlotAvailable()) return next;
+  }
+  return null;
+}
+
 export function CodexActivationDialogs() {
   const [offer, setOffer] = useState<CodexHistoryOffer | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void (async () => {
-      const next = await settingsApi.previewCodexHistory().catch(() => null);
-      if (signal.aborted || !next?.automatic || asked(next)) return;
-      if ((await waitForDialogSlot(signal)) && !signal.aborted && !asked(next))
-        setOffer(next);
-    })();
+    void previewHistoryWhenReady(signal).then((next) => {
+      if (!signal.aborted && next?.automatic && !asked(next)) setOffer(next);
+    });
     return () => controller.abort();
   }, []);
   useEffect(() => {
