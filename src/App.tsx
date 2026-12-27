@@ -95,6 +95,7 @@ import {
 import { WindowControls } from "@/components/shell/WindowControls";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
+import { CodexActivationDialogs } from "@/components/providers/CodexActivationDialogs";
 import { ProviderList } from "@/components/providers/ProviderList";
 import { AgyNativeLogin } from "@/components/providers/AgyNativeLogin";
 import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
@@ -2229,6 +2230,16 @@ function App() {
         onCancel={() => setLaunchDashboardOpen(false)}
       />
 
+      {activeApp === "codex" &&
+        currentView === "providers" &&
+        mainWindowVisible === true &&
+        settingsData?.firstRunNoticeConfirmed === true &&
+        settingsData.unifyCodexSessionHistory !== false &&
+        !deepLinkBlocking &&
+        !startupNoticeBlocking &&
+        !cloudRelayLoginOpen && (
+          <CodexActivationDialogs key={settingsData.codexConfigDir ?? ""} />
+        )}
       <DeepLinkImportDialog onBlockingChange={setDeepLinkBlocking} />
       <FirstRunNoticeDialog />
       <NewLayoutDialog />
