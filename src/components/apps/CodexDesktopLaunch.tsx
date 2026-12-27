@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   desktopStatusKey,
@@ -30,6 +30,7 @@ export function CodexDesktopLaunch({
   nativeBusy,
 }: LaunchProps) {
   const { t } = useTranslation();
+  const restartHintId = useId();
   const queryKey = desktopStatusKey(installationId);
   const status = useQuery({
     queryKey,
@@ -131,9 +132,7 @@ export function CodexDesktopLaunch({
           disabled || pending || checking || status.isPending || connecting
         }
         aria-busy={pending || checking}
-        title={
-          kind === "restart" ? t("appsPage.desktop.restartHint") : undefined
-        }
+        aria-describedby={kind === "restart" ? restartHintId : undefined}
         onClick={() => {
           if (checkOnly) void status.refetch();
           else if (observation)
@@ -145,6 +144,11 @@ export function CodexDesktopLaunch({
         />
         {t(`appsPage.desktop.${label}`)}
       </Button>
+      {kind === "restart" && (
+        <div id={restartHintId} className={statusClass}>
+          {t("appsPage.desktop.restartHint")}
+        </div>
+      )}
       <div role="status" className={statusClass}>
         {t(`appsPage.desktop.${statusLabel}`)}
         {reason && <div>{reason}</div>}

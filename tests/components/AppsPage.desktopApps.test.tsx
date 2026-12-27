@@ -179,6 +179,7 @@ describe("Apps desktop clients", () => {
       target: { value: "second" },
     });
     expect(await row.findByText("appsPage.desktop.notRunning")).toBeVisible();
+    expect(row.queryByText("appsPage.desktop.restartHint")).toBeNull();
     fireEvent.click(
       row.getByRole("button", { name: "appsPage.desktop.start" }),
     );
@@ -205,9 +206,12 @@ describe("Apps desktop clients", () => {
     await renderApps();
     const row = desktopRow(chatgpt);
     expect(await row.findByText("appsPage.desktop.running")).toBeVisible();
-    fireEvent.click(
-      row.getByRole("button", { name: "appsPage.desktop.restart" }),
-    );
+    const restart = row.getByRole("button", {
+      name: "appsPage.desktop.restart",
+    });
+    expect(row.getByText("appsPage.desktop.restartHint")).toBeVisible();
+    expect(restart).toHaveAccessibleDescription("appsPage.desktop.restartHint");
+    fireEvent.click(restart);
     const progress = await row.findByRole("button", {
       name: "appsPage.desktop.restarting",
     });
