@@ -60,18 +60,18 @@ struct Release {
 }
 
 pub(crate) use lifecycle::{
-    native_action, native_status, validate_installation_id, DesktopProcessKey, NativeDesktopAction,
-    NativeDesktopProbe, NativeDesktopStatus,
+    native_action, native_status, prepare_selected, validate_installation_id, DesktopProcessKey,
+    NativeDesktopAction, NativeDesktopProbe, NativeDesktopStatus,
 };
 pub(crate) use operations::{
-    acquire_codex_action, continue_action, get_status, start_action, DesktopAction, DesktopStatus,
-    Operation,
+    acquire_codex_action, continue_action, get_status, start_action, CodexActionGuard,
+    DesktopAction, DesktopStatus, Operation,
 };
 #[cfg(all(target_os = "macos", feature = "macos-bundle-helper"))]
 pub(crate) use platform::macos_bundle_commit_helper;
 
 /// Re-resolved from the current user's installed applications on every desktop attachment.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CodexInstallation {
     pub app_dir: std::path::PathBuf,
     pub executable: std::path::PathBuf,

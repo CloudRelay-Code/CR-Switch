@@ -3,10 +3,14 @@ use super::{codex_installation, operations::acquire_codex_action, platform, Code
 use serde::Serialize;
 use std::time::{Duration, Instant};
 
-const GRACEFUL_EXIT: Duration = Duration::from_secs(15);
+const GRACEFUL_EXIT: Duration = if cfg!(windows) {
+    Duration::from_millis(1500)
+} else {
+    Duration::from_secs(15)
+};
 const FORCED_EXIT: Duration = Duration::from_secs(5);
 const START_WAIT: Duration = Duration::from_secs(20);
-const POLL_INTERVAL: Duration = Duration::from_millis(400);
+const POLL_INTERVAL: Duration = Duration::from_millis(if cfg!(windows) { 100 } else { 400 });
 const ACTION_TIMEOUT: Duration = Duration::from_secs(90);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(18);
 const AMBIGUOUS: &str =
@@ -45,6 +49,7 @@ enum RunningState {
 pub(crate) struct NativeDesktopStatus {
     installation_id: String,
     running: RunningState,
+    instance: Option<String>,
     message: Option<String>,
 }
 
@@ -79,6 +84,46 @@ fn wait_for_exit(
     }
 }
 
+fn instance_id(id: &str, process: &DesktopProcessKey) -> String {
+    use sha2::{Digest, Sha256};
+    let bytes = format!("{id}\0{}\0{}", process.pid, process.birth);
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn request_exit(
+    host: &mut impl DesktopHost,
+    process: &DesktopProcessKey,
+    graceful: Duration,
+    force_wait: Duration,
+) -> Result<(), String> {
+    host.close(process, false)?;
+    if !wait_for_exit(host, process, graceful)? {
+        host.close(process, true)?;
+        if !wait_for_exit(host, process, force_wait)? {
+            return Err(
+                "The selected desktop is still running after the exit request. Refresh its status."
+                    .into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn stop_confirmed(
+    host: &mut impl DesktopHost,
+    id: &str,
+    expected: Option<&str>,
+) -> Result<(), String> {
+    match (host.probe()?, expected) {
+        (NativeDesktopProbe::Stopped, None) => Ok(()),
+        (NativeDesktopProbe::Running(key), Some(proof)) if instance_id(id, &key) == proof => {
+            request_exit(host, &key, GRACEFUL_EXIT, FORCED_EXIT)
+        }
+        (NativeDesktopProbe::Ambiguous, _) => Err(AMBIGUOUS.into()),
+        _ => Err("The selected desktop changed. Refresh and confirm again.".into()),
+    }
+}
+
 fn run_action(
     host: &mut impl DesktopHost,
     action: NativeDesktopAction,
@@ -91,13 +136,7 @@ fn run_action(
         NativeDesktopProbe::Ambiguous => return Err(AMBIGUOUS.into()),
     };
     if let (NativeDesktopAction::Restart, Some(process)) = (action, &original) {
-        host.close(process, false)?;
-        if !wait_for_exit(host, process, graceful)? {
-            host.close(process, true)?;
-            if !wait_for_exit(host, process, force_wait)? {
-                return Err("The selected desktop is still running after the exit request. Refresh its status.".into());
-            }
-        }
+        request_exit(host, process, graceful, force_wait)?;
     }
 
     host.open()?;
@@ -124,13 +163,37 @@ fn run_action(
     }
 }
 
-struct SelectedDesktop {
-    installation: CodexInstallation,
+pub(crate) struct SelectedDesktop {
+    pub installation: CodexInstallation,
     deadline: Instant,
     request_id: uuid::Uuid,
 }
 
 impl SelectedDesktop {
+    pub(crate) fn verify_stopped(&mut self, id: &str) -> Result<(), String> {
+        if codex_installation(id)? != self.installation
+            || self.probe()? != NativeDesktopProbe::Stopped
+        {
+            return Err("The desktop or selected installation changed. Refresh its status.".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn open_ordinary(&mut self) -> Result<(), String> {
+        self.open()?;
+        let until = Instant::now() + START_WAIT;
+        loop {
+            match self.probe()? {
+                NativeDesktopProbe::Running(_) => return Ok(()),
+                NativeDesktopProbe::Ambiguous => return Err(AMBIGUOUS.into()),
+                NativeDesktopProbe::Stopped if Instant::now() >= until => {
+                    return Err(TIMED_OUT.into())
+                }
+                NativeDesktopProbe::Stopped => std::thread::sleep(POLL_INTERVAL),
+            }
+        }
+    }
+
     fn check_deadline(&self) -> Result<(), String> {
         if Instant::now() >= self.deadline {
             return Err(TIMED_OUT.into());
@@ -169,6 +232,20 @@ impl DesktopHost for SelectedDesktop {
     }
 }
 
+pub(crate) fn prepare_selected(
+    id: &str,
+    expected: Option<&str>,
+) -> Result<SelectedDesktop, String> {
+    validate_installation_id(id)?;
+    let mut host = SelectedDesktop {
+        installation: codex_installation(id)?,
+        deadline: Instant::now() + ACTION_TIMEOUT,
+        request_id: uuid::Uuid::new_v4(),
+    };
+    stop_confirmed(&mut host, id, expected)?;
+    Ok(host)
+}
+
 pub(crate) fn validate_installation_id(id: &str) -> Result<(), String> {
     if id.trim().is_empty() || id.len() > 4096 || id.chars().any(char::is_control) {
         return Err("Invalid Codex desktop installation ID".into());
@@ -194,6 +271,10 @@ pub(crate) async fn native_status(installation_id: String) -> Result<NativeDeskt
     let observed = tokio::time::timeout(STATUS_TIMEOUT, probe)
         .await
         .unwrap_or_else(|_| Err("Checking the desktop process timed out.".into()));
+    let instance = match &observed {
+        Ok(NativeDesktopProbe::Running(key)) => Some(instance_id(&installation_id, key)),
+        _ => None,
+    };
     let (running, message) = match observed {
         Ok(NativeDesktopProbe::Running(_)) => (RunningState::Running, None),
         Ok(NativeDesktopProbe::Stopped) => (RunningState::NotRunning, None),
@@ -203,6 +284,7 @@ pub(crate) async fn native_status(installation_id: String) -> Result<NativeDeskt
     Ok(NativeDesktopStatus {
         installation_id,
         running,
+        instance,
         message,
     })
 }
@@ -239,6 +321,7 @@ pub(crate) async fn native_action(
                 started.elapsed()
             );
             Ok(NativeDesktopStatus {
+                instance: Some(instance_id(&installation_id, &process)),
                 installation_id,
                 running: RunningState::Running,
                 message: None,
@@ -296,6 +379,33 @@ mod tests {
             self.actions.push(if force { "force" } else { "quit" });
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_start_or_stale_restart_cannot_stop_a_new_generation() {
+        let proof = instance_id("one", &key("first"));
+        for expected in [None, Some(proof.as_str())] {
+            let mut host = Fixture::new([NativeDesktopProbe::Running(key("second"))]);
+            assert!(stop_confirmed(&mut host, "one", expected).is_err());
+            assert!(host.actions.is_empty());
+        }
+        let mut host = Fixture::new([NativeDesktopProbe::Running(key("first"))]);
+        assert!(stop_confirmed(&mut host, "two", Some(&proof)).is_err());
+        assert!(host.actions.is_empty());
+    }
+
+    #[test]
+    fn a_verified_restart_only_stops_before_the_launch_branch_is_chosen() {
+        let proof = instance_id("one", &key("first"));
+        let mut host = Fixture::new([
+            NativeDesktopProbe::Running(key("first")),
+            NativeDesktopProbe::Stopped,
+        ]);
+        stop_confirmed(&mut host, "one", Some(&proof)).unwrap();
+        assert_eq!(host.actions, ["quit"]);
+        let mut stopped = Fixture::new([NativeDesktopProbe::Stopped]);
+        stop_confirmed(&mut stopped, "one", None).unwrap();
+        assert!(stopped.actions.is_empty());
     }
 
     #[test]
