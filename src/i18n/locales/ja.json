@@ -4561,8 +4561,8 @@
     "visibleHelp": "オフにすると、このアプリはサイドバー、トレイメニュー、MCP / Skills のアプリ列、プロンプトとセッションのアプリ選択に表示されなくなります。表示しないだけで、プロバイダーや MCP などの設定はそのまま残り、アプリ自身の設定ファイルも変更されません。",
     "desktopHelp": "接続状態は、CR-Switch が Claude Desktop のプロバイダーを設定したかどうかを示します。バージョンはインストール済みのアプリから取得します。",
     "desktop": {
-      "start": "ChatGPT Desktop を起動",
-      "restart": "ChatGPT Desktop を再起動",
+      "start": "Codex を起動",
+      "restart": "Codex を再起動",
       "starting": "起動中…",
       "restarting": "再起動中…",
       "checkRunning": "状態を確認",
@@ -4570,12 +4570,11 @@
       "running": "デスクトップアプリは起動中",
       "notRunning": "デスクトップアプリは停止中",
       "runningUnknown": "デスクトップアプリの状態は不明",
-      "restartHint": "CR-Switch は選択したアプリに終了を要求します。15 秒後も実行中の場合は、そのアプリを強制終了してから再度開きます。",
-      "openWithCrs": "CRS デスクトップ拡張を開く",
+      "restartHint": "作業を保存してください。再起動でタスクが中断され、必要に応じて選択したインスタンスを強制終了します。",
       "connection": {
         "starting": "接続中…",
         "connected": "CR-Switch に接続しました",
-        "needsRestart": "作業を保存し、トレイまたはアプリメニューから ChatGPT Desktop を終了してから「CRS デスクトップ拡張を開く」を選んでください。",
+        "needsRestart": "Codex を起動しましたが、CRS は接続できませんでした。原因を確認して再試行してください。",
         "disconnected": "切断されました"
       },
       "sectionUnknown": "インストール状態不明 · {{count}}",

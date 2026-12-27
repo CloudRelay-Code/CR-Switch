@@ -10,6 +10,7 @@ export interface CodexDesktopConnection {
 export interface CodexDesktopStatus {
   installationId: string;
   running: "running" | "notRunning" | "unknown";
+  instance: string | null;
   message: string | null;
 }
 
@@ -19,19 +20,10 @@ export const codexDesktopApi = {
       installationId,
     });
   },
-  openNative(installationId: string) {
-    return invoke<CodexDesktopStatus>("open_native_codex_desktop", {
+  apply(installationId: string, expectedInstance: string | null) {
+    return invoke<CodexDesktopConnection>("apply_codex_desktop", {
       installationId,
-    });
-  },
-  restart(installationId: string) {
-    return invoke<CodexDesktopStatus>("restart_codex_desktop", {
-      installationId,
-    });
-  },
-  start(installationId: string) {
-    return invoke<CodexDesktopConnection>("start_codex_desktop", {
-      installationId,
+      expectedInstance,
     });
   },
   getConnection(installationId: string) {
