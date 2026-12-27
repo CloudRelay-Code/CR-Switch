@@ -20,12 +20,15 @@ interface CodexAuthSettingsProps {
   ) => void | boolean | Promise<void | boolean>;
   /** 已保存的 Codex 配置目录覆盖（不是输入框里的草稿）：变了就重读会话压缩状态 */
   codexConfigDir?: string;
+  /** 设置页会先乐观更新表单。等保存完成并刷新设置后再读取迁入候选。 */
+  savedHistoryEnabled?: boolean;
 }
 
 export function CodexAuthSettings({
   settings,
   onChange,
   codexConfigDir,
+  savedHistoryEnabled = true,
 }: CodexAuthSettingsProps) {
   const { t } = useTranslation();
   const [showEnableConfirm, setShowEnableConfirm] = useState(false);
@@ -168,7 +171,8 @@ export function CodexAuthSettings({
         checked={settings.unifyCodexSessionHistory ?? true}
         onCheckedChange={handleUnifyHistoryChange}
       />
-      {(settings.unifyCodexSessionHistory ?? true) &&
+      {savedHistoryEnabled &&
+        (settings.unifyCodexSessionHistory ?? true) &&
         sanitizeDir(settings.codexConfigDir) ===
           sanitizeDir(codexConfigDir) && (
           <HistoryMigrationRow key={codexConfigDir ?? ""} />

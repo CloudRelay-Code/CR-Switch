@@ -414,6 +414,40 @@ describe("App integration with MSW", () => {
     return renderApp(App);
   }
 
+  it("does not replay a blocked tray route after leaving and returning to Codex", async () => {
+    const pending = [
+      { app: "codex", intent: "needsRoute", providerId: "codex-2" },
+    ];
+    server.use(
+      http.post("http://tauri.local/take_tray_navigation", () =>
+        HttpResponse.json(pending.shift() ?? null),
+      ),
+    );
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+      unifyCodexSessionHistory: false,
+    });
+    const { default: App } = await import("@/App");
+    const blocker = render(<div role="dialog">Confirm</div>);
+    renderApp(App, appVersion);
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list")).toHaveTextContent("codex-2"),
+    );
+    expect(screen.queryByText("mode.dialog.needsRouteTitle")).toBeNull();
+    fireEvent.click(sidebarApp("Claude Code"));
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list")).toHaveTextContent("claude-1"),
+    );
+    blocker.unmount();
+    fireEvent.click(sidebarApp("Codex"));
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list")).toHaveTextContent("codex-2"),
+    );
+    expect(screen.queryByText("mode.dialog.needsRouteTitle")).toBeNull();
+  }, 15000);
+
   it("hands the pending agy tray action to the main window exactly once", async () => {
     const pending = [{ app: "agy", intent: "agyNative", token: "opaque" }];
     const writes: unknown[] = [];

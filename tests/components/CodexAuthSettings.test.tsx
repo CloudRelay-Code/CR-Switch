@@ -8,7 +8,12 @@ import {
 } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CodexAuthSettings } from "@/components/settings/CodexAuthSettings";
-import type { SettingsFormState } from "@/hooks/useSettings";
+import { useState } from "react";
+import { AppConfigSection } from "@/components/settings/sections/AppConfigSection";
+import type {
+  ResolvedDirectories,
+  SettingsFormState,
+} from "@/hooks/useSettings";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -232,6 +237,63 @@ describe("CodexAuthSettings unified session history toggle", () => {
     count: 3,
     automatic: false,
   };
+
+  it.each([true, false])(
+    "waits for the committed toggle before previewing a delayed save (success = %s)",
+    async (success) => {
+      let finish!: (result: boolean) => void;
+      const save = new Promise<boolean>((resolve) => {
+        finish = resolve;
+      });
+      let committed = false;
+      preview.mockImplementation(async () => (committed ? manualOffer : null));
+      function Settings() {
+        const [draft, setDraft] = useState(false);
+        const [saved, setSaved] = useState(false);
+        return (
+          <AppConfigSection
+            settings={{ unifyCodexSessionHistory: draft } as SettingsFormState}
+            savedSettings={
+              { unifyCodexSessionHistory: saved } as SettingsFormState
+            }
+            resolvedDirs={{} as ResolvedDirectories}
+            isSaving={draft !== saved}
+            onAutoSave={async (updates) => {
+              setDraft(!!updates.unifyCodexSessionHistory);
+              committed = await save;
+              setSaved(committed);
+              setDraft(committed);
+              return committed;
+            }}
+            onDirectoryChange={vi.fn()}
+            onBrowseDirectory={vi.fn()}
+            onResetDirectory={vi.fn()}
+            onSaveDirectories={vi.fn()}
+          />
+        );
+      }
+      await act(async () => {
+        render(<Settings />);
+      });
+      fireEvent.click(screen.getByRole("switch", { name: UNIFY }));
+      fireEvent.click(
+        await screen.findByText("confirm.unifyCodexHistory.confirm"),
+      );
+      expect(screen.getByRole("switch", { name: UNIFY })).toBeChecked();
+      expect(preview).not.toHaveBeenCalled();
+      await act(async () => finish(success));
+      if (success) {
+        expect(
+          await screen.findByText("settings.historyImport.action"),
+        ).toBeVisible();
+        expect(preview).toHaveBeenCalledTimes(1);
+      } else {
+        expect(screen.getByRole("switch", { name: UNIFY })).not.toBeChecked();
+        expect(screen.queryByText("settings.historyImport.action")).toBeNull();
+        expect(preview).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   async function openImport() {
     const action = { name: "settings.historyImport.action" };

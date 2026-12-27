@@ -89,6 +89,7 @@ function renderPanel(
   onSwitch = vi.fn(),
   beginCodexChange?: () => (prompt: boolean) => void,
   tray?: { providerId: string; nonce: number },
+  onNeedsRouteHandled?: () => void,
 ) {
   const queryClient = createTestQueryClient();
   const statusSlot = document.createElement("div");
@@ -109,6 +110,7 @@ function renderPanel(
         onSwitch={onSwitch}
         beginCodexChange={beginCodexChange}
         needsRouteRequest={tray}
+        onNeedsRouteHandled={onNeedsRouteHandled}
         onOpenRoutingSettings={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
@@ -122,6 +124,10 @@ function renderPanel(
     ...view,
     queryClient,
     changeApp: (next: AppIdWith<"routeMode">) => view.rerender(panel(next)),
+    requestTrayRoute: (providerId: string, nonce: number) => {
+      tray = { providerId, nonce };
+      view.rerender(panel(app));
+    },
     clearTrayRequest: () => {
       tray = undefined;
       view.rerender(panel(app));
@@ -1202,6 +1208,59 @@ describe("SwitchModePanel — mode layer", () => {
 });
 
 describe("SwitchModePanel — tray needs-route request", () => {
+  it("queues only the latest tray route behind an open Codex confirmation", async () => {
+    mockMode("direct", null, "a");
+    const begin = vi.fn();
+    const switched = vi.fn();
+    const handled = vi.fn();
+    const cards = { a: provider("a"), b: provider("b") };
+    const { requestTrayRoute, clearTrayRequest } = renderPanel(
+      "codex",
+      cards,
+      switched,
+      begin,
+      undefined,
+      handled,
+    );
+    await screen.findByTestId("card-a");
+    const confirmation = render(<div role="dialog">Confirm Codex</div>);
+    requestTrayRoute("a", 1);
+    requestTrayRoute("b", 2);
+    expect(screen.queryByText("mode.dialog.needsRouteTitle")).toBeNull();
+    expect(handled).not.toHaveBeenCalled();
+    confirmation.unmount();
+    const direct = await screen.findByText("mode.dialog.switchAnyway");
+    expect(handled).toHaveBeenCalledTimes(1);
+    clearTrayRequest();
+    fireEvent.click(direct);
+    expect(switched).toHaveBeenCalledWith(cards.b, {
+      acknowledgedRouting: true,
+      fromTray: true,
+    });
+    expect(begin).not.toHaveBeenCalled();
+  });
+
+  it("cancels a blocked tray route when the panel unmounts", async () => {
+    mockMode("direct", null, "a");
+    const handled = vi.fn();
+    const panel = renderPanel(
+      "codex",
+      { a: provider("a") },
+      vi.fn(),
+      vi.fn(),
+      undefined,
+      handled,
+    );
+    await screen.findByTestId("card-a");
+    const confirmation = render(<div role="alertdialog">Confirm Codex</div>);
+    panel.requestTrayRoute("a", 1);
+    panel.unmount();
+    confirmation.unmount();
+    await Promise.resolve();
+    expect(handled).not.toHaveBeenCalled();
+    expect(screen.queryByText("mode.dialog.needsRouteTitle")).toBeNull();
+  });
+
   it("opens the same needs-routing dialog once the provider is there", async () => {
     mockMode("direct", null);
     const onHandled = vi.fn();

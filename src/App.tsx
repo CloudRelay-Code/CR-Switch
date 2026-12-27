@@ -347,6 +347,14 @@ function App() {
     providerId: string;
     nonce: number;
   } | null>(null);
+  useEffect(() => {
+    if (
+      trayNeedsRoute &&
+      (trayNeedsRoute.app !== activeApp || currentView !== "providers")
+    ) {
+      setTrayNeedsRoute(null);
+    }
+  }, [trayNeedsRoute, activeApp, currentView]);
   const [mcpManagementBusy, setMcpManagementBusy] = useState(false);
   const [skillsNavigationBusy, setSkillsNavigationBusy] = useState(false);
   const [promptNavigationBusy, setPromptNavigationBusy] = useState(false);

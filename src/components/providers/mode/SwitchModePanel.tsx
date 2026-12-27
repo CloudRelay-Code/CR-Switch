@@ -29,6 +29,10 @@ import {
 } from "@/lib/query/failover";
 import { useModeActions } from "@/hooks/useModeActions";
 import { getRoutingReason } from "@/utils/routingReason";
+import {
+  isDialogSlotAvailable,
+  waitForDialogSlot,
+} from "@/utils/waitForDialogSlot";
 import { CODEX_OFFICIAL_PROVIDER_ID } from "@/utils/providerCapabilities";
 import {
   needsCodexDesktop,
@@ -179,20 +183,29 @@ export function SwitchModePanel({
   }, [app, active, directId, routeId, stack?.staleClients?.auth]);
   const staleRevision = stack?.staleRevision ?? "";
 
-  // 供应商还没加载完时先等着，到了再弹
+  // 托盘请求可能晚于迁入或启动确认。等供应商和弹窗位置都就绪后再消费请求。
   useEffect(() => {
     if (!needsRouteRequest) return;
     const provider = providers[needsRouteRequest.providerId];
     if (!provider) return;
-    setDialog({
-      kind: "needsRoute",
-      providerId: provider.id,
-      fromTray: true,
-      reason: getRoutingReason(app, provider, t) ?? "",
-    });
-    onNeedsRouteHandled?.();
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      while (!signal.aborted && !isDialogSlotAvailable()) {
+        await waitForDialogSlot(signal);
+      }
+      if (signal.aborted) return;
+      setDialog({
+        kind: "needsRoute",
+        providerId: provider.id,
+        fromTray: true,
+        reason: getRoutingReason(app, provider, t) ?? "",
+      });
+      onNeedsRouteHandled?.();
+    })();
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsRouteRequest?.nonce, providers]);
+  }, [app, needsRouteRequest?.nonce, needsRouteRequest?.providerId, providers]);
 
   const providerList = useMemo(() => Object.values(providers), [providers]);
   const nameOf = (id: string | null) =>
