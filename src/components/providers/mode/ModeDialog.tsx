@@ -39,7 +39,7 @@ export type ModeDialogState =
   | { kind: "enter"; target: Exclude<AppMode, "direct"> }
   /** 回到直连；`useProviderId` 不为空时回到直连后改用这家 */
   | { kind: "exit"; useProviderId?: string }
-  | { kind: "needsRoute"; providerId: string; reason: string };
+  | { kind: "needsRoute"; providerId: string; reason: string; fromTray?: boolean };
 
 const MODE_LABEL: Record<Exclude<AppMode, "direct">, string> = {
   route: "路由",

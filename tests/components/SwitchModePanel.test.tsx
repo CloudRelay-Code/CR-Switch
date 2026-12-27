@@ -87,6 +87,8 @@ function renderPanel(
   app: AppIdWith<"routeMode">,
   providers: Record<string, Provider>,
   onSwitch = vi.fn(),
+  beginCodexChange?: () => (prompt: boolean) => void,
+  tray?: { providerId: string; nonce: number },
 ) {
   const queryClient = createTestQueryClient();
   const statusSlot = document.createElement("div");
@@ -105,6 +107,8 @@ function renderPanel(
         currentProviderId={Object.keys(providers)[0] ?? ""}
         isLoading={false}
         onSwitch={onSwitch}
+        beginCodexChange={beginCodexChange}
+        needsRouteRequest={tray}
         onOpenRoutingSettings={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
@@ -499,19 +503,104 @@ describe("SwitchModePanel — Claude Desktop", () => {
 });
 
 describe("SwitchModePanel — mode layer", () => {
-  function captureTakeover() {
+  function captureTakeover(changed = true) {
     const calls: unknown[] = [];
     server.use(
       http.post(
         `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
         async ({ request }) => {
           calls.push(await request.json());
-          return HttpResponse.json(null);
+          return HttpResponse.json(changed);
         },
       ),
     );
     return calls;
   }
+
+  it.each([
+    ["route", true],
+    ["stack", true],
+    ["route", false],
+    ["stack", false],
+  ] as const)(
+    "checks whether %s rewrote config (%s)",
+    async (mode, changed) => {
+      mockMode("direct", null, "a");
+      server.use(
+        http.post(`${TAURI_ENDPOINT}/get_proxy_stack`, () =>
+          HttpResponse.json({ active: false, members: [] }),
+        ),
+      );
+      const calls = captureTakeover(changed);
+      const done = vi.fn();
+      renderPanel(
+        "codex",
+        {
+          a: { ...provider("a"), meta: { cloudrelay: { platform: "openai" } } },
+        },
+        vi.fn(),
+        () => done,
+      );
+      await screen.findByTestId("card-a");
+      fireEvent.click(
+        screen.getByRole("button", { name: new RegExp("mode.names." + mode) }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "mode.activate." + mode }),
+      );
+      expect(done).not.toHaveBeenCalled();
+      fireEvent.click(
+        await screen.findByText(
+          mode === "stack"
+            ? "mode.dialog.confirmStack"
+            : "mode.dialog.confirmRoute",
+        ),
+      );
+      await waitFor(() => expect(done.mock.calls).toEqual([[changed]]));
+      expect(calls).toHaveLength(1);
+    },
+  );
+  it("waits for a successful exit and use", async () => {
+    mockMode("route", "a", "a");
+    const done = vi.fn();
+    const calls = captureTakeover();
+    renderPanel(
+      "codex",
+      {
+        a: {
+          ...provider("a"),
+          settingsConfig: { auth: { OPENAI_API_KEY: "example" } },
+        },
+      },
+      vi.fn(),
+      () => done,
+    );
+    await screen.findByLabelText("mode.status.routeLead a");
+    fireEvent.click(screen.getByRole("button", { name: "mode.names.direct" }));
+    fireEvent.click(await screen.findByTestId("exitAndUse-a"));
+    fireEvent.click(await screen.findByText("mode.dialog.confirmDirect"));
+    await waitFor(() => expect(done.mock.calls).toEqual([[true]]));
+    expect(calls).toHaveLength(1);
+  });
+  it("keeps a tray request out of the main-window queue", async () => {
+    mockMode("direct", null, "a");
+    const begin = vi.fn();
+    const switched = vi.fn();
+    const card = {
+      ...provider("a"),
+      meta: { cloudrelay: { platform: "openai" } },
+    };
+    renderPanel("codex", { a: card }, switched, begin, {
+      providerId: "a",
+      nonce: 1,
+    });
+    fireEvent.click(await screen.findByText("mode.dialog.switchAnyway"));
+    expect(switched).toHaveBeenCalledWith(card, {
+      acknowledgedRouting: true,
+      fromTray: true,
+    });
+    expect(begin).not.toHaveBeenCalled();
+  });
 
   it("picks the Codex sub-agent model in the enter-Stack dialog and saves it before entering", async () => {
     const user = userEvent.setup();

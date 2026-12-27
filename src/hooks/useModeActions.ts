@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import type { AppId } from "@/lib/api";
 import { providersApi } from "@/lib/api/providers";
+import { codexHistorySplitToastExtras } from "@/utils/codexHistorySplitHint";
 import { proxyApi } from "@/lib/api/proxy";
 import { proxyKeys } from "@/lib/query/proxy";
 import type { AppMode } from "@/types/proxy";
@@ -42,16 +43,18 @@ export function useModeActions(app: AppId) {
       mode: Exclude<AppMode, "direct">,
       route: string | null,
       routeName?: string,
+      prompt = false,
     ) => {
       setPending(true);
       try {
-        await proxyApi.setProxyTakeoverForApp(
+        const changed = await proxyApi.setProxyTakeoverForApp(
           app,
           true,
           mode === "stack",
           route,
         );
         await refresh();
+        if (prompt && changed === true) return true;
         toast.success(
           mode === "route"
             ? // Desktop 的模型列表也换成了路由那家的，要重启才看得到
@@ -60,7 +63,7 @@ export function useModeActions(app: AppId) {
                 provider: routeName ?? "",
               }) + (app === "claude-desktop" ? restartHint : "")
             : t(
-                app === "codex"
+                app === "codex" && changed !== false
                   ? "mode.toast.enteredStack"
                   : app === "claude-desktop"
                     ? "mode.toast.enteredStackDesktop"
@@ -69,6 +72,7 @@ export function useModeActions(app: AppId) {
               ),
           { closeButton: true },
         );
+        return false;
       } finally {
         setPending(false);
       }
@@ -85,18 +89,44 @@ export function useModeActions(app: AppId) {
       directProviderId,
       useProviderId,
       providerName,
+      prompt = false,
     }: {
       directProviderId: string | null;
       useProviderId?: string;
       providerName: string;
+      prompt?: boolean;
     }) => {
       setPending(true);
       try {
         await proxyApi.setProxyTakeoverForApp(app, false);
         if (useProviderId && useProviderId !== directProviderId) {
-          await providersApi.switch(useProviderId, app);
+          const result = await providersApi.switch(useProviderId, app);
+          if (app === "codex" && result?.warnings?.length) {
+            const cleanup = result.warnings.some((code) =>
+              code.startsWith("codex_auth_cleanup_failed"),
+            );
+            toast.warning(
+              t(
+                cleanup
+                  ? "notifications.codexAuthCleanupFailed"
+                  : "notifications.backfillWarning",
+              ),
+            );
+          }
+          if (result?.codexHistorySplit) {
+            const split = codexHistorySplitToastExtras(
+              result.codexHistorySplit,
+              t,
+            );
+            if (split?.description)
+              toast.info(split.description as string, {
+                duration: split.duration,
+                closeButton: true,
+              });
+          }
         }
         await refresh();
+        if (prompt) return;
         toast.success(
           [
             t("mode.toast.exited", { app: appName, provider: providerName }),
