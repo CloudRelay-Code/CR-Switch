@@ -152,6 +152,8 @@ pub async fn save_settings(
     .await
 }
 
+static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Serialize the settings commit together with its live-config apply or rollback.
 /// Both local windows must derive their edit from the same committed generation.
 pub(crate) async fn save_settings_from(
@@ -160,7 +162,6 @@ pub(crate) async fn save_settings_from(
     edit: impl FnOnce(&crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String>
         + Send,
 ) -> Result<bool, String> {
-    static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _saving = SAVING.lock().await;
     let existing = crate::settings::get_settings();
     let merged = merge_settings_for_save(edit(&existing)?, &existing);
@@ -340,6 +341,34 @@ pub struct CodexUnifyHistoryRestoreResult {
     /// 还原被跳过的原因（如当前目录没有账本），前端据此提示而非报"成功 0 项"。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skipped_reason: Option<String>,
+}
+
+#[tauri::command]
+pub(crate) async fn preview_codex_history(
+    window: tauri::WebviewWindow,
+) -> Result<Option<crate::codex_history_migration::offer::Offer>, String> {
+    if window.label() != "main" {
+        return Err("historyUnavailable".into());
+    }
+    tokio::task::spawn_blocking(crate::codex_history_migration::offer::preview)
+        .await
+        .map_err(|_| "historyUnavailable".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn migrate_codex_history_once(
+    window: tauri::WebviewWindow,
+    ticket: String,
+) -> Result<crate::codex_history_migration::offer::Migrated, String> {
+    if window.label() != "main" {
+        return Err("historyUnavailable".into());
+    }
+    let _saving = SAVING.lock().await;
+    tokio::task::spawn_blocking(move || {
+        crate::codex_history_migration::offer::migrate_once(&ticket)
+    })
+    .await
+    .map_err(|_| "historyMigrationFailed".to_owned())?
 }
 
 /// 是否存在统一会话开关的迁移备份（决定关闭弹窗里是否显示"恢复备份"勾选）。

@@ -24,7 +24,7 @@ use chrono::{Local, Utc};
 use rusqlite::{backup::Backup, params_from_iter, Connection};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -266,13 +266,8 @@ pub fn maybe_migrate_codex_official_history_to_unified_bucket(
 
     let source_provider_ids: BTreeSet<String> =
         std::iter::once(OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID.to_string()).collect();
-    let backup_root = migration_backup_root(OFFICIAL_UNIFY_MIGRATION_NAME);
-    let migrated_jsonl_files =
-        migrate_codex_jsonl_files(&codex_dir, &source_provider_ids, &backup_root)?;
-    let migrated_state_rows =
-        migrate_codex_state_dbs(&codex_dir, &source_provider_ids, &backup_root)?;
-    // 备份代际记录来源目录，restore 据此只取当前目录的账本。
-    write_backup_generation_meta(&backup_root, &codex_dir_key)?;
+    let (migrated_jsonl_files, migrated_state_rows) =
+        migrate_official_at(&codex_dir, &config_text, &source_provider_ids)?;
 
     let outcome = CodexHistoryProviderBucketMigrationOutcome {
         source_provider_ids: source_provider_ids.into_iter().collect(),
@@ -301,6 +296,29 @@ pub fn maybe_migrate_codex_official_history_to_unified_bucket(
     }
 
     Ok(outcome)
+}
+
+fn migrate_official_at(
+    dir: &Path,
+    config: &str,
+    sources: &BTreeSet<String>,
+) -> Result<(usize, usize), AppError> {
+    let backup = official_history_unify_backup_parent().join(format!(
+        "{}_{}",
+        Local::now().format("%Y%m%d_%H%M%S"),
+        uuid::Uuid::new_v4()
+    ));
+    fs::create_dir_all(&backup).map_err(|e| AppError::io(&backup, e))?;
+    write_backup_generation_meta(&backup, &canonical_dir_string(dir))?;
+    let files = migrate_codex_jsonl_files(dir, sources, &backup)?;
+    let rows = migrate_state_at(
+        dir,
+        config,
+        sources,
+        CC_SWITCH_CODEX_MODEL_PROVIDER_ID,
+        &backup,
+    )?;
+    Ok((files, rows))
 }
 
 /// 一次 Codex 切换让新会话换了组（openai ↔ custom），而统一会话开关关着。
@@ -600,10 +618,8 @@ fn restore_codex_official_history_inner(
     restore_backup_root: &Path,
     config_text: &str,
 ) -> Result<CodexOfficialHistoryRestoreOutcome, AppError> {
-    let codex_dir_key = canonical_dir_string(codex_dir);
-    let (official_session_ids, official_thread_ids) =
-        collect_official_ledger(ledger_parent, &codex_dir_key)?;
-    if official_session_ids.is_empty() && official_thread_ids.is_empty() {
+    let ledger = collect_official_ledger(ledger_parent, codex_dir, config_text);
+    if ledger.session_ids.is_empty() && ledger.thread_ids.is_empty() {
         return Ok(CodexOfficialHistoryRestoreOutcome {
             skipped_reason: Some("no_backup_ledger".to_string()),
             ..Default::default()
@@ -616,14 +632,14 @@ fn restore_codex_official_history_inner(
     let mut restored_jsonl_files = 0;
     for file_path in files {
         if rewrite_codex_session_file_lines(&file_path, codex_dir, restore_backup_root, |line| {
-            rewrite_codex_session_meta_line_for_restore(line, &official_session_ids)
+            rewrite_codex_session_meta_line_for_restore(line, &ledger.session_ids)
         })? {
             restored_jsonl_files += 1;
         }
     }
 
     let mut restored_state_rows = 0;
-    for db_path in codex_state_db_paths(codex_dir, config_text) {
+    for (db_path, official_thread_ids) in ledger.thread_ids {
         if !codex_state_db_is_lockable(&db_path) {
             continue;
         }
@@ -651,6 +667,12 @@ fn restore_codex_official_history_inner(
     })
 }
 
+#[derive(Default)]
+struct OfficialLedger {
+    session_ids: HashSet<String>,
+    thread_ids: BTreeMap<PathBuf, BTreeSet<String>>,
+}
+
 /// 从备份代际收集官方会话账本：jsonl 备份里 session_meta 为 "openai" 的
 /// 会话 id + state DB 备份里 model_provider 为 "openai" 的 thread id。
 /// 只采纳 meta.json 目录与当前 Codex 目录一致的代际，避免切换
@@ -659,34 +681,45 @@ fn restore_codex_official_history_inner(
 /// custom，解析后贡献为空。
 fn collect_official_ledger(
     ledger_parent: &Path,
-    codex_dir_key: &str,
-) -> Result<(HashSet<String>, BTreeSet<String>), AppError> {
-    let mut session_ids = HashSet::new();
-    let mut thread_ids = BTreeSet::new();
-    let entries = match fs::read_dir(ledger_parent) {
-        Ok(entries) => entries,
-        Err(_) => return Ok((session_ids, thread_ids)),
+    codex_dir: &Path,
+    config_text: &str,
+) -> OfficialLedger {
+    let mut ledger = OfficialLedger::default();
+    let Ok(entries) = fs::read_dir(ledger_parent) else {
+        return ledger;
     };
+    // 自动迁移和早期备份使用配置原路径，单次授权使用规范路径。sqlite_home
+    // 在两种路径下可能分别存为相对路径和 external/<hash>，只认对应库的备份。
+    let codex_dir_key = canonical_dir_string(codex_dir);
+    let mut db_keys = BTreeSet::new();
+    for db in codex_state_db_paths(codex_dir, config_text) {
+        for base in [codex_dir, Path::new(&codex_dir_key)] {
+            db_keys.insert((db.clone(), relative_backup_path(&db, base)));
+        }
+    }
     for entry in entries.flatten() {
         let generation = entry.path();
-        if !generation.is_dir() {
-            continue;
-        }
-        if !backup_generation_matches_dir(&generation, codex_dir_key) {
+        if !generation.is_dir() || !backup_generation_matches_dir(&generation, &codex_dir_key) {
             continue;
         }
         let mut backup_files = Vec::new();
         collect_jsonl_files(&generation.join("jsonl"), &mut backup_files, 0, 10);
         for backup_file in backup_files {
-            collect_official_session_ids_from_backup(&backup_file, &mut session_ids);
+            collect_official_session_ids_from_backup(&backup_file, &mut ledger.session_ids);
         }
-        let mut backup_dbs = Vec::new();
-        collect_files_with_extension(&generation.join("state"), "sqlite", &mut backup_dbs, 0, 4);
-        for backup_db in backup_dbs {
-            collect_official_thread_ids_from_backup(&backup_db, &mut thread_ids);
+        for (db, key) in &db_keys {
+            let backup = generation.join("state").join(key);
+            if !backup.is_file() {
+                continue;
+            }
+            if let Ok(ids) = official_thread_ids_from_backup(&backup) {
+                if !ids.is_empty() {
+                    ledger.thread_ids.entry(db.clone()).or_default().extend(ids);
+                }
+            }
         }
     }
-    Ok((session_ids, thread_ids))
+    ledger
 }
 
 /// 备份代际是否属于指定 Codex 目录。无 meta.json 或解析失败时宽容接受：
@@ -730,63 +763,18 @@ fn collect_official_session_ids_from_backup(path: &Path, session_ids: &mut HashS
         {
             continue;
         }
-        if let Some(session_id) = payload.get("id").and_then(Value::as_str) {
+        if let Some(session_id) = restorable_session_id(payload) {
             session_ids.insert(session_id.to_string());
         }
     }
 }
 
-fn collect_official_thread_ids_from_backup(db_path: &Path, thread_ids: &mut BTreeSet<String>) {
-    let conn =
-        match Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) {
-            Ok(conn) => conn,
-            Err(err) => {
-                log::debug!(
-                    "Failed to open unify backup state DB {}: {err}",
-                    db_path.display()
-                );
-                return;
-            }
-        };
-    let has_threads = Database::table_exists(&conn, "threads").unwrap_or(false)
-        && Database::has_column(&conn, "threads", "model_provider").unwrap_or(false);
-    if !has_threads {
-        return;
-    }
-    let Ok(mut stmt) = conn.prepare("SELECT id FROM threads WHERE model_provider = ?1") else {
-        return;
-    };
-    let Ok(rows) = stmt.query_map([OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID], |row| {
-        row.get::<_, String>(0)
-    }) else {
-        return;
-    };
-    for thread_id in rows.flatten() {
-        thread_ids.insert(thread_id);
-    }
-}
-
-fn collect_files_with_extension(
-    dir: &Path,
-    extension: &str,
-    files: &mut Vec<PathBuf>,
-    depth: u8,
-    max_depth: u8,
-) {
-    if depth > max_depth || !dir.is_dir() {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_files_with_extension(&path, extension, files, depth + 1, max_depth);
-        } else if path.extension().and_then(|ext| ext.to_str()) == Some(extension) {
-            files.push(path);
-        }
-    }
+fn official_thread_ids_from_backup(db_path: &Path) -> rusqlite::Result<Vec<String>> {
+    let conn = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut stmt =
+        conn.prepare("SELECT id FROM threads WHERE model_provider = ?1 AND typeof(id) = 'text'")?;
+    let rows = stmt.query_map([OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID], |row| row.get(0))?;
+    rows.collect()
 }
 
 fn rewrite_codex_session_meta_line_for_restore(
@@ -859,25 +847,38 @@ fn restore_codex_state_db_official_threads(
 
     backup_codex_state_db(db_path, codex_dir, backup_root, &conn)?;
 
+    update_backed_up_threads(
+        &mut conn,
+        &ids,
+        CC_SWITCH_CODEX_MODEL_PROVIDER_ID,
+        OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID,
+    )
+}
+
+fn update_backed_up_threads(
+    conn: &mut Connection,
+    ids: &[&String],
+    source: &str,
+    target: &str,
+) -> Result<usize, AppError> {
     let tx = conn
         .transaction()
-        .map_err(|e| AppError::Database(format!("开启 Codex state DB 还原事务失败: {e}")))?;
+        .map_err(|e| AppError::Database(format!("开启 Codex state DB 事务失败: {e}")))?;
     let mut changed = 0;
     for chunk in ids.chunks(STATE_DB_ID_CHUNK) {
         let placeholders = placeholders(chunk.len());
         let update_sql = format!(
             "UPDATE threads SET model_provider = ? WHERE model_provider = ? AND id IN ({placeholders})"
         );
-        let mut values = Vec::with_capacity(chunk.len() + 2);
-        values.push(OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID.to_string());
-        values.push(CC_SWITCH_CODEX_MODEL_PROVIDER_ID.to_string());
-        values.extend(chunk.iter().map(|id| (*id).clone()));
+        let values = [target, source]
+            .into_iter()
+            .chain(chunk.iter().map(|id| id.as_str()));
         changed += tx
-            .execute(&update_sql, params_from_iter(values.iter()))
-            .map_err(|e| AppError::Database(format!("还原 Codex state DB provider 失败: {e}")))?;
+            .execute(&update_sql, params_from_iter(values))
+            .map_err(|e| AppError::Database(format!("更新 Codex state DB provider 失败: {e}")))?;
     }
     tx.commit()
-        .map_err(|e| AppError::Database(format!("提交 Codex state DB 还原事务失败: {e}")))?;
+        .map_err(|e| AppError::Database(format!("提交 Codex state DB 事务失败: {e}")))?;
     Ok(changed)
 }
 
@@ -1219,7 +1220,7 @@ fn migrate_codex_jsonl_files_to(
 }
 
 fn collect_jsonl_files(dir: &Path, files: &mut Vec<PathBuf>, depth: u8, max_depth: u8) {
-    if depth > max_depth || !dir.is_dir() {
+    if depth > max_depth || dir.is_symlink() || !dir.is_dir() {
         return;
     }
 
@@ -1236,6 +1237,9 @@ fn collect_jsonl_files(dir: &Path, files: &mut Vec<PathBuf>, depth: u8, max_dept
 
     for entry in entries.flatten() {
         let path = entry.path();
+        if path.is_symlink() {
+            continue;
+        }
         if path.is_dir() {
             collect_jsonl_files(&path, files, depth + 1, max_depth);
         } else if codex_rollout_file::is_rollout_file(&path) {
@@ -1314,6 +1318,13 @@ fn ensure_codex_session_file_unchanged(
     Ok(())
 }
 
+fn restorable_session_id(payload: &Value) -> Option<&str> {
+    payload
+        .get("id")?
+        .as_str()
+        .filter(|id| !id.trim().is_empty())
+}
+
 fn rewrite_codex_session_meta_line(
     line: &str,
     source_provider_ids: &HashSet<String>,
@@ -1328,13 +1339,18 @@ fn rewrite_codex_session_meta_line(
         return None;
     }
 
-    let payload = value.get_mut("payload")?.as_object_mut()?;
+    let payload = value.get_mut("payload")?;
     let current_provider = payload.get("model_provider")?.as_str()?;
     if !source_provider_ids.contains(current_provider) {
         return None;
     }
+    if current_provider == OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID
+        && target_provider_id == CC_SWITCH_CODEX_MODEL_PROVIDER_ID
+    {
+        restorable_session_id(payload)?;
+    }
 
-    payload.insert(
+    payload.as_object_mut()?.insert(
         "model_provider".to_string(),
         Value::String(target_provider_id.to_string()),
     );
@@ -1361,8 +1377,24 @@ fn migrate_codex_state_dbs_to(
     backup_root: &Path,
 ) -> Result<usize, AppError> {
     let config_text = read_codex_config_text().unwrap_or_default();
+    migrate_state_at(
+        codex_dir,
+        &config_text,
+        source_provider_ids,
+        target_provider_id,
+        backup_root,
+    )
+}
+
+fn migrate_state_at(
+    codex_dir: &Path,
+    config_text: &str,
+    source_provider_ids: &BTreeSet<String>,
+    target_provider_id: &str,
+    backup_root: &Path,
+) -> Result<usize, AppError> {
     let mut migrated = 0;
-    for db_path in codex_state_db_paths(codex_dir, &config_text) {
+    for db_path in codex_state_db_paths(codex_dir, config_text) {
         if !codex_state_db_is_lockable(&db_path) {
             continue;
         }
@@ -1429,7 +1461,23 @@ fn migrate_codex_state_db_provider_bucket_to(
         return Ok(0);
     }
 
-    backup_codex_state_db(db_path, codex_dir, backup_root, &conn)?;
+    let backup = backup_codex_state_db(db_path, codex_dir, backup_root, &conn)?;
+    if target_provider_id == CC_SWITCH_CODEX_MODEL_PROVIDER_ID
+        && source_provider_ids.len() == 1
+        && source_provider_ids.contains(OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID)
+    {
+        // Codex 可能在备份和写入之间提交新会话。只改备份快照中的官方线程，
+        // 并在事务中再次核对当前 provider，避免让新写入的行失去还原依据。
+        let backed_up = official_thread_ids_from_backup(&backup)
+            .map_err(|e| AppError::Database(format!("读取 Codex state DB 备份失败: {e}")))?;
+        let ids: Vec<_> = backed_up.iter().collect();
+        return update_backed_up_threads(
+            &mut conn,
+            &ids,
+            OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID,
+            target_provider_id,
+        );
+    }
 
     let update_sql =
         format!("UPDATE threads SET model_provider = ? WHERE model_provider IN ({placeholders})");
@@ -1469,7 +1517,7 @@ fn backup_codex_state_db(
     codex_dir: &Path,
     backup_root: &Path,
     source_conn: &Connection,
-) -> Result<(), AppError> {
+) -> Result<PathBuf, AppError> {
     let backup_path = backup_root
         .join("state")
         .join(relative_backup_path(db_path, codex_dir));
@@ -1487,7 +1535,7 @@ fn backup_codex_state_db(
     backup
         .run_to_completion(std::ffi::c_int::MAX, Duration::from_millis(50), None)
         .map_err(|e| AppError::Database(format!("写入 Codex state DB 备份失败: {e}")))?;
-    Ok(())
+    Ok(backup_path)
 }
 
 fn backup_provider_settings_config(
@@ -3275,7 +3323,15 @@ model_provider = "aihubmix"
         );
         codex_rollout_file::write_rollout(&file, session_meta_line("old", "openai").as_bytes())
             .unwrap();
-        assert_eq!(offer::preview().unwrap().unwrap().count, None);
+        let preview = offer::preview().unwrap().unwrap();
+        assert_eq!(preview.count, None);
+        let before = fs::read(&file).unwrap();
+        assert_eq!(
+            offer::migrate_once(&preview.ticket).err().as_deref(),
+            Some("historyUnavailable")
+        );
+        assert_eq!(fs::read(&file).unwrap(), before);
+        assert!(!has_codex_official_history_unify_backup());
     }
 
     #[test]
@@ -3292,7 +3348,11 @@ model_provider = "aihubmix"
         seed_threads(&db, &[("official", "openai"), ("other", "custom")]);
         assert!(offer::preview().unwrap().is_none());
         let path = dir.join("config.toml");
-        fs::write(&path, format!("profile = 'work'\n{UNIFIED_CONFIG}\n[profiles.work]\nmodel_provider='openai'")).unwrap();
+        fs::write(
+            &path,
+            format!("profile = 'work'\n{UNIFIED_CONFIG}\n[profiles.work]\nmodel_provider='openai'"),
+        )
+        .unwrap();
         assert!(offer::preview().unwrap().is_none());
         fs::write(&path, UNIFIED_CONFIG).unwrap();
         let candidate = offer::preview().unwrap().unwrap();
@@ -3343,6 +3403,244 @@ model_provider = "aihubmix"
         assert!(candidate.automatic);
         assert!(!dir.join(CODEX_STATE_DB_FILENAME).exists());
         assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    #[serial]
+    fn one_time_history_restore_keeps_thread_ids_scoped_to_each_database() {
+        if crate::config::sqlite_unsupported_in_temp_dir() {
+            return;
+        }
+        let home = TestHome::new();
+        let dir = home.path().join(".codex");
+        let secondary = dir.join("sqlite-home");
+        fs::create_dir_all(&secondary).unwrap();
+        fs::write(
+            dir.join("config.toml"),
+            format!("sqlite_home = '{}'\n{UNIFIED_CONFIG}", secondary.display()),
+        )
+        .unwrap();
+        let first = dir.join(CODEX_STATE_DB_FILENAME);
+        let second = secondary.join(CODEX_STATE_DB_FILENAME);
+        seed_threads(&first, &[("same", "openai"), ("other", "custom")]);
+        seed_threads(&second, &[("same", "custom"), ("other", "openai")]);
+        let ticket = offer::preview().unwrap().unwrap().ticket;
+        assert_eq!(offer::migrate_once(&ticket).unwrap().rows, 2);
+        let mut settings = crate::settings::get_settings();
+        settings.unify_codex_session_history = false;
+        crate::settings::update_settings(settings).unwrap();
+        let restored = restore_codex_official_history_from_backups().unwrap();
+        assert_eq!(restored.restored_state_rows, 2);
+        assert_eq!(thread_provider(&first, "same"), "openai");
+        assert_eq!(thread_provider(&first, "other"), "custom");
+        assert_eq!(thread_provider(&second, "same"), "custom");
+        assert_eq!(thread_provider(&second, "other"), "openai");
+    }
+
+    #[test]
+    fn official_history_never_updates_rows_added_after_the_backup_snapshot() {
+        if crate::config::sqlite_unsupported_in_temp_dir() {
+            return;
+        }
+        let home = tempdir().unwrap();
+        let dir = home.path();
+        let db = dir.join(CODEX_STATE_DB_FILENAME);
+        seed_threads(&db, &[("original", "openai")]);
+        let writer = Connection::open(&db).unwrap();
+        writer
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 BEGIN IMMEDIATE;
+                 INSERT INTO threads VALUES ('late', 'openai');",
+            )
+            .unwrap();
+        let root = dir.join("backup");
+        let backup = root.join("state").join(CODEX_STATE_DB_FILENAME);
+        // 写锁一直持有至迁移读取了备份快照。此时新会话尚未提交，备份里没有它。
+        std::thread::scope(|scope| {
+            let migration = scope.spawn(|| {
+                migrate_codex_state_db_provider_bucket(&db, dir, &source_ids(&["openai"]), &root)
+            });
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !fs::metadata(&backup).is_ok_and(|m| m.len() > 0) {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            writer.execute_batch("COMMIT").unwrap();
+            assert_eq!(migration.join().unwrap().unwrap(), 1);
+        });
+        assert_eq!(thread_provider(&db, "original"), "custom");
+        assert_eq!(thread_provider(&db, "late"), "openai");
+        assert_eq!(thread_provider(&backup, "original"), "openai");
+        let count: i64 = Connection::open(backup)
+            .unwrap()
+            .query_row("SELECT count(*) FROM threads", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    #[serial]
+    fn one_time_history_only_migrates_archives_with_restorable_ids() {
+        let home = TestHome::new();
+        let dir = home.path().join(".codex");
+        let _sqlite = EnvVarGuard::set("CODEX_SQLITE_HOME", &dir);
+        let archive = dir.join("archived_sessions");
+        fs::create_dir_all(&archive).unwrap();
+        fs::write(dir.join("config.toml"), UNIFIED_CONFIG).unwrap();
+        let invalid = archive.join("rollout-invalid.jsonl");
+        let content = concat!(
+            "{\"type\":\"session_meta\",\"payload\":{\"model_provider\":\"openai\"}}\n",
+            "{\"type\":\"session_meta\",\"payload\":{\"model_provider\":\"openai\",\"id\":3}}\n",
+            "{\"type\":\"session_meta\",\"payload\":{\"model_provider\":\"openai\",\"id\":\"\"}}\n",
+            "{\"type\":\"session_meta\",\"payload\":{\"model_provider\":\"openai\",\"id\":\"  \"}}\n"
+        );
+        fs::write(&invalid, content).unwrap();
+        let valid = archive.join("rollout-official.jsonl");
+        fs::write(&valid, session_meta_line("official", "openai")).unwrap();
+        let ticket = offer::preview().unwrap().unwrap().ticket;
+        let done = offer::migrate_once(&ticket).unwrap();
+        assert_eq!((done.files, done.rows), (1, 0));
+        assert_eq!(fs::read_to_string(&invalid).unwrap(), content);
+        assert!(fs::read_to_string(&valid).unwrap().contains("custom"));
+    }
+
+    #[test]
+    #[serial]
+    fn one_time_history_retry_retains_the_original_backup_after_a_partial_failure() {
+        if crate::config::sqlite_unsupported_in_temp_dir() {
+            return;
+        }
+        let home = TestHome::new();
+        let dir = home.path().join(".codex");
+        let _sqlite = EnvVarGuard::set("CODEX_SQLITE_HOME", &dir);
+        fs::create_dir_all(dir.join("sessions")).unwrap();
+        fs::write(dir.join("config.toml"), UNIFIED_CONFIG).unwrap();
+        let file = dir.join("sessions/rollout-a.jsonl");
+        fs::write(&file, session_meta_line("a", "openai")).unwrap();
+        let db = dir.join(CODEX_STATE_DB_FILENAME);
+        seed_threads(&db, &[("a", "openai")]);
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER fail_migration BEFORE UPDATE ON threads
+             BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END;",
+        )
+        .unwrap();
+        let first = offer::preview().unwrap().unwrap().ticket;
+        assert_eq!(
+            offer::migrate_once(&first).err().as_deref(),
+            Some("historyMigrationFailed")
+        );
+        assert!(fs::read_to_string(&file).unwrap().contains("custom"));
+        assert_eq!(thread_provider(&db, "a"), "openai");
+        let ledger = official_history_unify_backup_parent();
+        let generation = fs::read_dir(&ledger)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let meta: Value =
+            serde_json::from_slice(&fs::read(generation.join("meta.json")).unwrap()).unwrap();
+        assert_eq!(meta["codexConfigDir"], canonical_dir_string(&dir));
+        conn.execute_batch("DROP TRIGGER fail_migration").unwrap();
+        assert_eq!(
+            offer::migrate_once(&first).err().as_deref(),
+            Some("historyChanged")
+        );
+        let next = offer::preview().unwrap().unwrap().ticket;
+        let done = offer::migrate_once(&next).unwrap();
+        assert_eq!((done.files, done.rows), (0, 1));
+        assert_eq!(fs::read_dir(&ledger).unwrap().count(), 2);
+        let mut settings = crate::settings::get_settings();
+        settings.unify_codex_session_history = false;
+        crate::settings::update_settings(settings).unwrap();
+        let restored = restore_codex_official_history_from_backups().unwrap();
+        assert_eq!(
+            (restored.restored_jsonl_files, restored.restored_state_rows),
+            (1, 1)
+        );
+        assert!(fs::read_to_string(&file).unwrap().contains("openai"));
+        assert_eq!(thread_provider(&db, "a"), "openai");
+    }
+
+    #[test]
+    #[serial]
+    fn one_time_history_migration_restores_without_granting_startup_access() {
+        if crate::config::sqlite_unsupported_in_temp_dir() {
+            return;
+        }
+        let home = TestHome::new();
+        let dir = home.path().join(".codex");
+        let _sqlite = EnvVarGuard::set("CODEX_SQLITE_HOME", &dir);
+        fs::create_dir_all(dir.join("archived_sessions")).unwrap();
+        fs::write(dir.join("config.toml"), UNIFIED_CONFIG).unwrap();
+        let file = dir.join("archived_sessions/rollout-a.jsonl.zst");
+        codex_rollout_file::write_rollout(&file, session_meta_line("a", "openai").as_bytes())
+            .unwrap();
+        let db = dir.join(CODEX_STATE_DB_FILENAME);
+        seed_threads(&db, &[("a", "openai"), ("keep", "custom")]);
+        let t = offer::preview().unwrap().unwrap().ticket;
+        let done = offer::migrate_once(&t).unwrap();
+        assert_eq!((done.files, done.rows), (1, 1));
+        assert!(offer::migrate_once(&t).is_err());
+        assert!(crate::settings::get_settings()
+            .unify_codex_migrate_existing
+            .is_none());
+        assert_eq!(thread_provider(&db, "a"), "custom");
+        assert!(has_codex_official_history_unify_backup());
+        assert_eq!(
+            maybe_migrate_codex_official_history_to_unified_bucket()
+                .unwrap()
+                .skipped_reason
+                .as_deref(),
+            Some("stock_migration_not_requested")
+        );
+        let mut settings = crate::settings::get_settings();
+        settings.unify_codex_session_history = false;
+        crate::settings::update_settings(settings).unwrap();
+        let restored = restore_codex_official_history_from_backups().unwrap();
+        assert_eq!(
+            (restored.restored_jsonl_files, restored.restored_state_rows),
+            (1, 1)
+        );
+        assert!(codex_rollout_file::read_to_string(&file)
+            .unwrap()
+            .contains("openai"));
+        assert_eq!(thread_provider(&db, "a"), "openai");
+        assert_eq!(thread_provider(&db, "keep"), "custom");
+    }
+
+    #[test]
+    #[serial]
+    fn one_time_history_consent_expires_when_the_directory_or_route_changes() {
+        if crate::config::sqlite_unsupported_in_temp_dir() {
+            return;
+        }
+        let home = TestHome::new();
+        let a = home.path().join(".codex");
+        let b = home.path().join("other");
+        let _sqlite = EnvVarGuard::set("CODEX_SQLITE_HOME", &home.path().join("empty"));
+        for dir in [&a, &b] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("config.toml"), UNIFIED_CONFIG).unwrap();
+            seed_threads(&dir.join(CODEX_STATE_DB_FILENAME), &[("same", "openai")]);
+        }
+        let first = offer::preview().unwrap().unwrap();
+        let mut settings = crate::settings::get_settings();
+        settings.codex_config_dir = Some(b.to_string_lossy().to_string());
+        crate::settings::update_settings(settings).unwrap();
+        let second = offer::preview().unwrap().unwrap();
+        assert_ne!(first.directory_key, second.directory_key);
+        assert!(offer::migrate_once(&first.ticket).is_err());
+        fs::write(b.join("config.toml"), "model_provider='openai'").unwrap();
+        assert!(offer::migrate_once(&second.ticket).is_err());
+        for dir in [&a, &b] {
+            assert_eq!(
+                thread_provider(&dir.join(CODEX_STATE_DB_FILENAME), "same"),
+                "openai"
+            );
+        }
     }
 
     #[test]

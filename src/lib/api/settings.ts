@@ -20,6 +20,13 @@ export interface WebDavTestResult {
   message?: string;
 }
 
+export interface CodexHistoryOffer {
+  directoryKey: string;
+  ticket: string;
+  count: number | null;
+  automatic: boolean;
+}
+
 export interface CodexUnifyHistoryRestoreResult {
   restoredJsonlFiles: number;
   restoredStateRows: number;
@@ -77,6 +84,16 @@ export const settingsApi = {
       settings,
       codexBaseline: codexSettingsBaseline,
     });
+  },
+
+  previewCodexHistory() {
+    return invoke<CodexHistoryOffer | null>("preview_codex_history");
+  },
+  migrateCodexHistoryOnce(ticket: string) {
+    return invoke<{ files: number; rows: number }>(
+      "migrate_codex_history_once",
+      { ticket },
+    );
   },
 
   /** 是否存在统一 Codex 会话历史的迁移备份（关闭弹窗据此显示"恢复备份"勾选） */

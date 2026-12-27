@@ -110,9 +110,7 @@ fn archived_candidate(dir: &Path, depth: u8) -> std::io::Result<bool> {
                     // 还原账本依赖会话 ID，缺失时不能承诺可迁入。
                     let payload = &row["payload"];
                     if payload["model_provider"] == OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID
-                        && payload["id"]
-                            .as_str()
-                            .is_some_and(|id| !id.trim().is_empty())
+                        && restorable_session_id(payload).is_some()
                     {
                         return Ok(true);
                     }
@@ -178,4 +176,41 @@ pub(crate) fn preview() -> Result<Option<Offer>, String> {
         count,
         automatic: s.automatic,
     }))
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct Migrated {
+    pub files: usize,
+    pub rows: usize,
+}
+
+pub(crate) fn migrate_once(ticket: &str) -> Result<Migrated, String> {
+    let _op = lock_codex_official_history_op();
+    let saved = {
+        let mut tickets = TICKETS.lock_recover();
+        let position = tickets
+            .iter()
+            .position(|t| t.id == ticket)
+            .ok_or("historyChanged")?;
+        tickets.swap_remove(position)
+    };
+    let s = scope()?.ok_or("historyChanged")?;
+    if saved.issued.elapsed() >= Duration::from_secs(900)
+        || saved.stamp != s.stamp
+        || candidate(&s)? != Some(saved.count)
+    {
+        return Err("historyChanged".into());
+    }
+    // Refuse a partial move when an existing DB cannot be updated safely.
+    indexed_count(&s)?;
+    if !scope()?.is_some_and(|now| now.stamp == s.stamp) {
+        return Err("historyChanged".into());
+    }
+    let sources = BTreeSet::from([OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID.to_owned()]);
+    let (files, rows) =
+        migrate_official_at(&s.dir, &s.config, &sources).map_err(|_| "historyMigrationFailed")?;
+    if files == 0 && rows == 0 {
+        return Err("historyChanged".into());
+    }
+    Ok(Migrated { files, rows })
 }

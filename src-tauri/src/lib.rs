@@ -1668,6 +1668,8 @@ pub fn run() {
             app_update::check_app_update,
             app_update::install_app_update,
             commands::save_settings,
+            commands::preview_codex_history,
+            commands::migrate_codex_history_once,
             commands::has_codex_unify_history_backup,
             commands::codex_forces_multi_agent_v2,
             commands::get_codex_session_compression,
