@@ -725,9 +725,13 @@ fn collect_official_ledger(
     // 在两种路径下可能分别存为相对路径和 external/<hash>，只认对应库的备份。
     let codex_dir_key = canonical_dir_string(codex_dir);
     let mut db_keys = BTreeSet::new();
+    let mut legacy_db_keys = BTreeSet::new();
     for db in codex_state_db_paths(codex_dir, config_text) {
         for base in [codex_dir, Path::new(&codex_dir_key)] {
             db_keys.insert((db.clone(), relative_backup_path(&db, base)));
+            if let Some(key) = legacy_normalized_state_key(&db, base) {
+                legacy_db_keys.insert((db.clone(), key));
+            }
         }
     }
     for entry in entries.flatten() {
@@ -740,7 +744,18 @@ fn collect_official_ledger(
         for backup_file in backup_files {
             collect_official_session_ids_from_backup(&backup_file, &mut ledger.session_ids);
         }
-        for (db, key) in &db_keys {
+        let legacy_keys = legacy_db_keys.iter().filter(|(_, key)| {
+            if !is_legacy_backup_generation(&generation) {
+                return false;
+            }
+            // 旧相对路径不能经软链接或目录联接指向主库或备份目录之外。
+            let Ok(root) = fs::canonicalize(&generation) else {
+                return false;
+            };
+            let expected = root.join("state").join(key);
+            fs::canonicalize(&expected).is_ok_and(|actual| actual == expected)
+        });
+        for (db, key) in db_keys.iter().chain(legacy_keys) {
             let backup = generation.join("state").join(key);
             if !backup.is_file() {
                 continue;
@@ -1629,6 +1644,23 @@ fn copy_existing_file(source: &Path, target: &Path) -> Result<(), AppError> {
     copy_file(source, target)
 }
 
+/// 旧版写入时由文件系统折叠 cache/../db 之类的路径。仅在读取时重建安全的
+/// 子目录键，遇到越出 state 的 ".." 或最终落在主库位置时放弃。
+fn legacy_normalized_state_key(db: &Path, root: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut key = PathBuf::new();
+    let mut folded = false;
+    for part in db.strip_prefix(root).ok()?.components() {
+        match part {
+            Component::Normal(name) => key.push(name),
+            Component::CurDir => continue,
+            Component::ParentDir if key.pop() => folded = true,
+            _ => return None,
+        }
+    }
+    (folded && key.components().count() > 1).then_some(key)
+}
+
 fn relative_backup_path(path: &Path, root: &Path) -> PathBuf {
     if let Ok(relative) = path.strip_prefix(root) {
         // sqlite_home 可含 ".."。保留父目录分量会让外部库覆盖同代际的主库备份。
@@ -2254,6 +2286,69 @@ base_url = "https://proxy.example/v1"
         assert_eq!(outcome.skipped_reason.as_deref(), Some("no_backup_ledger"));
         let text = fs::read_to_string(&session_path).expect("read session");
         assert!(text.contains("\"model_provider\":\"custom\""));
+    }
+
+    #[test]
+    fn only_legacy_backups_accept_safe_normalized_sqlite_home_paths() {
+        if crate::config::sqlite_unsupported_in_temp_dir() {
+            return;
+        }
+        let home = tempdir().unwrap();
+        let dir = home.path().join(".codex");
+        fs::create_dir_all(dir.join("cache")).unwrap();
+        fs::create_dir_all(dir.join("db")).unwrap();
+        let sqlite_home = dir.join("cache/../db");
+        let config = format!("sqlite_home = '{}'", sqlite_home.display());
+        let first = dir.join(CODEX_STATE_DB_FILENAME);
+        let second = sqlite_home.join(CODEX_STATE_DB_FILENAME);
+        seed_threads(&first, &[("main", "custom"), ("old", "custom")]);
+        seed_threads(
+            &second,
+            &[("main", "custom"), ("old", "custom"), ("new", "custom")],
+        );
+
+        let ledger = home.path().join("ledger");
+        let old = ledger.join("20260612_010101");
+        let new = ledger.join(format!("20261228_010101_{}", uuid::Uuid::new_v4()));
+        for (generation, id) in [(&old, "old"), (&new, "new")] {
+            let db = generation.join("state/db");
+            fs::create_dir_all(&db).unwrap();
+            write_backup_generation_meta(generation, &canonical_dir_string(&dir)).unwrap();
+            seed_threads(&db.join(CODEX_STATE_DB_FILENAME), &[(id, "openai")]);
+        }
+        seed_threads(
+            &old.join("state").join(CODEX_STATE_DB_FILENAME),
+            &[("main", "openai")],
+        );
+        let restored = restore_codex_official_history_inner(
+            &dir,
+            &ledger,
+            &home.path().join("restore"),
+            &config,
+        )
+        .unwrap();
+        assert_eq!(restored.restored_state_rows, 2);
+        assert_eq!(thread_provider(&first, "main"), "openai");
+        assert_eq!(thread_provider(&first, "old"), "custom");
+        assert_eq!(thread_provider(&second, "main"), "custom");
+        assert_eq!(thread_provider(&second, "old"), "openai");
+        assert_eq!(thread_provider(&second, "new"), "custom");
+
+        // 旧路径折叠到主库、越过 state 或借软链接指向其他目录时，同样不得回退。
+        fs::create_dir_all(old.join("outside")).unwrap();
+        seed_threads(
+            &old.join("outside").join(CODEX_STATE_DB_FILENAME),
+            &[("wrong", "openai")],
+        );
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(old.join("outside"), old.join("state/link")).unwrap();
+        for suffix in ["cache/..", "../state", "../outside", "cache/../link"] {
+            let path = dir.join(suffix);
+            let config = format!("sqlite_home = '{}'", path.display());
+            let ids = collect_official_ledger(&ledger, &dir, &config).thread_ids;
+            assert_eq!(ids.len(), 1, "{suffix}");
+            assert!(ids.contains_key(&first));
+        }
     }
 
     #[test]
