@@ -537,8 +537,7 @@
     },
     "unifyCodexHistory": {
       "title": "Birleşik Codex oturum geçmişi",
-      "message": "Etkinleştirildiğinde resmî abonelik paylaşılan \"custom\" sağlayıcı kimliğiyle çalışır ve resmî ile üçüncü taraf oturumlar tek grupta toplanır: yeni Codex her ikisine de devam edebilir, CLI'nin devam listesi de bunları birlikte gösterir.\n\nMevcut resmî oturumlarınızı da taşıyabilirsiniz; taşırsanız CR-Switch her açılışta geride kalan resmî oturumları da taşır (önce ~/.cr-switch/backups konumuna yedeklenir; bu ayarı kapatırken geri yükleyebilirsiniz). Taşımadığınız oturumlar yeni Codex'te salt okunur kalır. Taşıma bittikten sonra Codex'i yeniden başlatın.\n\nNot: Diğer arka uç encrypted_content içindeki akıl yürütme verilerinin şifresini çözemediği için eski bir oturuma farklı bir sağlayıcıyla devam etmek başarısız olabilir.",
-      "migrateExisting": "Ayrıca mevcut resmi oturum geçmişini taşıyın",
+      "message": "Yeni oturumlar geçmişi paylaşır. Eski resmi oturumları taşımak için ayrıca onay gerekir. O zamana kadar oturumlar salt okunur olabilir. Farklı sağlayıcılar bazı şifreli içerikleri okuyamayabilir.",
       "confirm": "Anladım, etkinleştir"
     },
     "unifyCodexHistoryOff": {

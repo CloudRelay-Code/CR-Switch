@@ -94,17 +94,14 @@ export function CodexAuthSettings({
       });
   };
 
-  const handleEnableConfirm = (migrateExisting: boolean) => {
+  const handleEnableConfirm = () => {
     setShowEnableConfirm(false);
     void onChange({
       unifyCodexSessionHistory: true,
-      unifyCodexMigrateExisting: migrateExisting,
     });
   };
 
-  // 备份探测可能落后于正在后台进行的迁移（刚勾选迁入就立刻关闭时，
-  // 备份尚未产出）。只要本轮勾选过"迁入既有会话"，就必须提供恢复入口；
-  // 真正有没有账本交给后端 restore 的 skippedReason 判定。
+  // 旧授权的后台补迁可能尚未写完备份。
   const showRestoreOption =
     hasUnifyBackup || (settings.unifyCodexMigrateExisting ?? false);
 
@@ -199,9 +196,6 @@ export function CodexAuthSettings({
         isOpen={showEnableConfirm}
         title={t("confirm.unifyCodexHistory.title")}
         message={t("confirm.unifyCodexHistory.message")}
-        checkboxLabel={t("confirm.unifyCodexHistory.migrateExisting")}
-        // 新版 Codex 会锁住留在官方组的会话，默认勾上迁入
-        checkboxDefaultChecked
         confirmText={t("confirm.unifyCodexHistory.confirm")}
         variant="info"
         onConfirm={handleEnableConfirm}

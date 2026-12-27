@@ -122,9 +122,7 @@ export function renderEnhancements(host, request, options = {}) {
         if (!acceptsAction(event)) { input.checked=!!current.values[key]; return; }
         const extra={};
         if (key === "providerSyncEnabled") {
-          if (input.checked) {
-            extra.migrate = doc.defaultView.confirm("是否将已有官方会话迁入共享历史？选择取消将仅统一后续会话。");
-          } else if (current.hasHistoryBackup || current.values.unifyCodexMigrateExisting) {
+          if (!input.checked && (current.hasHistoryBackup || current.values.unifyCodexMigrateExisting)) {
             extra.restore = doc.defaultView.confirm("是否根据备份账本将之前迁入的官方会话还原？选择取消将保留现有归属。");
           }
         }

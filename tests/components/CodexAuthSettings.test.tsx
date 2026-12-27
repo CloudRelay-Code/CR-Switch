@@ -203,38 +203,17 @@ describe("CodexAuthSettings unified session history toggle", () => {
     return onChange;
   }
 
-  // 新版 Codex 会锁住留在官方组的会话：迁入仍由用户决定，但默认勾上
-  it("offers migrating existing sessions, checked by default", async () => {
+  it("enables new sessions without granting a recurring migration", async () => {
     const onChange = await renderUnify(false);
-
     fireEvent.click(screen.getByRole("switch", { name: UNIFY }));
-    const checkbox = await screen.findByRole("checkbox");
+    const button = await screen.findByRole("button", {
+      name: "confirm.unifyCodexHistory.confirm",
+    });
     expect(
-      screen.getByText("confirm.unifyCodexHistory.migrateExisting"),
-    ).toBeInTheDocument();
-    expect(checkbox).toBeChecked();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "confirm.unifyCodexHistory.confirm" }),
-    );
-    expect(onChange).toHaveBeenCalledWith({
-      unifyCodexSessionHistory: true,
-      unifyCodexMigrateExisting: true,
-    });
-  });
-
-  it("lets the user enable without migrating", async () => {
-    const onChange = await renderUnify(false);
-
-    fireEvent.click(screen.getByRole("switch", { name: UNIFY }));
-    fireEvent.click(await screen.findByRole("checkbox"));
-    fireEvent.click(
-      screen.getByRole("button", { name: "confirm.unifyCodexHistory.confirm" }),
-    );
-    expect(onChange).toHaveBeenCalledWith({
-      unifyCodexSessionHistory: true,
-      unifyCodexMigrateExisting: false,
-    });
+      screen.queryByText("confirm.unifyCodexHistory.migrateExisting"),
+    ).toBeNull();
+    fireEvent.click(button);
+    expect(onChange).toHaveBeenCalledWith({ unifyCodexSessionHistory: true });
   });
 
   it("offers restore when turning off after opting into migration", async () => {

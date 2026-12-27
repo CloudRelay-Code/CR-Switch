@@ -462,8 +462,9 @@ async fn save(app: &AppHandle, payload: &Value) -> Result<(), String> {
                     match name {
                         "providerSyncEnabled" => {
                             current.unify_codex_session_history = checked;
-                            current.unify_codex_migrate_existing =
-                                Some(checked && payload["migrate"].as_bool().unwrap_or(false));
+                            if !checked {
+                                current.unify_codex_migrate_existing = None;
+                            }
                         }
                         "preserveCodexOfficialAuthOnSwitch" => {
                             current.preserve_codex_official_auth_on_switch = checked

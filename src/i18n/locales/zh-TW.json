@@ -537,8 +537,7 @@
     },
     "unifyCodexHistory": {
       "title": "統一 Codex 會話歷史",
-      "message": "開啟後，官方訂閱改用共享的 custom 供應商標識，官方與第三方的會話歸到同一組：新版 Codex 裡兩邊的會話都能繼續，CLI 的 resume 清單也會合併顯示。\n\n可選擇同時遷入現有官方會話；勾選後，之後每次啟動也會把仍留在官方組的會話遷進來（遷移前自動備份到 ~/.cr-switch/backups，關閉開關時可選擇還原）。不遷入的話，這些會話在新版 Codex 裡只能檢視。遷移完成後重新啟動 Codex 生效。\n\n注意：跨供應商繼續舊會話時，可能因對方後端無法解密 encrypted_content 推理內容而失敗。",
-      "migrateExisting": "同時遷入現有官方會話歷史",
+      "message": "新對話將共用歷史記錄。匯入舊官方對話需要另外確認，未匯入的對話可能只能檢視。跨供應商續聊時，部分加密內容可能無法讀取。",
       "confirm": "我已了解，繼續開啟"
     },
     "unifyCodexHistoryOff": {

@@ -537,8 +537,7 @@
     },
     "unifyCodexHistory": {
       "title": "Einheitlicher Codex-Sitzungsverlauf",
-      "message": "Wenn aktiviert, läuft das offizielle Abonnement unter der gemeinsamen Anbieter-ID „custom“. Offizielle und Drittanbieter-Sitzungen bilden damit eine Gruppe: Neuere Codex-Versionen können beide fortsetzen, und die Fortsetzungsliste der CLI zeigt sie gemeinsam an.\n\nSie können auch Ihre vorhandenen offiziellen Sitzungen migrieren; in diesem Fall verschiebt CR-Switch bei jedem Start außerdem alle zurückgebliebenen offiziellen Sitzungen (zuvor wird in ~/.cr-switch/backups gesichert; beim Deaktivieren können Sie sie wiederherstellen). Nicht migrierte Sitzungen bleiben in neueren Codex-Versionen schreibgeschützt. Starten Sie Codex nach der Migration neu.\n\nHinweis: Das Fortsetzen einer alten Sitzung über Anbietergrenzen hinweg kann fehlschlagen, weil das andere Backend den verschlüsselten encrypted_content des Reasonings nicht entschlüsseln kann.",
-      "migrateExisting": "Auch vorhandenen offiziellen Sitzungsverlauf migrieren",
+      "message": "Neue Sitzungen teilen sich den Verlauf. Die Übernahme älterer offizieller Sitzungen erfordert eine separate Bestätigung. Bis dahin sind sie eventuell schreibgeschützt. Andere Anbieter können verschlüsselte Inhalte möglicherweise nicht lesen.",
       "confirm": "Verstanden, aktivieren"
     },
     "unifyCodexHistoryOff": {
