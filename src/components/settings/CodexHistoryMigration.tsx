@@ -15,15 +15,26 @@ function historySummary(t: TFunction, count: number | null) {
 }
 
 export function HistoryConfirmation({
+  visible = true,
+  enabled = true,
   offer,
   done,
 }: {
+  visible?: boolean;
+  enabled?: boolean;
   offer: CodexHistoryOffer;
   done: () => void;
 }) {
   const { t } = useTranslation();
   const once = useRef(false);
   const [pending, setPending] = useState(false);
+  useEffect(() => {
+    // 关闭历史功能时撤销未确认的询问，已经提交的迁入仍由原请求收尾。
+    if (!enabled && !once.current) {
+      once.current = true;
+      done();
+    }
+  }, [enabled, done]);
   const submit = async () => {
     if (once.current) return;
     once.current = true;
@@ -37,6 +48,7 @@ export function HistoryConfirmation({
       done();
     }
   };
+  if (!visible || !enabled) return null;
   const found = historySummary(t, offer.count);
   return (
     <ConfirmDialog

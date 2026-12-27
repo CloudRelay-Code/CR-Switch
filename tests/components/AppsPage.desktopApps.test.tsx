@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emitTauriEvent } from "../msw/tauriMocks";
+import { renderWithQueryClient } from "../utils/testQueryClient";
 import {
   desktopInstallation,
   desktopOperation,
@@ -231,6 +232,48 @@ describe("Apps desktop clients", () => {
     );
     expect(mocks.applyCodex.mock.calls).toEqual([["native", "first"]]);
   });
+
+  it.each([
+    ["running", "restart", "restarting"],
+    ["notRunning", "start", "starting"],
+  ])(
+    "retains the shared %s action label across remounts",
+    async (running, label, pending) => {
+      const { AppsPage } = await import("@/components/apps/AppsPage");
+      mocks.codexStatus.mockResolvedValue({
+        installationId: "native",
+        running,
+        instance: running === "running" ? "first" : null,
+        message: null,
+      });
+      const result = deferred<never>();
+      mocks.applyCodex.mockReturnValue(result.promise);
+      const view = renderWithQueryClient(<AppsPage key="first" />);
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "appsPage.desktop." + label,
+        }),
+      );
+      await waitFor(() => expect(mocks.applyCodex).toHaveBeenCalledOnce());
+      view.rerender(<AppsPage key="second" />);
+      try {
+        expect(
+          await screen.findByRole("button", {
+            name: "appsPage.desktop." + pending,
+          }),
+        ).toBeDisabled();
+        expect(mocks.codexStatus).toHaveBeenCalledOnce();
+      } finally {
+        await act(async () => result.reject(new Error("changed")));
+      }
+      expect(
+        await screen.findByRole("button", {
+          name: "appsPage.desktop." + label,
+        }),
+      ).toBeEnabled();
+      expect(mocks.applyCodex).toHaveBeenCalledOnce();
+    },
+  );
 
   it("shows a shared registration error once and never starts an unknown desktop", async () => {
     const message =

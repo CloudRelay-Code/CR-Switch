@@ -15,6 +15,7 @@ import type { CloudRelayStatus } from "@/lib/api/cloudrelay";
 import type { AppMode } from "@/types/proxy";
 import { version as appVersion } from "../../package.json";
 import {
+  getCurrentProviderId,
   getProviders,
   resetProviderState,
   setCurrentProviderId,
@@ -89,6 +90,11 @@ vi.mock("@/components/providers/ProviderList", () => ({
       <button onClick={() => onSwitch(providers[currentProviderId])}>
         switch
       </button>
+      {providers.manual && (
+        <button onClick={() => onSwitch(providers.manual)}>
+          switch-manual
+        </button>
+      )}
       <button onClick={() => onEdit(providers[currentProviderId])}>edit</button>
       <button onClick={() => onDuplicate(providers[currentProviderId])}>
         duplicate
@@ -228,8 +234,9 @@ const sidebarApp = (name: string) =>
     hidden: true,
   });
 
-const renderApp = (AppComponent: ComponentType) => {
+const renderApp = (AppComponent: ComponentType, version?: string) => {
   const client = new QueryClient();
+  if (version) client.setQueryData(["app-version"], version);
   const result = render(
     <QueryClientProvider client={client}>
       <Suspense fallback={<div data-testid="loading">loading</div>}>
@@ -277,6 +284,122 @@ describe("App integration with MSW", () => {
     localStorage.removeItem("cc-switch-last-app");
   });
 
+  it.each(["dismiss", "failure"])(
+    "asks only after a foreground Codex key write with history off and preserves it on %s",
+    async (outcome) => {
+      const activity = await import("@/lib/windowActivity");
+      const visible = vi
+        .spyOn(activity, "getWindowVisibility")
+        .mockReturnValue(true);
+      const discovery = vi.fn();
+      const writes: string[] = [];
+      const launch = vi.fn();
+      const preview = vi.fn();
+      setSettings({
+        firstRunNoticeConfirmed: true,
+        newLayoutNoticeConfirmed: true,
+        whatsNewSeenVersion: appVersion,
+        unifyCodexSessionHistory: false,
+      });
+      localStorage.setItem("cc-switch-last-app", "codex");
+      setProviders("codex", {
+        previous: { id: "previous", name: "previous", settingsConfig: {} },
+        manual: {
+          id: "manual",
+          name: "manual",
+          settingsConfig: { auth: { OPENAI_API_KEY: "example" } },
+        },
+      });
+      setCurrentProviderId("codex", "previous");
+      server.use(
+        http.post("http://tauri.local/preview_codex_history", () => {
+          preview();
+          return HttpResponse.json(null);
+        }),
+        http.post("http://tauri.local/switch_provider", async ({ request }) => {
+          const { id } = (await request.json()) as { id: string };
+          writes.push(id);
+          setCurrentProviderId("codex", id);
+          return HttpResponse.json({ warnings: [] });
+        }),
+        http.post(
+          "http://tauri.local/get_desktop_app_status",
+          async ({ request }) => {
+            discovery(await request.json());
+            return HttpResponse.json({
+              supported: true,
+              installations: [{ id: "one" }],
+              operation: null,
+            });
+          },
+        ),
+        http.post("http://tauri.local/get_codex_desktop_status", () =>
+          HttpResponse.json({
+            installationId: "one",
+            running: "notRunning",
+            instance: null,
+            message: null,
+          }),
+        ),
+        http.post("http://tauri.local/apply_codex_desktop", () => {
+          launch();
+          return HttpResponse.text("changed", { status: 409 });
+        }),
+      );
+      try {
+        const { default: App } = await import("@/App");
+        const { client } = renderApp(App, appVersion);
+        await waitFor(() =>
+          expect(screen.getByTestId("current-provider")).toHaveTextContent(
+            "previous",
+          ),
+        );
+        emitTauriEvent("provider-switched", {
+          appType: "codex",
+          providerId: "previous",
+        });
+        await waitFor(() =>
+          expect(client.isFetching({ queryKey: ["providers", "codex"] })).toBe(
+            0,
+          ),
+        );
+        expect(discovery).not.toHaveBeenCalled();
+        expect(writes).toHaveLength(0);
+        fireEvent.click(screen.getByText("switch-manual"));
+        expect(await screen.findByTestId("confirm-message")).toHaveTextContent(
+          "appsPage.desktop.reload.start",
+        );
+        expect(discovery.mock.calls).toEqual([
+          [{ id: "chatgpt-desktop", force: false, localOnly: true }],
+        ]);
+        expect(writes).toEqual(["manual"]);
+        expect(launch).not.toHaveBeenCalled();
+        fireEvent.click(
+          screen.getByText(
+            outcome === "dismiss" ? "cancel-delete" : "confirm-delete",
+          ),
+        );
+        await waitFor(() =>
+          expect(screen.queryByTestId("confirm-dialog")).toBeNull(),
+        );
+        if (outcome === "failure") {
+          expect(launch).toHaveBeenCalledOnce();
+          expect(toastErrorMock).toHaveBeenCalledWith(
+            "appsPage.desktop.reload.failed",
+            expect.anything(),
+          );
+        } else {
+          expect(launch).not.toHaveBeenCalled();
+        }
+        expect(writes).toEqual(["manual"]);
+        expect(getCurrentProviderId("codex")).toBe("manual");
+        expect(preview).not.toHaveBeenCalled();
+      } finally {
+        visible.mockRestore();
+      }
+    },
+    15000,
+  );
   async function renderAgy() {
     const i18n = (await import("i18next")).default;
     const zh = (await import("@/i18n/locales/zh.json")).default;

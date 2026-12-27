@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import {
   codexDesktopApi,
   type CodexDesktopConnection,
+  type CodexDesktopStatus,
 } from "@/lib/api/codexDesktop";
 import { extractErrorMessage } from "@/utils/errorUtils";
 
@@ -21,13 +22,13 @@ const statusClass = "max-w-60 break-words text-end text-caption text-fg-2";
 interface LaunchProps {
   installationId: string;
   disabled: boolean;
-  nativeBusy: boolean;
+  nativeAction?: CodexDesktopStatus;
 }
 
 export function CodexDesktopLaunch({
   installationId,
   disabled,
-  nativeBusy,
+  nativeAction,
 }: LaunchProps) {
   const { t } = useTranslation();
   const restartHintId = useId();
@@ -35,7 +36,7 @@ export function CodexDesktopLaunch({
   const status = useQuery({
     queryKey,
     queryFn: () => codexDesktopApi.getStatus(installationId),
-    enabled: !nativeBusy,
+    enabled: !nativeAction,
     networkMode: "always",
     retry: false,
     staleTime: STATUS_INTERVAL_MS,
@@ -54,11 +55,13 @@ export function CodexDesktopLaunch({
       ? "unknown"
       : (observation?.running ?? "unknown");
   const checking = status.isFetching && running === "unknown";
-  const pending = action.isPending || nativeBusy;
+  const pending = action.isPending || !!nativeAction;
   const kind = running === "running" ? "restart" : "start";
   const checkOnly = running === "unknown";
   const busyLabel =
-    action.variables?.running === "running" ? "restarting" : "starting";
+    (nativeAction ?? action.variables)?.running === "running"
+      ? "restarting"
+      : "starting";
   const label = pending ? busyLabel : checkOnly ? "checkRunning" : kind;
   const Icon =
     pending || checking

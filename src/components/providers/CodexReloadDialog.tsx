@@ -67,9 +67,11 @@ async function probe(signal: AbortSignal): Promise<Target | null> {
 }
 
 export function CodexReloadDialog({
+  visible = true,
   done,
   openApps,
 }: {
+  visible?: boolean;
   done: () => void;
   openApps: () => void;
 }) {
@@ -81,7 +83,7 @@ export function CodexReloadDialog({
   const busy = useIsMutating({ mutationKey: CODEX_DESKTOP_ACTION_KEY }) > 0;
   useEffect(() => {
     if (once.current) return;
-    if (busy) {
+    if (!visible || busy) {
       setTarget(null);
       return;
     }
@@ -102,8 +104,8 @@ export function CodexReloadDialog({
       }
     })();
     return () => controller.abort();
-  }, [busy]);
-  if (!target || (busy && !pending)) return null;
+  }, [busy, visible]);
+  if (!visible || !target || (busy && !pending)) return null;
   const submit = async () => {
     if (once.current || busy) return;
     once.current = true;

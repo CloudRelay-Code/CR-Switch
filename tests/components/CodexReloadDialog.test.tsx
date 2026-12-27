@@ -43,12 +43,15 @@ const running = {
 const show = () => {
   const done = vi.fn(),
     openApps = vi.fn();
-  const view = render(
-    <QueryClientProvider client={new QueryClient()}>
-      <CodexReloadDialog done={done} openApps={openApps} />
-    </QueryClientProvider>,
+  const client = new QueryClient();
+  const dialog = (visible: boolean) => (
+    <QueryClientProvider client={client}>
+      <CodexReloadDialog done={done} openApps={openApps} visible={visible} />
+    </QueryClientProvider>
   );
-  return { ...view, done, openApps };
+  const view = render(dialog(true));
+  const setVisible = (visible: boolean) => view.rerender(dialog(visible));
+  return { ...view, done, openApps, setVisible };
 };
 beforeEach(() => {
   vi.resetAllMocks();
@@ -123,7 +126,7 @@ it.each([
   expect(await screen.findByText("appsPage.desktop.reload.apps")).toBeVisible();
   expect(mocks.apply).not.toHaveBeenCalled();
 });
-it("keeps the key if start fails and never retries", async () => {
+it("reports a failed desktop action without retrying", async () => {
   mocks.apply.mockRejectedValueOnce(new Error("changed"));
   const { done } = show();
   fireEvent.click(await screen.findByText("appsPage.desktop.restart"));
@@ -208,4 +211,35 @@ it("does not query the instance after a cancelled installation lookup", async ()
   await act(async () => resolve(installed));
   expect(mocks.status).not.toHaveBeenCalled();
   expect(done).not.toHaveBeenCalled();
+});
+
+it("refreshes unconfirmed status after hiding and preserves a pending action", async () => {
+  const { setVisible, done } = show();
+  await screen.findByText("appsPage.desktop.restart");
+  setVisible(false);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  mocks.status.mockResolvedValueOnce({
+    ...running,
+    running: "notRunning",
+    instance: null,
+  });
+  let release!: () => void;
+  mocks.apply.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ phase: "idle" });
+      }),
+  );
+  setVisible(true);
+  fireEvent.click(await screen.findByText("appsPage.desktop.start"));
+  await waitFor(() => expect(mocks.apply).toHaveBeenCalledOnce());
+  setVisible(false);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  setVisible(true);
+  expect(await screen.findByText("appsPage.desktop.start")).toBeDisabled();
+  expect(mocks.local).toHaveBeenCalledTimes(2);
+  expect(done).not.toHaveBeenCalled();
+  await act(async () => release());
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(mocks.apply.mock.calls).toEqual([["desktop", null]]);
 });

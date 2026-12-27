@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { settingsApi } from "@/lib/api";
 import type { CodexHistoryOffer } from "@/lib/api/settings";
 import { HistoryConfirmation } from "@/components/settings/CodexHistoryMigration";
+import { CodexReloadDialog } from "@/components/providers/CodexReloadDialog";
 import {
   isDialogSlotAvailable,
   waitForDialogSlot,
@@ -40,25 +41,60 @@ async function previewHistoryWhenReady(signal: AbortSignal) {
   return null;
 }
 
-export function CodexActivationDialogs() {
+export function CodexActivationDialogs({
+  request = 0,
+  historyEnabled = true,
+  visible = true,
+  finish = () => {},
+  openApps = () => {},
+}: {
+  request?: number;
+  historyEnabled?: boolean;
+  visible?: boolean;
+  finish?: (id: number) => void;
+  openApps?: () => void;
+}) {
   const [offer, setOffer] = useState<CodexHistoryOffer | null>(null);
+  const [checked, setChecked] = useState<number | null>(null);
   useEffect(() => {
+    if (offer) return;
+    if (!visible || !historyEnabled) {
+      // 空闲时下次显示或重新开启需再找候选。已进入桌面确认的请求不重排。
+      if (!request) setChecked(null);
+      else if (visible) setChecked(request);
+      return;
+    }
+    // 消费请求后回到 0 不触发额外的预览。
+    if (checked !== null && (!request || checked === request)) return;
     const controller = new AbortController();
     const { signal } = controller;
     void previewHistoryWhenReady(signal).then((next) => {
-      if (!signal.aborted && next?.automatic && !asked(next)) setOffer(next);
+      if (signal.aborted) return;
+      if (next?.automatic && !asked(next)) setOffer(next);
+      setChecked(request);
     });
     return () => controller.abort();
-  }, []);
+  }, [visible, offer, checked, historyEnabled, request]);
   useEffect(() => {
-    if (offer) markShown(offer);
-  }, [offer]);
-  if (!offer) return null;
+    if (offer && visible && historyEnabled) markShown(offer);
+  }, [offer, visible, historyEnabled]);
+  if (offer)
+    return (
+      <HistoryConfirmation
+        key={offer.ticket}
+        visible={visible}
+        enabled={historyEnabled}
+        offer={offer}
+        done={() => setOffer(null)}
+      />
+    );
+  if (!request || checked !== request) return null;
   return (
-    <HistoryConfirmation
-      key={offer.ticket}
-      offer={offer}
-      done={() => setOffer(null)}
+    <CodexReloadDialog
+      key={request}
+      visible={visible}
+      done={() => finish(request)}
+      openApps={openApps}
     />
   );
 }

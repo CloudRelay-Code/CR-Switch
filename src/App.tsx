@@ -41,6 +41,7 @@ import { isCloudRelayKeyRecommended } from "@/lib/cloudrelay/recommendations";
 import type { AppId, ProviderSwitchEvent } from "@/lib/api";
 import { checkAllEnvConflicts, checkEnvConflicts } from "@/lib/api/env";
 import { useProviderActions } from "@/hooks/useProviderActions";
+import { useCodexActivation } from "@/hooks/useCodexActivation";
 import { useCloudRelay } from "@/hooks/useCloudRelay";
 import { useCloudRelayExpiry } from "@/hooks/useCloudRelayExpiry";
 import {
@@ -481,6 +482,11 @@ function App() {
   const isOpenClawView = activeApp === "openclaw" && isAppPage(currentView);
   const { data: openclawHealthWarnings = [] } =
     useOpenClawHealth(isOpenClawView);
+  const codexChannel = activeApp === "codex" && currentView === "providers";
+  const activation = useCodexActivation(
+    codexChannel,
+    settingsData?.codexConfigDir,
+  );
   const {
     addProvider,
     updateProvider,
@@ -491,6 +497,7 @@ function App() {
   } = useProviderActions(
     activeApp,
     isProxyRunning && isCurrentAppTakeoverActive,
+    codexChannel ? activation.beginCodexChange : undefined,
   );
   const handleEnablePiProvider = async (
     provider: Provider,
@@ -1782,6 +1789,9 @@ function App() {
       return (
         <SwitchModePanel
           key={modeAppId}
+          beginCodexChange={
+            codexChannel ? activation.beginCodexChange : undefined
+          }
           app={modeAppId}
           statusSlot={connectionStatusSlot}
           providers={providers}
@@ -2230,16 +2240,21 @@ function App() {
         onCancel={() => setLaunchDashboardOpen(false)}
       />
 
-      {activeApp === "codex" &&
-        currentView === "providers" &&
-        mainWindowVisible === true &&
-        settingsData?.firstRunNoticeConfirmed === true &&
-        settingsData.unifyCodexSessionHistory !== false &&
-        !deepLinkBlocking &&
-        !startupNoticeBlocking &&
-        !cloudRelayLoginOpen && (
-          <CodexActivationDialogs key={settingsData.codexConfigDir ?? ""} />
-        )}
+      {codexChannel && settingsData?.firstRunNoticeConfirmed === true && (
+        <CodexActivationDialogs
+          key={settingsData.codexConfigDir ?? ""}
+          visible={
+            mainWindowVisible === true &&
+            !deepLinkBlocking &&
+            !startupNoticeBlocking &&
+            !cloudRelayLoginOpen
+          }
+          historyEnabled={settingsData.unifyCodexSessionHistory !== false}
+          request={activation.request}
+          finish={activation.finish}
+          openApps={() => setCurrentView("apps")}
+        />
+      )}
       <DeepLinkImportDialog onBlockingChange={setDeepLinkBlocking} />
       <FirstRunNoticeDialog />
       <NewLayoutDialog />
