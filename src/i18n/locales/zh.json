@@ -4620,6 +4620,14 @@
         "completed": "已核实安装版本",
         "failed": "操作失败",
         "cancelled": "操作已取消"
+      },
+      "reload": {
+        "title": "Codex 配置已写入",
+        "start": "启动 Codex 后生效。",
+        "restart": "重启 Codex 后生效。",
+        "apps": "前往应用页",
+        "busy": "桌面应用正在更新或安装。请稍后再试。",
+        "failed": "配置已保留。请在应用页检查 Codex 或手动启动。"
       }
     },
     "workbuddyHelp": "WorkBuddy 是桌面应用，不能在这里安装或升级，它会自己更新；CR-Switch 通过它的配置文件（~/.workbuddy/models.json）接入。",

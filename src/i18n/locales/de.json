@@ -4620,6 +4620,14 @@
         "completed": "Installierte Version bestätigt",
         "failed": "Vorgang fehlgeschlagen",
         "cancelled": "Vorgang abgebrochen"
+      },
+      "reload": {
+        "title": "Codex-Einstellungen gespeichert",
+        "start": "Starten Sie Codex, um die Änderungen zu übernehmen.",
+        "restart": "Starten Sie Codex neu, um die Änderungen zu übernehmen.",
+        "apps": "Zu den Apps",
+        "busy": "Eine Installation oder ein Update läuft. Versuchen Sie es später erneut.",
+        "failed": "Ihre Änderungen sind gespeichert. Prüfen Sie Codex unter Apps oder starten Sie es manuell."
       }
     },
     "workbuddyHelp": "WorkBuddy ist eine Desktop-App und kann hier weder installiert noch aktualisiert werden; sie aktualisiert sich selbst. CR-Switch verbindet sich über deren Konfigurationsdatei (~/.workbuddy/models.json) damit.",

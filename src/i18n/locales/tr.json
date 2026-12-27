@@ -4574,6 +4574,14 @@
         "completed": "Yüklü sürüm doğrulandı",
         "failed": "İşlem başarısız oldu",
         "cancelled": "İşlem iptal edildi"
+      },
+      "reload": {
+        "title": "Codex ayarları kaydedildi",
+        "start": "Uygulamak için Codex’i başlatın.",
+        "restart": "Uygulamak için Codex’i yeniden başlatın.",
+        "apps": "Uygulamalara git",
+        "busy": "Yükleme veya güncelleme sürüyor. Daha sonra tekrar deneyin.",
+        "failed": "Ayarlar korundu. Uygulamalar sayfasında Codex’i kontrol edin veya elle başlatın."
       }
     },
     "workbuddyHelp": "WorkBuddy bir masaüstü uygulamasıdır; buradan kurulamaz veya yükseltilemez, kendini günceller. CR-Switch ona yapılandırma dosyası (~/.workbuddy/models.json) üzerinden bağlanır.",

@@ -4620,6 +4620,14 @@
         "completed": "Installed version verified",
         "failed": "Operation failed",
         "cancelled": "Operation cancelled"
+      },
+      "reload": {
+        "title": "Codex configuration saved",
+        "start": "Start Codex to apply it.",
+        "restart": "Restart Codex to apply it.",
+        "apps": "Go to Apps",
+        "busy": "An installation or update is in progress. Try again later.",
+        "failed": "Your changes are saved. Check Codex in Apps or start it manually."
       }
     },
     "workbuddyHelp": "WorkBuddy is a desktop app and can't be installed or upgraded here; it updates itself. CR-Switch connects to it through its config file (~/.workbuddy/models.json).",
