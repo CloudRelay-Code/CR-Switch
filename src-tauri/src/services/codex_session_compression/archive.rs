@@ -172,6 +172,96 @@ impl FileState {
     }
 }
 
+pub(crate) struct HistoryPublication(Vec<(PathBuf, Option<File>)>);
+
+impl HistoryPublication {
+    /// The caller may already own the history mutex. Compression can hold maintenance
+    /// while waiting for that mutex, so all native lock attempts must be nonblocking.
+    pub(crate) fn acquire(
+        home: &Path,
+        threads: &std::collections::BTreeSet<Uuid>,
+    ) -> io::Result<Self> {
+        let mut guards = Vec::new();
+        let paths = [home.join(MAINTENANCE), home.join(COORDINATION)]
+            .into_iter()
+            .chain(
+                threads
+                    .iter()
+                    .map(|id| home.join("thread-writer-locks").join(format!("{id}.lock"))),
+            );
+        for path in paths {
+            // Older imports may have no native locks. Only Codex may create them.
+            let lock = if if_present(fs::symlink_metadata(&path))?.is_some() {
+                Some(lock_existing(&path)?.ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::WouldBlock, "Codex rollout is busy")
+                })?)
+            } else {
+                None
+            };
+            guards.push((path, lock));
+        }
+        Ok(Self(guards))
+    }
+
+    /// A native client may have initialized locks for a legacy home during the backup.
+    pub(crate) fn verify(&self) -> io::Result<()> {
+        for (path, guard) in &self.0 {
+            match guard {
+                Some(held) => {
+                    if let Some(current) = open_regular(path, false)? {
+                        if FileState::read(&current)? == FileState::read(held)? {
+                            continue;
+                        }
+                    }
+                }
+                None if if_present(fs::symlink_metadata(path))?.is_none() => continue,
+                None => {}
+            }
+            return Err(io::Error::other(
+                "Codex rollout lock changed during migration",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Keep the file that supplied the session IDs open until the replacement has been published.
+pub(crate) struct HistorySource {
+    _file: File,
+    before: FileState,
+}
+
+impl HistorySource {
+    pub(crate) fn read(path: &Path) -> io::Result<(Self, String)> {
+        use std::io::Read;
+        let file = open_regular(path, false)?.ok_or_else(|| io::Error::other("Invalid rollout"))?;
+        let before = FileState::read(&file)?;
+        let mut content = String::new();
+        crate::codex_rollout_file::reader_from_file(path, file.try_clone()?)?
+            .read_to_string(&mut content)?;
+        Ok((
+            Self {
+                _file: file,
+                before,
+            },
+            content,
+        ))
+    }
+
+    pub(crate) fn verify(&self, path: &Path) -> io::Result<()> {
+        if let Some(current) = open_regular(path, false)? {
+            if FileState::read(&current)? == self.before {
+                #[cfg(windows)]
+                if !platform::can_replace(&current)? {
+                    return Err(io::Error::other("Cannot safely replace Codex rollout"));
+                }
+                return Ok(());
+            }
+        }
+        Err(io::Error::other("Codex rollout changed during migration"))
+    }
+}
+
 /// Pin the old file so its identity cannot be recycled during a concurrent restore.
 struct Candidate {
     maintenance: File,

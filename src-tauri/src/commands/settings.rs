@@ -148,6 +148,11 @@ pub async fn save_settings(
 
 static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Startup runs on a blocking worker. Keep the same settings → history order as migrate_once.
+pub(crate) fn lock_settings_save_blocking() -> tokio::sync::MutexGuard<'static, ()> {
+    SAVING.blocking_lock()
+}
+
 /// Serialize the settings commit together with its live-config apply or rollback.
 /// Both local windows must derive their edit from the same committed generation.
 pub(crate) async fn save_settings_from(
