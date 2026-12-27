@@ -22,7 +22,7 @@ mod probe_command;
 #[cfg(windows)]
 pub(crate) use lifecycle::{codex_native_close, codex_native_open, codex_native_probe};
 #[cfg(windows)]
-pub(crate) use open::{activate_registered_desktop, ACTIVATE_REGISTERED_DESKTOP};
+pub(crate) use open::{activate_registered_desktop, open_managed, ACTIVATE_REGISTERED_DESKTOP};
 
 #[cfg(target_os = "windows")]
 mod native {
@@ -554,16 +554,13 @@ ConvertTo-Json -InputObject $rows -Compress
 }
 
 pub(crate) fn codex_is_running(installed: &super::CodexInstallation) -> Result<bool, String> {
-    let script = r#"
-$path = $r.path.Replace('\', '\\').Replace("'", "\'")
-$session = [Diagnostics.Process]::GetCurrentProcess().SessionId
-$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$mine = @(Get-CimInstance Win32_Process -Filter "SessionId=$session AND ExecutablePath='$path'" | Where-Object {
-    (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -ceq $sid
-})
-if ($mine.Count) { 'yes' } else { 'no' }
-"#;
-    Ok(invoke(script, &json!({"path": installed.executable}))? == "yes")
+    match codex_native_probe(installed)? {
+        super::NativeDesktopProbe::Stopped => Ok(false),
+        super::NativeDesktopProbe::Running(_) => Ok(true),
+        super::NativeDesktopProbe::Ambiguous => {
+            Err("Cannot identify a unique Codex main process".into())
+        }
+    }
 }
 
 pub(crate) fn codex_socket_owner(
@@ -572,7 +569,7 @@ pub(crate) fn codex_socket_owner(
     port: u16,
     peer: Option<u16>,
 ) -> Result<bool, String> {
-    // The PID comes from current-user AppX activation or our private activation record.
+    // The PID comes from the verified main window or our own saved record.
     // The socket query is keyed by PID, exact loopback address, and the launched port.
     let script = r#"
 $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($r.processId)"
@@ -582,7 +579,7 @@ $filter = @{LocalAddress='127.0.0.1'; LocalPort=$r.port; OwningProcess=$r.proces
 if ($r.peer) { $filter.State='Established'; $filter.RemoteAddress='127.0.0.1'; $filter.RemotePort=$r.peer } else { $filter.State='Listen' }
 if (Get-NetTCPConnection @filter) { 'yes' } else { 'no' }
 "#;
-    Ok(invoke(
+    Ok(invoke_query(
         script,
         &json!({"path": installed.executable, "processId": pid, "port": port, "peer": peer}),
     )? == "yes")

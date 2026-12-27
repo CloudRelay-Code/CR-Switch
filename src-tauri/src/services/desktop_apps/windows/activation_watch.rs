@@ -56,9 +56,109 @@ impl AumidActivationWatch {
     }
 }
 
+pub(super) fn wait_for_visible_pid(
+    deadline: Instant,
+    mut probe: impl FnMut() -> Result<Option<u32>, String>,
+    now: impl Fn() -> Instant,
+    sleep: impl Fn(Duration),
+) -> Result<u32, String> {
+    let until = deadline.min(now() + Duration::from_secs(20));
+    while now() < until {
+        let pid = probe()?;
+        // A process query may have taken the last of the window wait budget.
+        let remaining = until.saturating_duration_since(now());
+        if remaining.is_zero() {
+            break;
+        }
+        if let Some(pid) = pid {
+            return Ok(pid);
+        }
+        sleep(remaining.min(Duration::from_millis(500)));
+    }
+    Err("Windows opened the selected desktop but no visible window appeared. Check its tray icon and try again.".into())
+}
+
+pub(crate) fn activation_arguments(port: Option<&str>) -> Result<String, String> {
+    match port {
+        None => Ok(String::new()),
+        Some(raw) => raw
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port >= 1024)
+            .map(|port| format!("--remote-debugging-port={port}"))
+            .ok_or_else(|| "Invalid local Codex port".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_single_non_privileged_local_port_can_reach_the_helper() {
+        assert_eq!(activation_arguments(None).unwrap(), "");
+        assert_eq!(
+            activation_arguments(Some("23456")).unwrap(),
+            "--remote-debugging-port=23456"
+        );
+        for bad in ["", "0", "80", "65536", "23456 --extra", "a"] {
+            assert!(activation_arguments(Some(bad)).is_err());
+        }
+    }
+
+    #[test]
+    fn expired_window_wait_skips_the_probe_and_rejects_a_late_pid() {
+        let start = Instant::now();
+        assert!(wait_for_visible_pid(
+            start,
+            || panic!("an expired wait must not start a query"),
+            || start,
+            |_| panic!("an expired wait must not sleep"),
+        )
+        .is_err());
+
+        let now = std::cell::Cell::new(start);
+        assert!(wait_for_visible_pid(
+            start + Duration::from_secs(90),
+            || {
+                now.set(start + Duration::from_secs(20));
+                Ok(Some(123))
+            },
+            || now.get(),
+            |_| panic!("a late result must end the wait"),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn window_wait_honors_the_outer_deadline_and_returns_a_timely_pid() {
+        let start = Instant::now();
+        let now = std::cell::Cell::new(start);
+        let deadline = start + Duration::from_millis(750);
+        let mut probes = 0;
+        let result = wait_for_visible_pid(
+            deadline,
+            || {
+                probes += 1;
+                Ok(None)
+            },
+            || now.get(),
+            |wait| now.set(now.get() + wait),
+        );
+        assert!(result.is_err());
+        assert_eq!(probes, 2);
+        assert_eq!(now.get(), deadline);
+        assert_eq!(
+            wait_for_visible_pid(
+                deadline,
+                || Ok(Some(456)),
+                || start,
+                |_| panic!("a visible window must return immediately"),
+            ),
+            Ok(456)
+        );
+    }
+
     #[test]
     fn aumid_watch_reports_ready_as_soon_as_desktop_is_running() {
         let start = Instant::now();
