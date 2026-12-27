@@ -136,6 +136,60 @@ beforeEach(() => {
 });
 
 describe("useProviderActions", () => {
+  it("requests one prompt per successful Codex activation and keeps switch warnings", async () => {
+    const { wrapper } = createWrapper();
+    const done = vi.fn();
+    const begin = vi.fn(() => done);
+    const { result } = renderHook(
+      () => useProviderActions("codex", false, begin),
+      { wrapper },
+    );
+    const card = createProvider({
+      category: "custom",
+      meta: { cloudrelay: { activationDisabledReason: "credentialChanged" } },
+    });
+    switchProviderMutateAsync
+      .mockResolvedValueOnce({
+        warnings: ["codex_auth_cleanup_failed"],
+        codexHistorySplit: {
+          previousBucket: "openai",
+          currentBucket: "custom",
+          lockedThreads: 3,
+        },
+      })
+      .mockResolvedValueOnce({
+        warnings: [],
+        route: { kind: "route", clientConfigChanged: true },
+      })
+      .mockResolvedValueOnce({
+        warnings: [],
+        route: { kind: "stack", clientConfigChanged: false },
+      })
+      .mockRejectedValueOnce(new Error("write failed"))
+      .mockResolvedValueOnce({ warnings: [] });
+    await act(async () => {
+      await result.current.switchProvider(card);
+    });
+    expect(toastWarningMock).toHaveBeenCalled();
+    expect(toastInfoMock).toHaveBeenCalledWith(
+      expect.stringContaining("3 个会话"),
+      { closeButton: true, duration: 6000 },
+    );
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    await act(async () => {
+      await result.current.switchProvider(card);
+      await result.current.switchProvider(card);
+      await result.current.switchProvider(card);
+      await result.current.switchProvider(card, { fromTray: true });
+    });
+    expect(begin).toHaveBeenCalledTimes(4);
+    expect(done.mock.calls).toEqual([[true], [true], [false]]);
+    expect(toastSuccessMock).toHaveBeenCalledTimes(2);
+    expect(switchProviderMutateAsync.mock.calls).toEqual(
+      Array(5).fill([card.id]),
+    );
+  });
+
   it("should update tray menu when calling updateProvider", async () => {
     updateProviderMutateAsync.mockResolvedValueOnce(undefined);
     providersApiUpdateTrayMenuMock.mockResolvedValueOnce(true);
