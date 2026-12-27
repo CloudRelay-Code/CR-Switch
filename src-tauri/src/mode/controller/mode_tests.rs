@@ -1662,6 +1662,42 @@ async fn codex_routes_between_official_and_third_party_contracts() {
         .live_has_proxy_placeholder(&AppType::Codex));
 }
 
+#[tokio::test]
+#[serial]
+async fn codex_upgrade_keeps_the_live_bucket_until_an_explicit_switch() {
+    let _home = Home::new();
+    let official = codex_official();
+    seed_codex("model = 'test-model'\n", Some(&chatgpt_login("acct")));
+    set_preservation(true);
+    let state = state_with(AppType::Codex, &[official.clone()], &official.id).await;
+    let bucket = || crate::codex_history_migration::codex_live_history_bucket().unwrap();
+    enter(&state, &AppType::Codex, false).await.unwrap();
+    detach_all(&state).await;
+    assert_eq!(bucket(), "openai");
+
+    let path = crate::config::device_dir().join("settings.json");
+    let mut legacy: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("unifyCodexSessionHistory");
+    fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    crate::settings::reload_settings().unwrap();
+    assert!(crate::settings::unify_codex_session_history());
+    startup(&state).await;
+    assert!(mode(&AppType::Codex).attached);
+    assert_eq!(bucket(), "openai");
+    detach_all(&state).await;
+    assert_eq!(bucket(), "openai");
+
+    enter(&state, &AppType::Codex, false).await.unwrap();
+    assert_eq!(bucket(), "custom");
+    detach_all(&state).await;
+    startup(&state).await;
+    assert_eq!(bucket(), "custom");
+    exit(&state, &AppType::Codex).await.unwrap();
+}
+
 /// 官方做路由时会话和官方直连落在同一个桶：进出代理不换 Codex 选中的 provider id。
 #[tokio::test]
 #[serial]

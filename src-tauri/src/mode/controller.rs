@@ -1303,6 +1303,9 @@ pub async fn exit_all(state: &AppState) -> Result<(), String> {
 pub async fn detach_all(state: &AppState) {
     for app in route_mode_apps().filter(|app| *app != AppType::ClaudeDesktop) {
         let result = match lock_owned_route(state, &app).await {
+            Ok(Some(_guard)) if app == AppType::Codex => {
+                codex_direct::during_restore(async { exit_locked(state, &app, true) }).await
+            }
             Ok(Some(_guard)) => exit_locked(state, &app, true),
             Ok(None) => continue,
             Err(error) => Err(error.to_string()),
@@ -2133,6 +2136,9 @@ pub async fn record_failover_route(
 pub async fn startup(state: &AppState) {
     for app in route_mode_apps() {
         let result = match lock_owned_route(state, &app).await {
+            Ok(Some(_guard)) if app == AppType::Codex => {
+                codex_direct::during_restore(startup_app(state, &app)).await
+            }
             Ok(Some(_guard)) => startup_app(state, &app).await,
             Ok(None) => continue,
             Err(error) => Err(error.to_string()),
