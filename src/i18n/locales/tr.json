@@ -4719,6 +4719,7 @@
     "action": {
       "switch": "Geçiş yap",
       "routeHere": "Buraya yönlendir",
+      "reenableApiKey": "API anahtarını yeniden etkinleştir",
       "backToDirectAndUse": "Doğrudan bağlantıya dön ve kullan",
       "addToQueue": "Kuyruğa ekle",
       "removeFromQueue": "Kuyruktan kaldır",

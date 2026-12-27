@@ -4790,6 +4790,7 @@
     "action": {
       "switch": "Wechseln",
       "routeHere": "Hierhin routen",
+      "reenableApiKey": "API-Schlüssel erneut aktivieren",
       "backToDirectAndUse": "Zurück zu Direkt und verwenden",
       "addToQueue": "Zur Warteschlange hinzufügen",
       "removeFromQueue": "Aus der Warteschlange entfernen",

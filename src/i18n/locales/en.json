@@ -4790,6 +4790,7 @@
     "action": {
       "switch": "Switch",
       "routeHere": "Route here",
+      "reenableApiKey": "Re-enable API key",
       "backToDirectAndUse": "Back to direct and use",
       "addToQueue": "Add to queue",
       "removeFromQueue": "Remove from queue",

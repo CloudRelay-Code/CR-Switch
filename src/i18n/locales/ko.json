@@ -4790,6 +4790,7 @@
     "action": {
       "switch": "전환",
       "routeHere": "여기로 라우팅",
+      "reenableApiKey": "API 키 다시 활성화",
       "backToDirectAndUse": "직접 연결로 돌아가서 사용",
       "addToQueue": "대기열에 추가",
       "removeFromQueue": "대기열에서 제거",

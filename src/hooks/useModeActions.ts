@@ -102,16 +102,18 @@ export function useModeActions(app: AppId) {
         if (useProviderId && useProviderId !== directProviderId) {
           const result = await providersApi.switch(useProviderId, app);
           if (app === "codex" && result?.warnings?.length) {
-            const cleanup = result.warnings.some((code) =>
-              code.startsWith("codex_auth_cleanup_failed"),
-            );
-            toast.warning(
-              t(
-                cleanup
-                  ? "notifications.codexAuthCleanupFailed"
-                  : "notifications.backfillWarning",
-              ),
-            );
+            const isAuthCleanup = (code: string) =>
+              code.startsWith("codex_auth_cleanup_failed");
+            if (result.warnings.some(isAuthCleanup)) {
+              toast.warning(t("notifications.codexAuthCleanupFailed"), {
+                duration: 6000,
+              });
+            }
+            if (result.warnings.some((code) => !isAuthCleanup(code))) {
+              toast.warning(t("notifications.backfillWarning"), {
+                duration: 5000,
+              });
+            }
           }
           if (result?.codexHistorySplit) {
             const split = codexHistorySplitToastExtras(

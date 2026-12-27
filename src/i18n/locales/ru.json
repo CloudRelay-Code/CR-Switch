@@ -4788,6 +4788,7 @@
     "action": {
       "switch": "Переключить",
       "routeHere": "Маршрут сюда",
+      "reenableApiKey": "Повторно активировать ключ API",
       "backToDirectAndUse": "Вернуться к прямому и использовать",
       "addToQueue": "Добавить в очередь",
       "removeFromQueue": "Убрать из очереди",

@@ -122,6 +122,10 @@ function renderPanel(
     ...view,
     queryClient,
     changeApp: (next: AppIdWith<"routeMode">) => view.rerender(panel(next)),
+    clearTrayRequest: () => {
+      tray = undefined;
+      view.rerender(panel(app));
+    },
   };
 }
 
@@ -509,8 +513,9 @@ describe("SwitchModePanel — mode layer", () => {
       http.post(
         `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
         async ({ request }) => {
-          calls.push(await request.json());
-          return HttpResponse.json(changed);
+          const body = (await request.json()) as { enabled: boolean };
+          calls.push(body);
+          return HttpResponse.json(body.enabled ? changed : null);
         },
       ),
     );
@@ -582,6 +587,115 @@ describe("SwitchModePanel — mode layer", () => {
     await waitFor(() => expect(done.mock.calls).toEqual([[true]]));
     expect(calls).toHaveLength(1);
   });
+
+  async function exitAndUseCloudRelay() {
+    mockMode("route", "a", "a");
+    captureTakeover();
+    const done = vi.fn();
+    renderPanel(
+      "codex",
+      {
+        a: provider("a"),
+        b: { ...provider("b"), meta: { cloudrelay: { platform: "openai" } } },
+      },
+      vi.fn(),
+      () => done,
+    );
+    await screen.findByLabelText("mode.status.routeLead a");
+    fireEvent.click(screen.getByRole("button", { name: "mode.names.direct" }));
+    fireEvent.click(await screen.findByTestId("exitAndUse-b"));
+    fireEvent.click(await screen.findByText("mode.dialog.confirmDirect"));
+    return done;
+  }
+
+  it("keeps both switch warnings and a separate history hint on exit and use", async () => {
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/switch_provider`, () =>
+        HttpResponse.json({
+          warnings: ["codex_auth_cleanup_failed", "backfill_failed"],
+          codexHistorySplit: {
+            previousBucket: "openai",
+            currentBucket: "custom",
+            lockedThreads: 3,
+          },
+        }),
+      ),
+    );
+    const done = await exitAndUseCloudRelay();
+    await waitFor(() => expect(done.mock.calls).toEqual([[true]]));
+    expect(
+      vi.mocked(toast.warning).mock.calls.map(([message]) => message),
+    ).toEqual([
+      "notifications.codexAuthCleanupFailed",
+      "notifications.backfillWarning",
+    ]);
+    expect(toast.info).toHaveBeenCalledWith(
+      expect.stringContaining("3 个会话"),
+      expect.objectContaining({ closeButton: true }),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("leaves the confirmation open and never prompts after a failed switch on exit", async () => {
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/switch_provider`, () =>
+        HttpResponse.text("switch failed", { status: 500 }),
+      ),
+    );
+    const done = await exitAndUseCloudRelay();
+    expect(await screen.findByRole("alert")).toHaveTextContent("switch failed");
+    expect(screen.getByText("mode.dialog.confirmDirect")).toBeVisible();
+    expect(done).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps an ordinary exit separate from explicitly using a key", async () => {
+    mockMode("route", "a", "a");
+    captureTakeover();
+    const done = vi.fn();
+    renderPanel(
+      "codex",
+      { a: { ...provider("a"), meta: { cloudrelay: { platform: "openai" } } } },
+      vi.fn(),
+      () => done,
+    );
+    await screen.findByLabelText("mode.status.routeLead a");
+    fireEvent.click(screen.getByRole("button", { name: "mode.names.direct" }));
+    fireEvent.click(await screen.findByText("mode.activate.direct"));
+    fireEvent.click(await screen.findByText("mode.dialog.confirmDirect"));
+    await waitFor(() => expect(done.mock.calls).toEqual([[false]]));
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringContaining("mode.toast.exited"),
+      expect.anything(),
+    );
+  });
+
+  it("keeps the tray origin when the routing dialog takes over", async () => {
+    mockMode("direct", null, "a");
+    const calls = captureTakeover();
+    const begin = vi.fn();
+    const { clearTrayRequest } = renderPanel(
+      "codex",
+      { a: { ...provider("a"), meta: { cloudrelay: { platform: "openai" } } } },
+      vi.fn(),
+      begin,
+      { providerId: "a", nonce: 1 },
+    );
+    const route = await screen.findByText("mode.dialog.routeAndUse");
+    clearTrayRequest();
+    fireEvent.click(route);
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "mode.toast.enteredRoute",
+        expect.anything(),
+      ),
+    );
+    expect(calls).toEqual([
+      { appType: "codex", enabled: true, stack: false, route: "a" },
+    ]);
+    expect(begin).not.toHaveBeenCalled();
+  });
+
   it("keeps a tray request out of the main-window queue", async () => {
     mockMode("direct", null, "a");
     const begin = vi.fn();
@@ -590,11 +704,19 @@ describe("SwitchModePanel — mode layer", () => {
       ...provider("a"),
       meta: { cloudrelay: { platform: "openai" } },
     };
-    renderPanel("codex", { a: card }, switched, begin, {
-      providerId: "a",
-      nonce: 1,
-    });
-    fireEvent.click(await screen.findByText("mode.dialog.switchAnyway"));
+    const { clearTrayRequest } = renderPanel(
+      "codex",
+      { a: card },
+      switched,
+      begin,
+      {
+        providerId: "a",
+        nonce: 1,
+      },
+    );
+    const switchAnyway = await screen.findByText("mode.dialog.switchAnyway");
+    clearTrayRequest();
+    fireEvent.click(switchAnyway);
     expect(switched).toHaveBeenCalledWith(card, {
       acknowledgedRouting: true,
       fromTray: true,
@@ -780,71 +902,85 @@ describe("SwitchModePanel — mode layer", () => {
     );
   });
 
-  it("records the Stack default from the card menu while direct, without entering the mode", async () => {
-    const user = userEvent.setup();
-    let route: string | null = null;
-    const routeCalls: unknown[] = [];
-    server.use(
-      http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
-        HttpResponse.json({
-          mode: "direct",
-          attached: false,
-          routeProviderId: route,
-          directProviderId: "a",
+  it.each(["claude", "codex"] as const)(
+    "records the %s Stack default from the card menu while direct, without entering the mode",
+    async (app) => {
+      const user = userEvent.setup();
+      let route: string | null = null;
+      const routeCalls: unknown[] = [];
+      server.use(
+        http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
+          HttpResponse.json({
+            mode: "direct",
+            attached: false,
+            routeProviderId: route,
+            directProviderId: "a",
+          }),
+        ),
+        http.post(`${TAURI_ENDPOINT}/get_proxy_stack`, () =>
+          HttpResponse.json({ active: false, members: [] }),
+        ),
+        http.post(`${TAURI_ENDPOINT}/set_proxy_route`, async ({ request }) => {
+          const body = (await request.json()) as { providerId: string };
+          routeCalls.push(body);
+          route = body.providerId;
+          return HttpResponse.json({
+            kind: "remembered",
+            clientConfigChanged: false,
+          });
         }),
-      ),
-      http.post(`${TAURI_ENDPOINT}/get_proxy_stack`, () =>
-        HttpResponse.json({ active: false, members: [] }),
-      ),
-      http.post(`${TAURI_ENDPOINT}/set_proxy_route`, async ({ request }) => {
-        const body = (await request.json()) as { providerId: string };
-        routeCalls.push(body);
-        route = body.providerId;
-        return HttpResponse.json({
-          kind: "remembered",
-          clientConfigChanged: false,
-        });
-      }),
-    );
-    const takeover = captureTakeover();
-    const onSwitch = vi.fn();
-    renderPanel(
-      "claude",
-      { a: provider("a"), kimi: provider("kimi") },
-      onSwitch,
-    );
+      );
+      const takeover = captureTakeover();
+      const onSwitch = vi.fn();
+      const begin = vi.fn();
+      renderPanel(
+        app,
+        {
+          a: provider("a"),
+          kimi: {
+            ...provider("kimi"),
+            meta: { cloudrelay: { platform: "openai" } },
+          },
+        },
+        onSwitch,
+        begin,
+      );
 
-    await user.click(
-      await screen.findByRole("button", { name: /mode\.names\.stack/ }),
-    );
-    await user.click(await screen.findByTestId("menu-setDefault-kimi"));
+      await user.click(
+        await screen.findByRole("button", { name: /mode\.names\.stack/ }),
+      );
+      await user.click(await screen.findByTestId("menu-setDefault-kimi"));
 
-    // 只记下选择：不进聚合、不走切换供应商
-    await waitFor(() =>
-      expect(routeCalls).toEqual([{ appType: "claude", providerId: "kimi" }]),
-    );
-    expect(takeover).toEqual([]);
-    expect(onSwitch).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith(
-        "已记住供应商 kimi，客户端接入路由或聚合后使用。",
-        expect.anything(),
-      ),
-    );
-    // 记下的那家成了「切换后的默认」：自己不再有「设为默认」，原来那家有了
-    await screen.findByTestId("menu-setDefault-a");
-    expect(
-      screen.queryByTestId("menu-setDefault-kimi"),
-    ).not.toBeInTheDocument();
+      // 只记下选择：不进聚合、不走切换供应商
+      await waitFor(() =>
+        expect(routeCalls).toEqual([{ appType: app, providerId: "kimi" }]),
+      );
+      expect(takeover).toEqual([]);
+      expect(onSwitch).not.toHaveBeenCalled();
+      expect(begin).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(
+          "已记住供应商 kimi，客户端接入路由或聚合后使用。",
+          expect.anything(),
+        ),
+      );
+      // 记下的那家成了「切换后的默认」：自己不再有「设为默认」，原来那家有了
+      await screen.findByTestId("menu-setDefault-a");
+      expect(
+        screen.queryByTestId("menu-setDefault-kimi"),
+      ).not.toBeInTheDocument();
 
-    // 确认框预选它
-    await user.click(
-      screen.getByRole("button", { name: "mode.activate.stack" }),
-    );
-    expect(
-      await screen.findByRole("combobox", { name: "mode.dialog.stackDefault" }),
-    ).toHaveTextContent("kimi");
-  });
+      // 确认框预选它
+      await user.click(
+        screen.getByRole("button", { name: "mode.activate.stack" }),
+      );
+      expect(
+        await screen.findByRole("combobox", {
+          name: "mode.dialog.stackDefault",
+        }),
+      ).toHaveTextContent("kimi");
+    },
+  );
 
   it("changes the Stack default right away once Stack mode is on", async () => {
     mockMode("stack", "route");

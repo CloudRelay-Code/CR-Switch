@@ -270,7 +270,9 @@ export function SwitchModePanel({
         setDialog({
           kind: "needsRoute",
           providerId: provider.id,
-          reason: getRoutingReason(app, provider, t) ?? "",
+          reason:
+            getRoutingReason(app, provider, t) ??
+            t("notifications.proxyReasonRoutingRequired"),
         }),
       exitAndUse,
       routeTo: (provider: Provider) => void onSwitch(provider),

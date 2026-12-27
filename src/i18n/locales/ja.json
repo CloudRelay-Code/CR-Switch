@@ -4790,6 +4790,7 @@
     "action": {
       "switch": "切り替え",
       "routeHere": "ここへ転送",
+      "reenableApiKey": "API キーを再度有効にする",
       "backToDirectAndUse": "直接接続に戻して使う",
       "addToQueue": "キューに追加",
       "removeFromQueue": "キューから外す",

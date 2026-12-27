@@ -4790,6 +4790,7 @@
     "action": {
       "switch": "切換",
       "routeHere": "路由到此",
+      "reenableApiKey": "重新啟用 API Key",
       "backToDirectAndUse": "回到直連並使用",
       "addToQueue": "加入佇列",
       "removeFromQueue": "移出佇列",
