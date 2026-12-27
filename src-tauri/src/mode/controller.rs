@@ -911,18 +911,21 @@ pub(crate) fn lock_settled_blocking(
 /// [`StackState::enabled`]）：默认那家（代理路由）随之加入名单，名单里其余各家的模型发布给
 /// 客户端。已经在代理模式时按选的模式重写。
 pub async fn enter(state: &AppState, app: &AppType, stack_mode: bool) -> Result<(), String> {
-    enter_with_route(state, app, stack_mode, None).await
+    enter_with_route(state, app, stack_mode, None)
+        .await
+        .map(|_| ())
 }
 
 /// 同 [`enter`]，`route` 是确认框里选的路由目标（Stack 模式下是默认那家）；`None` 沿用上次
 /// 的路由，没有就用直连那家。已经在代理模式时（路由 ↔ Stack）在同一把切换锁里按新模式和
 /// 新目标重写，不经过直连。
+/// 成功值仅表示本次是否写入了客户端配置。
 pub async fn enter_with_route(
     state: &AppState,
     app: &AppType,
     stack_mode: bool,
     route: Option<&str>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let result = try_enter_with_route(state, app, stack_mode, route).await;
     if let Err(error) = &result {
         log::error!(
@@ -941,7 +944,7 @@ async fn try_enter_with_route(
     app: &AppType,
     stack_mode: bool,
     route: Option<&str>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     require_proxy_app(app)?;
     if stack_mode && !app.spec().stack {
         return Err(format!(
@@ -979,7 +982,7 @@ async fn enter_locked(
     op_name: &str,
     stack_mode: Option<bool>,
     explicit_route: Option<Provider>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let mode = current::mode_state(app);
     // The mode picker also submits the saved route when the selection is unchanged.
     let selected_new_route = explicit_route
@@ -1086,7 +1089,7 @@ async fn enter_locked(
         rewrite_label(rewritten)
     );
     spawn_loopback_check(state, app, op_name == op::ENTER);
-    Ok(())
+    Ok(rewritten)
 }
 
 fn release_cloudrelay_route(state: &AppState, app: &AppType, old: Option<&str>, current: &str) {
@@ -2158,7 +2161,9 @@ async fn startup_app(state: &AppState, app: &AppType) -> Result<(), String> {
         // Foreign backup rows and switches are retained. A claimed client's own mode
         // is the only source for reattachment, including when attaching fails.
         return if current::is_proxy(app) {
-            enter_locked(state, app, op::ATTACH, None, None).await
+            enter_locked(state, app, op::ATTACH, None, None)
+                .await
+                .map(|_| ())
         } else {
             Ok(())
         };
@@ -2214,7 +2219,7 @@ async fn startup_app(state: &AppState, app: &AppType) -> Result<(), String> {
         };
         commit_state(state, app, &PendingTarget::mode(mode))?;
         match enter_locked(state, app, op::ATTACH, None, None).await {
-            Ok(()) => return Ok(()),
+            Ok(_) => return Ok(()),
             Err(error) => {
                 log::error!("启动时接上 {} 的代理失败，退回直连: {error}", app.as_str());
                 let stack = app.spec().stack

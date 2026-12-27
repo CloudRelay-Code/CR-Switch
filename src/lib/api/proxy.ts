@@ -45,12 +45,13 @@ export const proxyApi = {
 
   // 为指定应用进入/退出代理模式。stack 为真时进入的是 Stack 模式（和路由模式二选一）；
   // route 是确认框里选的路由目标（Stack 模式下是默认那家），不传沿用上次的路由
+  // 进入时返回本次是否改写客户端文件，退出时返回 null。
   async setProxyTakeoverForApp(
     appType: string,
     enabled: boolean,
     stack = false,
     route?: string | null,
-  ): Promise<void> {
+  ): Promise<boolean | null> {
     return invoke("set_proxy_takeover_for_app", {
       appType,
       enabled,

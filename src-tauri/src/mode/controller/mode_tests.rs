@@ -1693,9 +1693,29 @@ async fn codex_upgrade_keeps_the_live_bucket_until_an_explicit_switch() {
     enter(&state, &AppType::Codex, false).await.unwrap();
     assert_eq!(bucket(), "custom");
     detach_all(&state).await;
+    assert!(!mode(&AppType::Codex).attached);
     startup(&state).await;
+    assert!(mode(&AppType::Codex).attached);
     assert_eq!(bucket(), "custom");
     exit(&state, &AppType::Codex).await.unwrap();
+}
+
+#[tokio::test]
+#[serial]
+async fn codex_mode_entry_reports_a_rewrite_only_when_the_client_changes() {
+    let _home = Home::new();
+    seed_codex("", None);
+    let state = state_with(AppType::Codex, &codex_a_b(), "a").await;
+    let app = AppType::Codex;
+    assert!(enter_with_route(&state, &app, false, Some("a"))
+        .await
+        .unwrap());
+    let written = codex_text();
+    assert!(!enter_with_route(&state, &app, false, Some("a"))
+        .await
+        .unwrap());
+    assert_eq!(codex_text(), written);
+    exit(&state, &app).await.unwrap();
 }
 
 /// 官方做路由时会话和官方直连落在同一个桶：进出代理不换 Codex 选中的 provider id。
