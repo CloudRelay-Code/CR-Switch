@@ -3,6 +3,8 @@
 //! 只迁移本机 `~/.codex` 历史数据；完成标记写入设备级 `settings.json`，
 //! 失败时不写标记，下一次启动自动重试。
 
+pub(crate) mod offer;
+
 use crate::app_config::AppType;
 use crate::codex_config::{
     get_codex_config_dir, read_codex_config_text, CC_SWITCH_CODEX_MODEL_PROVIDER_ID,
@@ -376,15 +378,41 @@ fn codex_history_split_hint_for(
 /// live config.toml 是否路由到共享 custom 桶（会话分桶只看这个实态：
 /// base_url / 接管与否都不影响 session_meta 记录的 model_provider）。
 fn codex_config_text_routes_custom(config_text: &str) -> bool {
-    config_text
-        .parse::<DocumentMut>()
-        .ok()
-        .and_then(|doc| {
-            doc.get("model_provider")
-                .and_then(|item| item.as_str())
-                .map(|id| id.trim() == CC_SWITCH_CODEX_MODEL_PROVIDER_ID)
-        })
-        .unwrap_or(false)
+    checked_custom_history_route(config_text).unwrap_or(false)
+}
+
+/// 预览要区分「没有统一」和「无法判定」。旧自动迁入同样需要顶层选择 custom，
+/// 且活动 profile 不能将它覆盖到另一组。配置有误时两条路径都不应迁入。
+fn checked_custom_history_route(config_text: &str) -> Option<bool> {
+    fn nonempty(item: &toml_edit::Item) -> Option<&str> {
+        item.as_str().filter(|value| !value.trim().is_empty())
+    }
+
+    let doc = config_text.parse::<DocumentMut>().ok()?;
+    if let Some(home) = doc.get("sqlite_home") {
+        nonempty(home)?;
+    }
+    if let Some(providers) = doc.get("model_providers") {
+        if let Some(custom) = providers
+            .as_table_like()?
+            .get(CC_SWITCH_CODEX_MODEL_PROVIDER_ID)
+        {
+            custom.as_table_like()?;
+        }
+    }
+
+    let root_custom = match doc.get("model_provider") {
+        Some(provider) => nonempty(provider)? == CC_SWITCH_CODEX_MODEL_PROVIDER_ID,
+        None => false,
+    };
+    if let Some(profile) = doc.get("profile") {
+        let name = nonempty(profile)?;
+        let selected = doc.get("profiles")?.get(name)?.as_table_like()?;
+        if let Some(provider) = selected.get("model_provider") {
+            return Some(nonempty(provider)? == CC_SWITCH_CODEX_MODEL_PROVIDER_ID && root_custom);
+        }
+    }
+    Some(root_custom)
 }
 
 /// v3.17–v3.20 官方账号走本地路由时，会话记在 `cc-switch-official` 桶下；v4 起这张表
@@ -3146,6 +3174,176 @@ model_provider = "aihubmix"
     }
 
     const UNIFIED_CONFIG: &str = "model_provider = \"custom\"\n\n[model_providers.custom]\nname = \"OpenAI\"\nrequires_openai_auth = true\nwire_api = \"responses\"\n";
+
+    #[test]
+    #[serial]
+    fn history_offer_rejects_malformed_live_routes() {
+        let home = TestHome::new();
+        let dir = home.path().join(".codex");
+        let _sqlite = EnvVarGuard::set("CODEX_SQLITE_HOME", &dir);
+        fs::create_dir_all(dir.join("sessions")).unwrap();
+        fs::write(
+            dir.join("sessions/rollout-old.jsonl"),
+            session_meta_line("old", "openai"),
+        )
+        .unwrap();
+        let config = dir.join("config.toml");
+        for malformed in [
+            "model_provider = 'custom'\n[",
+            "model_provider = true",
+            "model_provider = 'custom'\nprofile = 1",
+            "model_provider = 'custom'\nprofile = 'missing'",
+            "model_provider = 'custom'\nprofile = 'work'\nprofiles.work = 1",
+            "model_provider = 'custom'\nprofile = 'work'\nprofiles.work.model_provider = 1",
+            "model_provider = 'custom'\nprofile = 'work'\nprofiles.work.model_provider = ''",
+            "model_provider = 'custom'\nmodel_providers.custom = false",
+            "model_provider = 'custom'\nsqlite_home = 1",
+        ] {
+            fs::write(&config, malformed).unwrap();
+            assert_eq!(
+                offer::preview().err().as_deref(),
+                Some("historyUnavailable")
+            );
+            assert!(!codex_config_text_routes_custom(malformed));
+        }
+        let conflict =
+            format!("profile = 'work'\n{UNIFIED_CONFIG}\n[profiles.work]\nmodel_provider='openai'");
+        assert!(!codex_config_text_routes_custom(&conflict));
+        let inherited = format!("profile = 'work'\n{UNIFIED_CONFIG}\n[profiles.work]\n");
+        fs::write(&config, &inherited).unwrap();
+        assert!(offer::preview().unwrap().is_some());
+        assert!(codex_config_text_routes_custom(&inherited));
+        let mut settings = crate::settings::get_settings();
+        settings.unify_codex_session_history = false;
+        crate::settings::update_settings(settings).unwrap();
+        assert!(offer::preview().unwrap().is_none());
+    }
+
+    #[test]
+    #[serial]
+    fn history_offer_skips_session_meta_without_a_restorable_id() {
+        let home = TestHome::new();
+        let dir = home.path().join(".codex");
+        let _sqlite = EnvVarGuard::set("CODEX_SQLITE_HOME", &dir);
+        let archive = dir.join("archived_sessions");
+        fs::create_dir_all(&archive).unwrap();
+        fs::write(dir.join("config.toml"), UNIFIED_CONFIG).unwrap();
+        let file = archive.join("rollout-old.jsonl");
+        for line in [
+            r#"{"type":"session_meta","payload":{"model_provider":"openai"}}"#,
+            r#"{"type":"session_meta","payload":{"model_provider":"openai","id":3}}"#,
+            &session_meta_line("", "openai"),
+            &session_meta_line("  ", "openai"),
+            &session_meta_line("custom", "custom"),
+        ] {
+            fs::write(&file, line).unwrap();
+            assert!(offer::preview().unwrap().is_none());
+        }
+        fs::write(&file, session_meta_line("old", "openai")).unwrap();
+        assert_eq!(offer::preview().unwrap().unwrap().count, None);
+    }
+
+    #[test]
+    #[serial]
+    fn history_offer_deduplicates_indexed_ids_and_only_falls_back_without_a_reliable_index() {
+        if crate::config::sqlite_unsupported_in_temp_dir() {
+            return;
+        }
+        let home = TestHome::new();
+        let dir = home.path().join(".codex");
+        let secondary = home.path().join("sqlite-home");
+        let _sqlite = EnvVarGuard::set("CODEX_SQLITE_HOME", &secondary);
+        fs::create_dir_all(dir.join("sessions")).unwrap();
+        fs::create_dir_all(&secondary).unwrap();
+        fs::write(dir.join("config.toml"), UNIFIED_CONFIG).unwrap();
+        let file = dir.join("sessions/rollout-old.jsonl.zst");
+        fs::write(&file, b"broken").unwrap();
+        let db = dir.join(CODEX_STATE_DB_FILENAME);
+        seed_threads(&db, &[("keep", "custom")]);
+        assert!(offer::preview().unwrap().is_none());
+        let db2 = secondary.join(CODEX_STATE_DB_FILENAME);
+        seed_threads(&db2, &[("same", "openai"), ("extra", "openai")]);
+        Connection::open(&db)
+            .unwrap()
+            .execute("INSERT INTO threads VALUES ('same', 'openai')", [])
+            .unwrap();
+        assert_eq!(offer::preview().unwrap().unwrap().count, Some(2));
+        fs::write(&db2, b"broken").unwrap();
+        assert_eq!(
+            offer::preview().err().as_deref(),
+            Some("historyUnavailable")
+        );
+        codex_rollout_file::write_rollout(&file, session_meta_line("old", "openai").as_bytes())
+            .unwrap();
+        assert_eq!(offer::preview().unwrap().unwrap().count, None);
+    }
+
+    #[test]
+    #[serial]
+    fn history_offer_requires_custom_and_respects_legacy_choices() {
+        if crate::config::sqlite_unsupported_in_temp_dir() {
+            return;
+        }
+        let home = TestHome::new();
+        let dir = home.path().join(".codex");
+        fs::create_dir_all(&dir).unwrap();
+        let _sqlite = EnvVarGuard::set("CODEX_SQLITE_HOME", &dir);
+        let db = dir.join(CODEX_STATE_DB_FILENAME);
+        seed_threads(&db, &[("official", "openai"), ("other", "custom")]);
+        assert!(offer::preview().unwrap().is_none());
+        let path = dir.join("config.toml");
+        fs::write(&path, format!("profile = 'work'\n{UNIFIED_CONFIG}\n[profiles.work]\nmodel_provider='openai'")).unwrap();
+        assert!(offer::preview().unwrap().is_none());
+        fs::write(&path, UNIFIED_CONFIG).unwrap();
+        let candidate = offer::preview().unwrap().unwrap();
+        assert_eq!(candidate.count, Some(1));
+        assert!(candidate.automatic);
+        assert_eq!(
+            serde_json::to_value(&candidate).unwrap(),
+            serde_json::json!({
+                "directoryKey": candidate.directory_key,
+                "ticket": candidate.ticket,
+                "count": 1,
+                "automatic": true
+            })
+        );
+        assert_eq!(candidate.directory_key.len(), 64);
+        assert!(uuid::Uuid::parse_str(&candidate.ticket).is_ok());
+        assert_eq!(
+            crate::settings::get_settings().unify_codex_migrate_existing,
+            None
+        );
+        assert_eq!(thread_provider(&db, "official"), "openai");
+        assert_eq!(fs::read_to_string(path).unwrap(), UNIFIED_CONFIG);
+        for permission in [Some(false), Some(true)] {
+            let mut s = crate::settings::get_settings();
+            s.unify_codex_migrate_existing = permission;
+            crate::settings::update_settings(s).unwrap();
+            assert!(!offer::preview().unwrap().unwrap().automatic);
+        }
+    }
+
+    #[test]
+    #[serial]
+    fn history_offer_reads_archives_without_creating_a_database() {
+        let home = TestHome::new();
+        let dir = home.path().join(".codex");
+        let _sqlite = EnvVarGuard::set("CODEX_SQLITE_HOME", &dir);
+        let archive = dir.join("archived_sessions");
+        fs::create_dir_all(&archive).unwrap();
+        fs::write(dir.join("config.toml"), UNIFIED_CONFIG).unwrap();
+        let file = archive.join("rollout-old.jsonl.zst");
+        fs::write(&file, b"broken").unwrap();
+        assert!(offer::preview().is_err());
+        let line = session_meta_line("old", "openai");
+        codex_rollout_file::write_rollout(&file, line.as_bytes()).unwrap();
+        let before = fs::read(&file).unwrap();
+        let candidate = offer::preview().unwrap().unwrap();
+        assert_eq!(candidate.count, None);
+        assert!(candidate.automatic);
+        assert!(!dir.join(CODEX_STATE_DB_FILENAME).exists());
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
 
     #[test]
     #[serial]
