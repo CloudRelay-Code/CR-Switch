@@ -578,8 +578,41 @@ fn has_official_history_unify_backup_for_dir(ledger_parent: &Path, codex_dir_key
     };
     entries.flatten().any(|entry| {
         let generation = entry.path();
-        generation.is_dir() && backup_generation_matches_dir(&generation, codex_dir_key)
+        generation.is_dir()
+            && backup_generation_matches_dir(&generation, codex_dir_key)
+            && (is_legacy_backup_generation(&generation)
+                || has_backup_file(&generation.join("state"), |path| {
+                    path.extension().is_some_and(|ext| ext == "sqlite")
+                })
+                || has_backup_file(
+                    &generation.join("jsonl"),
+                    codex_rollout_file::is_rollout_file,
+                ))
     })
+}
+
+/// 新代际先写 meta，首次备份前就可能失败。只探测非空数据文件，不读取会话内容。
+fn has_backup_file(root: &Path, matches: fn(&Path) -> bool) -> bool {
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        if dir.is_symlink() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                pending.push(entry.path());
+            } else if meta.is_file() && meta.len() > 0 && matches(&entry.path()) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// 关闭统一会话开关时的可选还原：按迁移备份账本，把当时迁入共享 custom 桶的
@@ -722,22 +755,27 @@ fn collect_official_ledger(
     ledger
 }
 
-/// 备份代际是否属于指定 Codex 目录。无 meta.json 或解析失败时宽容接受：
-/// 早期版本的备份没有 meta，而那个时期不存在切目录场景；误纳的代价也被
-/// "按会话 id 精确匹配 + 仅改写 custom"双重条件兜底。
-fn backup_generation_matches_dir(generation: &Path, codex_dir_key: &str) -> bool {
-    let Ok(text) = fs::read_to_string(generation.join("meta.json")) else {
-        return true;
-    };
-    serde_json::from_str::<Value>(&text)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("codexConfigDir")
-                .and_then(Value::as_str)
-                .map(|dir| dir == codex_dir_key)
+/// 仅早期纯时间戳目录兼容缺失或不可读的 meta，带 UUID 的代际必须能确认来源。
+fn is_legacy_backup_generation(generation: &Path) -> bool {
+    generation
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.len() == 15 && chrono::NaiveDateTime::parse_from_str(name, "%Y%m%d_%H%M%S").is_ok()
         })
-        .unwrap_or(true)
+}
+
+fn backup_generation_matches_dir(generation: &Path, codex_dir_key: &str) -> bool {
+    let meta = fs::read(generation.join("meta.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    match meta
+        .as_ref()
+        .and_then(|value| value["codexConfigDir"].as_str())
+    {
+        Some(dir) => dir == codex_dir_key,
+        None => is_legacy_backup_generation(generation),
+    }
 }
 
 fn collect_official_session_ids_from_backup(path: &Path, session_ids: &mut HashSet<String>) {
@@ -1593,7 +1631,13 @@ fn copy_existing_file(source: &Path, target: &Path) -> Result<(), AppError> {
 
 fn relative_backup_path(path: &Path, root: &Path) -> PathBuf {
     if let Ok(relative) = path.strip_prefix(root) {
-        return relative.to_path_buf();
+        // sqlite_home 可含 ".."。保留父目录分量会让外部库覆盖同代际的主库备份。
+        if !relative
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+        {
+            return relative.to_path_buf();
+        }
     }
 
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -2210,6 +2254,126 @@ base_url = "https://proxy.example/v1"
         assert_eq!(outcome.skipped_reason.as_deref(), Some("no_backup_ledger"));
         let text = fs::read_to_string(&session_path).expect("read session");
         assert!(text.contains("\"model_provider\":\"custom\""));
+    }
+
+    #[test]
+    fn official_history_parent_sqlite_home_keeps_separate_backups() {
+        if crate::config::sqlite_unsupported_in_temp_dir() {
+            return;
+        }
+        let home = tempdir().unwrap();
+        let dir = home.path().join(".codex");
+        let secondary = dir.join("..").join("state");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&secondary).unwrap();
+        let config = format!("sqlite_home = '{}'\n{UNIFIED_CONFIG}", secondary.display());
+        let first = dir.join(CODEX_STATE_DB_FILENAME);
+        let second = secondary.join(CODEX_STATE_DB_FILENAME);
+        seed_threads(&first, &[("same", "openai"), ("other", "custom")]);
+        seed_threads(&second, &[("same", "custom"), ("other", "openai")]);
+        let ledger = home.path().join("ledger");
+        let generation = ledger.join(format!("20261228_010101_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&generation).unwrap();
+        write_backup_generation_meta(&generation, &canonical_dir_string(&dir)).unwrap();
+        let moved = migrate_state_at(
+            &dir,
+            &config,
+            &source_ids(&["openai"]),
+            "custom",
+            &generation,
+        )
+        .unwrap();
+        assert_eq!(moved, 2);
+        let state = generation.join("state");
+        let secondary_key = relative_backup_path(&second, &dir);
+        assert!(secondary_key.starts_with("external"));
+        assert_eq!(
+            thread_provider(&state.join(CODEX_STATE_DB_FILENAME), "same"),
+            "openai"
+        );
+        assert_eq!(
+            thread_provider(&state.join(secondary_key), "other"),
+            "openai"
+        );
+        let restored = restore_codex_official_history_inner(
+            &dir,
+            &ledger,
+            &home.path().join("restore"),
+            &config,
+        )
+        .unwrap();
+        assert_eq!(restored.restored_state_rows, 2);
+        assert_eq!(thread_provider(&first, "same"), "openai");
+        assert_eq!(thread_provider(&first, "other"), "custom");
+        assert_eq!(thread_provider(&second, "same"), "custom");
+        assert_eq!(thread_provider(&second, "other"), "openai");
+    }
+
+    #[test]
+    fn uuid_generation_requires_matching_metadata_for_both_probe_and_restore() {
+        let home = tempdir().unwrap();
+        let dir = home.path().join(".codex");
+        fs::create_dir_all(dir.join("sessions")).unwrap();
+        let file = dir.join("sessions/rollout-a.jsonl");
+        fs::write(&file, session_meta_line("a", "custom")).unwrap();
+        let key = canonical_dir_string(&dir);
+        let ledger = home.path().join("ledger");
+        let generation = ledger.join(format!("20261228_010101_{}", uuid::Uuid::new_v4()));
+        let archive = generation.join("jsonl/sessions");
+        fs::create_dir_all(&archive).unwrap();
+        fs::write(
+            archive.join("rollout-a.jsonl"),
+            session_meta_line("a", "openai"),
+        )
+        .unwrap();
+        let restore = || {
+            restore_codex_official_history_inner(&dir, &ledger, &home.path().join("restore"), "")
+                .unwrap()
+        };
+        for invalid in [
+            None,
+            Some(b"{".as_slice()),
+            Some(b"{}"),
+            Some(br#"{"codexConfigDir":false}"#),
+            Some(br#"{"codexConfigDir":"other"}"#),
+            Some(b"\xff"),
+        ] {
+            if let Some(bytes) = invalid {
+                fs::write(generation.join("meta.json"), bytes).unwrap();
+            }
+            assert!(!has_official_history_unify_backup_for_dir(&ledger, &key));
+            assert_eq!(
+                restore().skipped_reason.as_deref(),
+                Some("no_backup_ledger")
+            );
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                session_meta_line("a", "custom")
+            );
+        }
+        write_backup_generation_meta(&generation, &key).unwrap();
+        assert!(has_official_history_unify_backup_for_dir(&ledger, &key));
+        assert_eq!(restore().restored_jsonl_files, 1);
+    }
+
+    #[test]
+    fn uuid_generation_requires_data_before_offering_restore() {
+        let home = tempdir().unwrap();
+        let key = canonical_dir_string(home.path());
+        let ledger = home.path().join("ledger");
+        let generation = ledger.join(format!("20261228_010101_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&generation).unwrap();
+        write_backup_generation_meta(&generation, &key).unwrap();
+        assert!(!has_official_history_unify_backup_for_dir(&ledger, &key));
+        let state = generation.join("state/external");
+        fs::create_dir_all(&state).unwrap();
+        let db = state.join("abc-state_5.sqlite");
+        fs::write(&db, []).unwrap();
+        assert!(!has_official_history_unify_backup_for_dir(&ledger, &key));
+        if !crate::config::sqlite_unsupported_in_temp_dir() {
+            seed_threads(&db, &[("a", "openai")]);
+            assert!(has_official_history_unify_backup_for_dir(&ledger, &key));
+        }
     }
 
     #[test]
