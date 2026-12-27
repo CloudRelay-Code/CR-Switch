@@ -28,9 +28,13 @@ pub(super) async fn start(
         let pid = child
             .id()
             .ok_or("Codex did not return a process identity")?;
+        #[cfg(target_os = "linux")]
+        let tracked = crate::services::desktop_apps::track_codex_child(pid);
         // Reap this child on normal exit. CRS shutdown always leaves the native process alone.
         tokio::spawn(async move {
             let _ = child.wait().await;
+            #[cfg(target_os = "linux")]
+            drop(tracked);
         });
         pid
     };

@@ -83,9 +83,31 @@ fn graphical_session(dir: &Path) -> Option<GraphicalSession> {
     })
 }
 
-// Electron can clear its initial environment after startup. For a desktop
-// we spawned without arguments, retain the exact child generation until it exits.
+// Electron can clear its initial environment after startup. Both launch
+// paths retain the exact child generation until the corresponding wait ends.
 static LAUNCHED: Mutex<Option<DesktopProcessKey>> = Mutex::new(None);
+
+struct TrackedChild(DesktopProcessKey);
+
+impl Drop for TrackedChild {
+    fn drop(&mut self) {
+        let mut latest = LAUNCHED.lock().unwrap_or_else(|err| err.into_inner());
+        if latest.as_ref() == Some(&self.0) {
+            *latest = None;
+        }
+    }
+}
+
+fn track_child_at(proc_dir: &Path, pid: u32) -> Option<TrackedChild> {
+    let birth = start_time(&proc_dir.join(pid.to_string()))?;
+    let key = DesktopProcessKey { pid, birth };
+    *LAUNCHED.lock().unwrap_or_else(|err| err.into_inner()) = Some(key.clone());
+    Some(TrackedChild(key))
+}
+
+pub(crate) fn track_codex_child(pid: u32) -> Option<impl Drop> {
+    track_child_at(Path::new("/proc"), pid)
+}
 
 fn login_scope(dir: &Path) -> Option<String> {
     let cgroup = fs::read_to_string(dir.join("cgroup")).ok()?;
@@ -242,18 +264,10 @@ pub(crate) fn codex_native_open(app: &CodexInstallation) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("Cannot open the selected desktop: {e}"))?;
-    let pid = child.id();
-    let key = start_time(&Path::new("/proc").join(pid.to_string()))
-        .map(|birth| DesktopProcessKey { pid, birth });
-    if let Some(key) = &key {
-        *LAUNCHED.lock().unwrap_or_else(|err| err.into_inner()) = Some(key.clone());
-    }
+    let tracked = track_codex_child(child.id());
     std::thread::spawn(move || {
         let _ = child.wait();
-        let mut latest = LAUNCHED.lock().unwrap_or_else(|err| err.into_inner());
-        if *latest == key {
-            *latest = None;
-        }
+        drop(tracked);
     });
     Ok(())
 }

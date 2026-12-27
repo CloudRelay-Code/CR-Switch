@@ -69,6 +69,8 @@ pub(crate) use operations::{
 };
 #[cfg(all(target_os = "macos", feature = "macos-bundle-helper"))]
 pub(crate) use platform::macos_bundle_commit_helper;
+#[cfg(target_os = "linux")]
+pub(crate) use platform::track_codex_child;
 
 /// Re-resolved from the current user's installed applications on every desktop attachment.
 #[derive(Clone, Debug, PartialEq, Eq)]
