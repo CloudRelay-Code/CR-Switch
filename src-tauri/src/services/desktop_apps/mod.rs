@@ -1,5 +1,7 @@
 //! Installation of desktop clients from the CloudRelay download sites.
 mod catalog;
+#[cfg(any(windows, test))]
+mod codex_entry;
 mod download;
 mod lifecycle;
 mod operations;

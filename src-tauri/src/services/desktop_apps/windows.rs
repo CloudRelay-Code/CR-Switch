@@ -504,19 +504,17 @@ if ($package.IsDevelopmentMode -ne $false -or [string]$package.SignatureKind -no
     throw 'The selected Codex registration must be a signed, installed MSIX package'
 }
 $manifest = Get-AppxPackageManifest -Package $package.PackageFullName
-$apps = @($manifest.Package.Applications.Application | Where-Object { [IO.Path]::GetFileName([string]$_.Executable) -cin @('ChatGPT.exe', 'Codex.exe') })
-if ($apps.Count -ne 1) { throw 'Cannot identify a unique registered Codex desktop application' }
-ConvertTo-Json -Compress @{root=[string]$p[0].InstallLocation; relative=[string]$apps[0].Executable; appId=[string]$apps[0].Id}
-"#;
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Entry {
-        root: String,
-        relative: String,
-        app_id: String,
+$rows = @(foreach ($entry in $manifest.Package.Applications.Application) {
+    [ordered]@{
+        root = [string]$package.InstallLocation
+        relative = [string]$entry.Executable
+        appId = [string]$entry.Id
+        hidden = ([string]$entry.VisualElements.AppListEntry -ieq 'none')
     }
-    let record: Entry = serde_json::from_str(&invoke_query(script, &json!({"family": CODEX}))?)
-        .map_err(|error| error.to_string())?;
+})
+ConvertTo-Json -InputObject $rows -Compress
+"#;
+    let record = super::codex_entry::select(&invoke_query(script, &json!({"family": CODEX}))?)?;
     let parts: Vec<_> = record.relative.split(['/', '\\']).collect();
     if !Path::new(&record.root).is_absolute()
         || record.app_id.is_empty()
