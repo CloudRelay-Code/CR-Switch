@@ -199,11 +199,10 @@ pub fn maybe_migrate_codex_provider_template_bucket(
 
 /// 统一会话开关的迁移：把留在内建 "openai" 桶的官方会话迁入共享 "custom" 桶。
 ///
-/// 仅当用户在开启弹窗里勾选了"迁入既有官方会话"（`unify_codex_migrate_existing`）时执行；
-/// 开关关闭时标记与勾选意愿都会被清除（见 `save_settings`）。
-/// 勾选后不只跑一次：开启时一次、之后每次启动一次。Codex 桌面版 26.1103（CLI 0.167）起，
-/// 线程记的 provider id 和当前选中的不一致就只读，开关开着（live 选 custom）时之后又落进
-/// openai 桶的会话（开关关过又开、绕过 CC Switch 用过 Codex）也得跟着迁，否则打不开。
+/// 仅在启动时为持续开启统一会话且保留旧版长期授权的用户补迁。
+/// 关闭开关会撤销授权，再次开启和单次迁入都不会授予长期权限。
+/// Codex 桌面版 26.1103（CLI 0.167）起，当前选中的 provider id 与线程记录
+/// 不一致时会话可能只能查看，故需补迁绕过 CR-Switch 时写入 openai 桶的会话。
 /// 为免每次启动都扫一遍会话目录（几千个文件、还要解压 .zst），先查 state DB：
 /// 没有 openai 线程就跳过；读不到 state DB 时退回「每个 Codex 目录只全扫一次」。
 /// custom 桶里官方与第三方会话无法区分，自动逻辑绝不反向搬回；

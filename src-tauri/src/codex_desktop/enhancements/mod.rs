@@ -460,12 +460,7 @@ async fn save(app: &AppHandle, payload: &Value) -> Result<(), String> {
                 } else {
                     let checked = value.as_bool().ok_or("请输入开关值")?;
                     match name {
-                        "providerSyncEnabled" => {
-                            current.unify_codex_session_history = checked;
-                            if !checked {
-                                current.unify_codex_migrate_existing = None;
-                            }
-                        }
+                        "providerSyncEnabled" => current.unify_codex_session_history = checked,
                         "preserveCodexOfficialAuthOnSwitch" => {
                             current.preserve_codex_official_auth_on_switch = checked
                         }

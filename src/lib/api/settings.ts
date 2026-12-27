@@ -51,7 +51,6 @@ type CodexSettingsBaseline = Pick<
   | "preserveCodexOfficialAuthOnSwitch"
   | "codexProxyWithoutOfficialLogin"
   | "unifyCodexSessionHistory"
-  | "unifyCodexMigrateExisting"
   | "codexQuotaProtection"
 >;
 type SettingsSnapshot = Settings & {
@@ -68,7 +67,6 @@ export const settingsApi = {
           settings.preserveCodexOfficialAuthOnSwitch,
         codexProxyWithoutOfficialLogin: settings.codexProxyWithoutOfficialLogin,
         unifyCodexSessionHistory: settings.unifyCodexSessionHistory,
-        unifyCodexMigrateExisting: settings.unifyCodexMigrateExisting,
         codexQuotaProtection: settings.codexQuotaProtection && {
           ...settings.codexQuotaProtection,
         },
