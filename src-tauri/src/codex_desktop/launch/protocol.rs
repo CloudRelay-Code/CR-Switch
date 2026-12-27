@@ -27,7 +27,7 @@ const INIT: &str = r#"
 (() => {
   const u = new URL(location.href);
   if (self !== top || u.protocol !== 'app:' || u.host !== '-' || u.pathname !== '/index.html'
-      || u.username || u.password || [...u.searchParams].some(([k,v]) => !((k === 'initialRoute' && v === '/') || (k === 'restoreLastRoute' && v === '1')))) return false;
+      || u.username || u.password || [...u.searchParams].some(([k,v]) => !((k === 'initialRoute' && v === '/') || (k === 'restoreLastRoute' && v === '1') || (k === 'hostId' && v === 'local')))) return false;
   window.__crsDesktopReleaseBridge?.();
   const pending = new Map();
   let nextId = 0;
@@ -76,7 +76,9 @@ fn is_codex_app_main_page(raw: &str) -> bool {
         && url.password().is_none()
         && url.port().is_none()
         && url.query_pairs().all(|(key, value)| {
-            (key == "initialRoute" && value == "/") || (key == "restoreLastRoute" && value == "1")
+            (key == "initialRoute" && value == "/")
+                || (key == "restoreLastRoute" && value == "1")
+                || (key == "hostId" && value == "local")
         })
 }
 
@@ -526,6 +528,24 @@ mod tests {
             kind: "page".into(),
             url: url.into(),
             websocket: Some(format!("ws://127.0.0.1:9227/devtools/page/{id}")),
+        }
+    }
+
+    #[test]
+    fn local_host_does_not_authorize_a_popout_or_an_external_site() {
+        assert!(is_codex_app_main_page("app://-/index.html?hostId=local"));
+        assert!(is_codex_app_main_page(
+            "app://-/index.html?restoreLastRoute=1&hostId=local&initialRoute=%2F"
+        ));
+        for url in [
+            "app://-/index.html?hostId=other",
+            "app://-/index.html?hostId=local&initialRoute=%2Favatar-overlay",
+            "app://-/index.html?hostId=local&hostId=remote",
+            "app://-/index.html?hostId=local&unknown=1",
+            "app://user@-/index.html?hostId=local",
+            "https://-/index.html?hostId=local",
+        ] {
+            assert!(!is_codex_app_main_page(url), "{url}");
         }
     }
 
