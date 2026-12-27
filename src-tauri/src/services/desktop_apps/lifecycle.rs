@@ -1,5 +1,5 @@
 //! User-initiated operations on the selected installation's ordinary desktop process.
-use super::{codex_installation, operations::acquire_codex_action, platform, CodexInstallation};
+use super::{codex_installation, platform, CodexInstallation};
 use serde::Serialize;
 use std::time::{Duration, Instant};
 
@@ -28,12 +28,6 @@ pub(crate) enum NativeDesktopProbe {
     Stopped,
     Running(DesktopProcessKey),
     Ambiguous,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum NativeDesktopAction {
-    Open,
-    Restart,
 }
 
 #[derive(Serialize)]
@@ -113,38 +107,28 @@ fn stop_confirmed(
     host: &mut impl DesktopHost,
     id: &str,
     expected: Option<&str>,
-) -> Result<(), String> {
+) -> Result<Option<DesktopProcessKey>, String> {
     match (host.probe()?, expected) {
-        (NativeDesktopProbe::Stopped, None) => Ok(()),
+        (NativeDesktopProbe::Stopped, None) => Ok(None),
         (NativeDesktopProbe::Running(key), Some(proof)) if instance_id(id, &key) == proof => {
-            request_exit(host, &key, GRACEFUL_EXIT, FORCED_EXIT)
+            request_exit(host, &key, GRACEFUL_EXIT, FORCED_EXIT)?;
+            Ok(Some(key))
         }
         (NativeDesktopProbe::Ambiguous, _) => Err(AMBIGUOUS.into()),
         _ => Err("The selected desktop changed. Refresh and confirm again.".into()),
     }
 }
 
-fn run_action(
+fn open_new(
     host: &mut impl DesktopHost,
-    action: NativeDesktopAction,
-    graceful: Duration,
-    force_wait: Duration,
+    previous: Option<&DesktopProcessKey>,
 ) -> Result<DesktopProcessKey, String> {
-    let original = match host.probe()? {
-        NativeDesktopProbe::Stopped => None,
-        NativeDesktopProbe::Running(process) => Some(process),
-        NativeDesktopProbe::Ambiguous => return Err(AMBIGUOUS.into()),
-    };
-    if let (NativeDesktopAction::Restart, Some(process)) = (action, &original) {
-        request_exit(host, process, graceful, force_wait)?;
-    }
-
     host.open()?;
     let until = Instant::now() + START_WAIT;
     loop {
         match host.probe()? {
             NativeDesktopProbe::Running(process) => {
-                if action == NativeDesktopAction::Restart && Some(&process) == original.as_ref() {
+                if Some(&process) == previous {
                     return Err(
                         "The previous desktop instance is still present. Refresh its status."
                             .into(),
@@ -165,6 +149,7 @@ fn run_action(
 
 pub(crate) struct SelectedDesktop {
     pub installation: CodexInstallation,
+    previous: Option<DesktopProcessKey>,
     deadline: Instant,
     request_id: uuid::Uuid,
 }
@@ -180,18 +165,8 @@ impl SelectedDesktop {
     }
 
     pub(crate) fn open_ordinary(&mut self) -> Result<(), String> {
-        self.open()?;
-        let until = Instant::now() + START_WAIT;
-        loop {
-            match self.probe()? {
-                NativeDesktopProbe::Running(_) => return Ok(()),
-                NativeDesktopProbe::Ambiguous => return Err(AMBIGUOUS.into()),
-                NativeDesktopProbe::Stopped if Instant::now() >= until => {
-                    return Err(TIMED_OUT.into())
-                }
-                NativeDesktopProbe::Stopped => std::thread::sleep(POLL_INTERVAL),
-            }
-        }
+        let previous = self.previous.clone();
+        open_new(self, previous.as_ref()).map(|_| ())
     }
 
     fn check_deadline(&self) -> Result<(), String> {
@@ -239,10 +214,11 @@ pub(crate) fn prepare_selected(
     validate_installation_id(id)?;
     let mut host = SelectedDesktop {
         installation: codex_installation(id)?,
+        previous: None,
         deadline: Instant::now() + ACTION_TIMEOUT,
         request_id: uuid::Uuid::new_v4(),
     };
-    stop_confirmed(&mut host, id, expected)?;
+    host.previous = stop_confirmed(&mut host, id, expected)?;
     Ok(host)
 }
 
@@ -287,54 +263,6 @@ pub(crate) async fn native_status(installation_id: String) -> Result<NativeDeskt
         instance,
         message,
     })
-}
-
-pub(crate) async fn native_action(
-    installation_id: String,
-    action: NativeDesktopAction,
-) -> Result<NativeDesktopStatus, String> {
-    validate_installation_id(&installation_id)?;
-    let guard = acquire_codex_action()?;
-    let selected = installation_id.clone();
-    let started = Instant::now();
-    let request_id = uuid::Uuid::new_v4();
-    log::info!("Desktop operation {request_id}: {action:?} requested");
-    let worker = tokio::task::spawn_blocking(move || {
-        let _guard = guard;
-        let mut host = SelectedDesktop {
-            installation: codex_installation(&selected)?,
-            deadline: started + ACTION_TIMEOUT,
-            request_id,
-        };
-        run_action(&mut host, action, GRACEFUL_EXIT, FORCED_EXIT)
-    });
-    let result = match tokio::time::timeout(ACTION_TIMEOUT, worker).await {
-        Ok(Ok(result)) => result,
-        Ok(Err(error)) => Err(format!("Could not run the desktop operation: {error}")),
-        Err(_) => Err(TIMED_OUT.into()),
-    };
-    match result {
-        Ok(process) => {
-            log::info!(
-                "Desktop operation {request_id}: verified pid {} after {:?}",
-                process.pid,
-                started.elapsed()
-            );
-            Ok(NativeDesktopStatus {
-                instance: Some(instance_id(&installation_id, &process)),
-                installation_id,
-                running: RunningState::Running,
-                message: None,
-            })
-        }
-        Err(error) => {
-            log::warn!(
-                "Desktop operation {request_id}: failed after {:?}: {error}",
-                started.elapsed()
-            );
-            Err(error)
-        }
-    }
 }
 
 #[cfg(test)]
@@ -410,33 +338,23 @@ mod tests {
 
     #[test]
     fn restart_does_not_stop_a_replacement_or_open_another_copy() {
+        let proof = instance_id("one", &key("first"));
         let mut host = Fixture::new([
             NativeDesktopProbe::Running(key("first")),
             NativeDesktopProbe::Running(key("second")),
         ]);
-        assert!(run_action(
-            &mut host,
-            NativeDesktopAction::Restart,
-            Duration::ZERO,
-            Duration::ZERO
-        )
-        .is_err());
+        assert!(stop_confirmed(&mut host, "one", Some(&proof)).is_err());
         assert_eq!(host.actions, ["quit"]);
     }
 
     #[test]
     fn an_ambiguous_observation_during_shutdown_ends_the_restart() {
+        let proof = instance_id("one", &key("first"));
         let mut host = Fixture::new([
             NativeDesktopProbe::Running(key("first")),
             NativeDesktopProbe::Ambiguous,
         ]);
-        assert!(run_action(
-            &mut host,
-            NativeDesktopAction::Restart,
-            Duration::ZERO,
-            Duration::ZERO
-        )
-        .is_err());
+        assert!(stop_confirmed(&mut host, "one", Some(&proof)).is_err());
         assert_eq!(host.actions, ["quit"]);
     }
 
@@ -444,33 +362,23 @@ mod tests {
     fn still_running_after_both_waits_does_not_launch_a_second_copy() {
         let mut host = Fixture::new(std::iter::repeat_n(
             NativeDesktopProbe::Running(key("first")),
-            3,
+            2,
         ));
-        assert!(run_action(
-            &mut host,
-            NativeDesktopAction::Restart,
-            Duration::ZERO,
-            Duration::ZERO
-        )
-        .is_err());
+        assert!(request_exit(&mut host, &key("first"), Duration::ZERO, Duration::ZERO).is_err());
         assert_eq!(host.actions, ["quit", "force"]);
     }
 
     #[test]
     fn verified_exit_is_followed_by_a_normal_launch_and_new_observation() {
+        let proof = instance_id("one", &key("first"));
         let mut host = Fixture::new([
             NativeDesktopProbe::Running(key("first")),
             NativeDesktopProbe::Stopped,
             NativeDesktopProbe::Running(key("second")),
         ]);
+        let previous = stop_confirmed(&mut host, "one", Some(&proof)).unwrap();
         assert_eq!(
-            run_action(
-                &mut host,
-                NativeDesktopAction::Restart,
-                Duration::ZERO,
-                Duration::ZERO
-            )
-            .unwrap(),
+            open_new(&mut host, previous.as_ref()).unwrap(),
             key("second")
         );
         assert_eq!(host.actions, ["quit", "open"]);
@@ -480,88 +388,54 @@ mod tests {
     fn a_forced_exit_must_be_followed_by_a_verified_new_process() {
         let mut host = Fixture::new([
             NativeDesktopProbe::Running(key("first")),
-            NativeDesktopProbe::Running(key("first")),
             NativeDesktopProbe::Stopped,
             NativeDesktopProbe::Running(key("second")),
         ]);
-        assert_eq!(
-            run_action(
-                &mut host,
-                NativeDesktopAction::Restart,
-                Duration::ZERO,
-                Duration::ZERO
-            )
-            .unwrap(),
-            key("second")
-        );
+        let original = key("first");
+        request_exit(&mut host, &original, Duration::ZERO, Duration::ZERO).unwrap();
+        assert_eq!(open_new(&mut host, Some(&original)).unwrap(), key("second"));
         assert_eq!(host.actions, ["quit", "force", "open"]);
     }
 
     #[test]
     fn a_restart_cannot_use_the_old_generation_as_its_success_result() {
+        let proof = instance_id("one", &key("first"));
         let mut host = Fixture::new([
             NativeDesktopProbe::Running(key("first")),
             NativeDesktopProbe::Stopped,
             NativeDesktopProbe::Running(key("first")),
         ]);
-        assert!(run_action(
-            &mut host,
-            NativeDesktopAction::Restart,
-            Duration::ZERO,
-            Duration::ZERO
-        )
-        .is_err());
+        let previous = stop_confirmed(&mut host, "one", Some(&proof)).unwrap();
+        assert!(open_new(&mut host, previous.as_ref()).is_err());
         assert_eq!(host.actions, ["quit", "open"]);
     }
 
     #[test]
-    fn a_desktop_closed_since_the_last_status_opens_without_sending_an_exit_request() {
+    fn a_desktop_closed_since_confirmation_rejects_the_stale_restart() {
+        let proof = instance_id("one", &key("first"));
+        let mut host = Fixture::new([NativeDesktopProbe::Stopped]);
+        assert!(stop_confirmed(&mut host, "one", Some(&proof)).is_err());
+        assert!(host.actions.is_empty());
+    }
+
+    #[test]
+    fn a_start_opens_a_stopped_desktop_once_without_sending_an_exit_request() {
         let mut host = Fixture::new([
             NativeDesktopProbe::Stopped,
             NativeDesktopProbe::Running(key("new")),
         ]);
-        assert_eq!(
-            run_action(
-                &mut host,
-                NativeDesktopAction::Restart,
-                Duration::ZERO,
-                Duration::ZERO
-            )
-            .unwrap(),
-            key("new")
-        );
-        assert_eq!(host.actions, ["open"]);
-    }
-
-    #[test]
-    fn normal_open_does_not_close_an_already_running_desktop() {
-        let mut host = Fixture::new([
-            NativeDesktopProbe::Running(key("first")),
-            NativeDesktopProbe::Running(key("first")),
-        ]);
-        assert_eq!(
-            run_action(
-                &mut host,
-                NativeDesktopAction::Open,
-                Duration::ZERO,
-                Duration::ZERO
-            )
-            .unwrap(),
-            key("first")
-        );
+        let previous = stop_confirmed(&mut host, "one", None).unwrap();
+        assert_eq!(open_new(&mut host, previous.as_ref()).unwrap(), key("new"));
         assert_eq!(host.actions, ["open"]);
     }
 
     #[test]
     fn ambiguous_input_does_not_change_any_process() {
-        let mut host = Fixture::new([NativeDesktopProbe::Ambiguous]);
-        assert!(run_action(
-            &mut host,
-            NativeDesktopAction::Restart,
-            Duration::ZERO,
-            Duration::ZERO
-        )
-        .is_err());
-        assert!(host.actions.is_empty());
+        let proof = instance_id("one", &key("first"));
+        for expected in [None, Some(proof.as_str())] {
+            let mut host = Fixture::new([NativeDesktopProbe::Ambiguous]);
+            assert!(stop_confirmed(&mut host, "one", expected).is_err());
+            assert!(host.actions.is_empty());
+        }
     }
 }

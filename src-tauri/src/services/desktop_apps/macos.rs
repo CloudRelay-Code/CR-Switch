@@ -734,12 +734,3 @@ pub(crate) fn codex_installation(installation_id: &str) -> Result<super::CodexIn
         app_dir: path.to_path_buf(),
     })
 }
-
-pub(crate) fn codex_is_running(installed: &super::CodexInstallation) -> Result<bool> {
-    let bundle_path = installed
-        .executable
-        .ancestors()
-        .nth(3)
-        .ok_or("Invalid Codex bundle path")?;
-    running_at(product(DesktopAppId::ChatgptDesktop), Some(bundle_path))
-}

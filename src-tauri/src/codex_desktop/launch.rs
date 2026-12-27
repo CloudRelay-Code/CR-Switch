@@ -9,8 +9,8 @@ mod identity;
 mod protocol;
 
 use crate::services::desktop_apps::{
-    acquire_codex_action, codex_installation, codex_is_running, codex_native_probe,
-    validate_installation_id, CodexActionGuard, CodexInstallation, NativeDesktopProbe,
+    acquire_codex_action, codex_installation, codex_native_probe, validate_installation_id,
+    CodexActionGuard, CodexInstallation, NativeDesktopProbe,
 };
 use identity::{verified_socket, Instance};
 use serde::Serialize;
@@ -22,7 +22,7 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -47,12 +47,13 @@ pub(crate) struct Connection {
 struct Active {
     generation: u64,
     connection: Connection,
-    focus: mpsc::Sender<()>,
+    // Replacing or dropping the active generation signals its worker to release the document.
+    _lifetime: oneshot::Receiver<()>,
 }
 
 struct Session {
     generation: u64,
-    focus: mpsc::Receiver<()>,
+    shutdown: oneshot::Sender<()>,
 }
 
 #[derive(Default)]
@@ -100,25 +101,13 @@ impl Management {
         Ok(self.current(id))
     }
 
-    fn begin(&mut self, id: &str, explicit: bool) -> (Connection, Option<Session>) {
-        if let Some(active) = &self.active {
-            if active.connection.installation_id == id {
-                if explicit {
-                    let _ = active.focus.try_send(());
-                }
-                return (active.connection.clone(), None);
-            }
-            self.revision += 1;
-            let blocked = Connection {
-                installation_id: id.to_owned(),
-                phase: Phase::NeedsRestart,
-                revision: self.revision,
-                message: Some("Another selected Codex desktop is still connected. Finish active tasks and close that window before changing installations.".into()),
-            };
-            return (blocked, None);
+    fn begin(&mut self, id: &str) -> Result<(Connection, Session), String> {
+        self.check_target(id)?;
+        if self.active.is_some() {
+            return Err("Codex is already connecting".into());
         }
         self.revision += 1;
-        let (front, focus) = mpsc::channel(1);
+        let (shutdown, lifetime) = oneshot::channel();
         let generation = self.revision;
         let connection = Connection {
             installation_id: id.into(),
@@ -129,9 +118,15 @@ impl Management {
         self.active = Some(Active {
             generation,
             connection: connection.clone(),
-            focus: front,
+            _lifetime: lifetime,
         });
-        (connection, Some(Session { generation, focus }))
+        Ok((
+            connection,
+            Session {
+                generation,
+                shutdown,
+            },
+        ))
     }
 
     fn update(
@@ -213,45 +208,28 @@ pub(crate) fn get_codex_desktop_connection(installation_id: String) -> Connectio
     management().current(&installation_id)
 }
 
-#[tauri::command]
-pub(crate) async fn start_codex_desktop(
-    app: AppHandle,
-    installation_id: String,
-) -> Result<Connection, String> {
-    validate_installation_id(&installation_id)?;
-    Ok(schedule(&app, installation_id, true))
-}
-
 pub(crate) fn restore(app: &AppHandle) {
     if !managed_launch(&crate::settings::get_settings()) {
         return;
     }
-    if let Some(instance) = Instance::read() {
-        schedule(app, instance.installation_id, false);
-    }
+    let Some(instance) = Instance::read() else {
+        return;
+    };
+    let Ok((snapshot, mut session)) = management().begin(&instance.installation_id) else {
+        return;
+    };
+    let _ = app.emit("codex-desktop-connection", snapshot);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let end = restore_session(&app, &mut session, instance).await;
+        let _ = finish(&app, session.generation, end);
+    });
 }
 
 pub(crate) fn shutdown() {
     let mut manager = management();
-    manager.active = None; // Closing the command channel politely releases the isolated world.
+    manager.active = None;
     crs_codex_connect::set_desktop_port(None);
-}
-
-fn schedule(app: &AppHandle, installation_id: String, explicit: bool) -> Connection {
-    let (snapshot, session) = management().begin(&installation_id, explicit);
-    if let Some(Session {
-        generation,
-        mut focus,
-    }) = session
-    {
-        let _ = app.emit("codex-desktop-connection", &snapshot);
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let end = manage(&app, &installation_id, explicit, generation, &mut focus).await;
-            let _ = finish(&app, generation, end);
-        });
-    }
-    snapshot
 }
 
 struct End {
@@ -282,61 +260,28 @@ fn finish(app: &AppHandle, generation: u64, end: Result<(), End>) -> Result<Conn
     }
 }
 
-async fn is_running(installation: &CodexInstallation) -> Result<bool, String> {
-    let selected = installation.clone();
-    tokio::task::spawn_blocking(move || codex_is_running(&selected))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-async fn manage(
+// Background restoration only reconnects to a previously verified, still live desktop.
+async fn restore_session(
     app: &AppHandle,
-    id: &str,
-    explicit: bool,
-    generation: u64,
-    focus: &mut mpsc::Receiver<()>,
+    session: &mut Session,
+    instance: Instance,
 ) -> Result<(), End> {
-    // Serialize an explicit startup with native restart and package updates. A
-    // connected desktop releases the guard so the user can restart it normally.
-    let launch_guard = explicit.then(acquire_codex_action).transpose()?;
-    let selected = id.to_owned();
+    let selected = instance.installation_id.clone();
     let installation = tokio::task::spawn_blocking(move || codex_installation(&selected))
         .await
         .map_err(|e| e.to_string())??;
-    if focus.is_closed() {
+    if session.shutdown.is_closed() || !verified_socket(&installation, &instance, None).await? {
+        return Ok(());
+    }
+    if session.shutdown.is_closed() {
         return Ok(());
     }
     super::configure_connect_host(Some(installation.app_dir.clone()));
-    let saved = Instance::read().filter(|i| i.installation_id == id);
-    let owns_previous = match &saved {
-        Some(record) => verified_socket(&installation, record, None).await?,
-        None => false,
-    };
-    let instance = match saved {
-        Some(record) if owns_previous => record,
-        _ if !explicit => return Ok(()), // Restoring a previous authorization never starts an app.
-        _ => {
-            if is_running(&installation).await? {
-                return Err(End {
-                    phase: Phase::NeedsRestart,
-                    message: None,
-                });
-            }
-            if focus.is_closed() {
-                return Ok(());
-            }
-            super::enhancements::before_launch().await?;
-            if focus.is_closed() {
-                return Ok(());
-            }
-            activate::start(&installation, id).await?
-        }
-    };
     let mut launch = Launch {
-        guard: launch_guard,
+        guard: None,
         reply: None,
     };
-    maintain(app, generation, focus, installation, instance, &mut launch).await
+    maintain(app, session, installation, instance, &mut launch).await
 }
 
 // A reply belongs to exactly one generation, even if the renderer disconnects
@@ -389,12 +334,12 @@ async fn serve_until_ready(
 
 async fn maintain(
     app: &AppHandle,
-    generation: u64,
-    focus: &mut mpsc::Receiver<()>,
+    session: &mut Session,
     installation: CodexInstallation,
     mut instance: Instance,
     launch: &mut Launch,
 ) -> Result<(), End> {
+    let generation = session.generation;
     // The final main-process query can take up to eight seconds on Windows.
     // Include it in the same 90-second first-connection budget.
     let until = Instant::now() + Duration::from_secs(90);
@@ -403,7 +348,7 @@ async fn maintain(
     let mut confirmed = false;
     let mut reason = None;
     while Instant::now() < deadline {
-        if focus.is_closed() {
+        if session.shutdown.is_closed() {
             return Ok(());
         }
         let attempt = deadline.min(Instant::now() + Duration::from_secs(30));
@@ -415,7 +360,7 @@ async fn maintain(
                 Err(_) if attempt == deadline && reason.is_some() => break,
                 Err(_) => Err("Codex attachment timed out".into()),
             };
-        if focus.is_closed() {
+        if session.shutdown.is_closed() {
             return Ok(());
         }
         let result = match attached {
@@ -426,7 +371,7 @@ async fn maintain(
                 let session = protocol::serve(
                     renderer,
                     &source,
-                    focus,
+                    &mut session.shutdown,
                     |route, payload| {
                         let app = app.clone();
                         async move { super::dispatch(&app, &route, payload).await }
@@ -539,7 +484,7 @@ mod tests {
             reply: Some(reply),
         };
         let mut manager = Management::default();
-        let (first, _session) = manager.begin("selected", false);
+        let (first, _session) = manager.begin("selected").unwrap();
         let connected = manager
             .update(first.revision, Phase::Connected, None, false)
             .unwrap();
@@ -553,19 +498,17 @@ mod tests {
     #[test]
     fn explicit_replacement_retires_only_the_selected_connection() {
         let mut m = Management::default();
-        let (_, first) = m.begin("selected", true);
-        let mut first = first.unwrap();
+        let (_, first) = m.begin("selected").unwrap();
         assert!(m.retire("other").is_err());
-        assert!(!first.focus.is_closed());
+        assert!(!first.shutdown.is_closed());
         let idle = m.retire("selected").unwrap();
         assert_eq!(idle.phase, Phase::Idle);
-        assert!(first.focus.is_closed());
-        let (next, _) = m.begin("selected", false);
+        assert!(first.shutdown.is_closed());
+        let (next, _) = m.begin("selected").unwrap();
         assert!(next.revision > idle.revision);
         assert!(m
             .update(first.generation, Phase::Connected, None, false)
             .is_none());
-        assert!(first.focus.try_recv().is_err());
     }
 
     #[test]
@@ -578,35 +521,31 @@ mod tests {
     }
 
     #[test]
-    fn repeated_activation_focuses_the_same_installation_and_protects_other_active_work() {
+    fn duplicate_sessions_preserve_the_current_installation_and_generation() {
         let mut manager = Management::default();
-        let (first, session) = manager.begin("codex-a", true);
-        let mut session = session.unwrap();
-        let (same, duplicate) = manager.begin("codex-a", true);
-        assert!(duplicate.is_none());
-        assert_eq!(same.revision, first.revision);
-        assert_eq!(session.focus.try_recv(), Ok(()));
-        let (other, duplicate) = manager.begin("codex-b", true);
-        assert!(duplicate.is_none());
-        assert_eq!(other.phase, Phase::NeedsRestart);
+        let (first, session) = manager.begin("codex-a").unwrap();
+        assert!(manager.begin("codex-a").is_err());
+        assert!(manager.begin("codex-b").is_err());
+        assert!(!session.shutdown.is_closed());
+        assert_eq!(manager.current("codex-a").revision, first.revision);
         assert_eq!(manager.current("codex-a").phase, Phase::Starting);
     }
 
     #[test]
     fn a_late_result_cannot_mark_a_replacement_session_connected() {
         let mut manager = Management::default();
-        let (_, first) = manager.begin("codex", true);
-        let old = first.unwrap().generation;
+        let (_, first) = manager.begin("codex").unwrap();
+        let old = first.generation;
         let terminal = manager
             .update(old, Phase::Disconnected, None, true)
             .unwrap();
-        let (new, session) = manager.begin("codex", true);
+        let (new, session) = manager.begin("codex").unwrap();
         assert!(new.revision > terminal.revision);
         assert!(manager.update(old, Phase::Connected, None, false).is_none());
         assert_eq!(manager.current("codex").phase, Phase::Starting);
         assert_eq!(
             manager
-                .update(session.unwrap().generation, Phase::Connected, None, false)
+                .update(session.generation, Phase::Connected, None, false)
                 .unwrap()
                 .phase,
             Phase::Connected

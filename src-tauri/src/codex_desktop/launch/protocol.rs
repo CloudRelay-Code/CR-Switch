@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::VecDeque, time::Duration};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::oneshot;
 use tokio_tungstenite::{
     client_async_with_config,
     tungstenite::{protocol::WebSocketConfig, Message},
@@ -437,7 +437,7 @@ struct Request {
 pub(super) async fn serve<F: std::future::Future<Output = Result<Value, String>>>(
     mut renderer: Renderer,
     source: &str,
-    focus: &mut mpsc::Receiver<()>,
+    shutdown: &mut oneshot::Sender<()>,
     dispatch: impl Fn(String, Value) -> F,
     mut connected: impl FnMut() -> Result<(), String>,
 ) -> Result<(), String> {
@@ -452,12 +452,9 @@ pub(super) async fn serve<F: std::future::Future<Output = Result<Value, String>>
     loop {
         tokio::select! {
             _ = &mut initial, if !ready => return Err("The Codex window did not confirm a round trip to CR-Switch".into()),
-            front = focus.recv() => {
-                if front.is_none() {
-                    world.release(&mut renderer).await;
-                    return Ok(());
-                }
-                renderer.command("Page.bringToFront", json!({})).await?;
+            _ = shutdown.closed() => {
+                world.release(&mut renderer).await;
+                return Ok(());
             }
             Some(installed) = catalog.next(), if !catalog.is_empty() => {
                 installed_native = installed;
@@ -723,13 +720,13 @@ mod tests {
         };
         let renderer = attach(&installed, &mut instance).await.unwrap();
         assert_eq!(instance.browser_id, "22222222-0000-4000-8000-777777777777");
-        let (_sender, mut focus) = mpsc::channel(1);
+        let (mut shutdown, _lifetime) = oneshot::channel();
         let authorized_calls = Arc::new(AtomicUsize::new(0));
         let mut connected = 0;
         let result = serve(
             renderer,
             "",
-            &mut focus,
+            &mut shutdown,
             |route, payload| {
                 let calls = Arc::clone(&authorized_calls);
                 async move {
@@ -879,13 +876,13 @@ mod catalog_failure_tests {
             next_id: 0,
             events: VecDeque::new(),
         };
-        let (_sender, mut focus) = mpsc::channel(1);
+        let (mut shutdown, _lifetime) = oneshot::channel();
         let snapshots = std::sync::atomic::AtomicUsize::new(0);
         let mut ready = 0;
         let result = serve(
             renderer,
             "",
-            &mut focus,
+            &mut shutdown,
             |route, _| {
                 let response = match route.as_str() {
                     "/backend/status" => json!({"status":"ok","weixinDesktopSyncRevision":"one"}),

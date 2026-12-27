@@ -69,11 +69,7 @@ async fn await_connection(
     instance: Instance,
     guard: CodexActionGuard,
 ) -> Result<Connection, String> {
-    let (starting, session) = management().begin(&id, false);
-    let Session {
-        generation,
-        mut focus,
-    } = session.ok_or("Codex is already connecting")?;
+    let (starting, mut session) = management().begin(&id)?;
     let _ = app.emit("codex-desktop-connection", starting);
     let (reply, result) = oneshot::channel();
     tauri::async_runtime::spawn(async move {
@@ -81,16 +77,8 @@ async fn await_connection(
             guard: Some(guard),
             reply: Some(reply),
         };
-        let end = maintain(
-            &app,
-            generation,
-            &mut focus,
-            installation,
-            instance,
-            &mut launch,
-        )
-        .await;
-        launch.complete(finish(&app, generation, end));
+        let end = maintain(&app, &mut session, installation, instance, &mut launch).await;
+        launch.complete(finish(&app, session.generation, end));
     });
     result
         .await

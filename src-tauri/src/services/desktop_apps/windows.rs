@@ -569,16 +569,6 @@ ConvertTo-Json -InputObject $rows -Compress
     })
 }
 
-pub(crate) fn codex_is_running(installed: &super::CodexInstallation) -> Result<bool, String> {
-    match codex_native_probe(installed)? {
-        super::NativeDesktopProbe::Stopped => Ok(false),
-        super::NativeDesktopProbe::Running(_) => Ok(true),
-        super::NativeDesktopProbe::Ambiguous => {
-            Err("Cannot identify a unique Codex main process".into())
-        }
-    }
-}
-
 pub(crate) fn codex_socket_owner(
     installed: &super::CodexInstallation,
     pid: u32,

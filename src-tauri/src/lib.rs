@@ -1589,7 +1589,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             codex_desktop::codex_desktop_request,
             codex_desktop::launch::apply_codex_desktop,
-            codex_desktop::launch::start_codex_desktop,
             codex_desktop::launch::get_codex_desktop_connection,
             commands::cloudrelay_get_status,
             commands::cloudrelay_get_provider_models,
@@ -1915,8 +1914,6 @@ pub fn run() {
             commands::get_tool_versions,
             commands::get_desktop_app_status,
             commands::get_codex_desktop_status,
-            commands::open_native_codex_desktop,
-            commands::restart_codex_desktop,
             commands::start_desktop_app_action,
             commands::continue_desktop_app_action,
             commands::run_tool_lifecycle_action,

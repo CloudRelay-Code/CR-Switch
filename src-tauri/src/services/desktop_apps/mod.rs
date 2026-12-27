@@ -60,8 +60,8 @@ struct Release {
 }
 
 pub(crate) use lifecycle::{
-    native_action, native_status, prepare_selected, validate_installation_id, DesktopProcessKey,
-    NativeDesktopAction, NativeDesktopProbe, NativeDesktopStatus,
+    native_status, prepare_selected, validate_installation_id, DesktopProcessKey,
+    NativeDesktopProbe, NativeDesktopStatus,
 };
 pub(crate) use operations::{
     acquire_codex_action, continue_action, get_status, start_action, CodexActionGuard,
@@ -86,4 +86,4 @@ pub(crate) use platform::{
     activate_registered_desktop, codex_socket_owner, invoke_query as windows_process_query,
     open_managed, ACTIVATE_REGISTERED_DESKTOP,
 };
-pub(crate) use platform::{codex_installation, codex_is_running, codex_native_probe};
+pub(crate) use platform::{codex_installation, codex_native_probe};
