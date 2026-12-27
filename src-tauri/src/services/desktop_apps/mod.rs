@@ -84,4 +84,4 @@ pub(crate) use platform::{
     activate_registered_desktop, codex_socket_owner, invoke_query as windows_process_query,
     open_managed, ACTIVATE_REGISTERED_DESKTOP,
 };
-pub(crate) use platform::{codex_installation, codex_is_running};
+pub(crate) use platform::{codex_installation, codex_is_running, codex_native_probe};
