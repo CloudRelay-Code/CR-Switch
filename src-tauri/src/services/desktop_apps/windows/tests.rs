@@ -83,3 +83,19 @@ fn verifies_signed_manifest_against_version_arch_and_publisher_family() {
     );
     assert!(deployment_error(b"0x800704C7").starts_with("cancelled:"));
 }
+
+#[cfg(windows)]
+#[test]
+fn a_short_probe_deadline_limits_the_powershell_query() {
+    use std::time::{Duration, Instant};
+
+    let start = Instant::now();
+    let error = invoke_query_until(
+        "Start-Sleep -Seconds 15",
+        &serde_json::Value::Null,
+        start + Duration::from_millis(100),
+    )
+    .unwrap_err();
+    assert!(error.contains("timed out"), "{error}");
+    assert!(start.elapsed() < Duration::from_secs(5));
+}

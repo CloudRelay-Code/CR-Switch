@@ -55,7 +55,7 @@ fn same_desktop_path(candidate: &str, selected: &str) -> bool {
 
 #[cfg(windows)]
 mod native {
-    use super::super::{invoke_query, CODEX};
+    use super::super::{invoke_query_until, CODEX, QUERY_TIMEOUT};
     use super::{command_role, same_desktop_path, ProcessRole};
     use crate::services::desktop_apps::{CodexInstallation, DesktopProcessKey, NativeDesktopProbe};
     use serde::Deserialize;
@@ -89,9 +89,17 @@ mod native {
     pub(crate) fn codex_native_probe(
         app: &CodexInstallation,
     ) -> Result<NativeDesktopProbe, String> {
-        let raw = invoke_query(
+        codex_native_probe_until(app, Instant::now() + QUERY_TIMEOUT)
+    }
+
+    pub(in super::super) fn codex_native_probe_until(
+        app: &CodexInstallation,
+        deadline: Instant,
+    ) -> Result<NativeDesktopProbe, String> {
+        let raw = invoke_query_until(
             include_str!("native-processes.ps1"),
             &serde_json::Value::Null,
+            deadline,
         )?;
         let candidates: Vec<Candidate> = serde_json::from_str(&raw)
             .map_err(|e| format!("Cannot read Windows desktop process identities: {e}"))?;
@@ -377,6 +385,8 @@ mod native {
     }
 }
 
+#[cfg(windows)]
+pub(super) use native::codex_native_probe_until;
 #[cfg(windows)]
 pub(crate) use native::{codex_native_close, codex_native_open, codex_native_probe};
 

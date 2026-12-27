@@ -1,6 +1,6 @@
 //! Activate the selected Store app with either no arguments or one CRS-owned port.
 use super::super::{CodexInstallation, NativeDesktopProbe};
-use super::{codex_native_probe, CODEX};
+use super::{lifecycle::codex_native_probe_until, CODEX};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -94,8 +94,8 @@ unsafe extern "system" fn find_visible_window(window: HWND, data: LPARAM) -> i32
     1
 }
 
-fn visible_pid(app: &CodexInstallation) -> Result<Option<u32>, String> {
-    let process = match codex_native_probe(app)? {
+fn visible_pid(app: &CodexInstallation, deadline: Instant) -> Result<Option<u32>, String> {
+    let process = match codex_native_probe_until(app, deadline)? {
         NativeDesktopProbe::Running(process) => process,
         NativeDesktopProbe::Stopped => return Ok(None),
         NativeDesktopProbe::Ambiguous => {
@@ -127,7 +127,7 @@ fn visible_pid(app: &CodexInstallation) -> Result<Option<u32>, String> {
 fn wait_for_window(app: &CodexInstallation, deadline: Instant) -> Result<u32, String> {
     activation_watch::wait_for_visible_pid(
         deadline,
-        || visible_pid(app),
+        |until| visible_pid(app, until),
         Instant::now,
         std::thread::sleep,
     )
@@ -135,17 +135,34 @@ fn wait_for_window(app: &CodexInstallation, deadline: Instant) -> Result<u32, St
 
 pub(crate) const ACTIVATE_REGISTERED_DESKTOP: &str = "--crs-activate-registered-desktop";
 
+const EXPECTED_AUMID: &str = "CRS_CODEX_EXPECTED_AUMID";
+const EXPECTED_EXECUTABLE: &str = "CRS_CODEX_EXPECTED_EXECUTABLE";
+
 pub(crate) fn activate_registered_desktop() -> Result<(), String> {
     use std::io::{self, Write};
 
+    // Expected values constrain the freshly resolved registration, never supply the launch target.
+    let selected_id = std::env::var(EXPECTED_AUMID).map_err(|_| "Missing selected Store entry.")?;
+    let selected_executable =
+        std::env::var_os(EXPECTED_EXECUTABLE).ok_or("Missing selected Store executable.")?;
     let app = super::codex_installation(CODEX)?;
+    activation_watch::verify_registration(
+        &selected_id,
+        std::path::Path::new(&selected_executable),
+        &app.app_user_model_id,
+        &app.executable,
+    )?;
     let port = std::env::var("CRS_CODEX_LOCAL_PORT").ok();
     let args = activation_watch::activation_arguments(port.as_deref())?;
     let pid = crate::codex_desktop::launch::activate_packaged(&app.app_user_model_id, &args)?;
     writeln!(io::stdout().lock(), "{pid}").map_err(|e| e.to_string())
 }
 
-fn activate_with_timeout(deadline: Instant, port: Option<u16>) -> Result<u32, String> {
+fn activate_with_timeout(
+    app: &CodexInstallation,
+    deadline: Instant,
+    port: Option<u16>,
+) -> Result<u32, String> {
     let end = deadline.min(Instant::now() + Duration::from_secs(20));
     if Instant::now() >= end {
         return Err("The desktop activation request expired.".into());
@@ -153,6 +170,8 @@ fn activate_with_timeout(deadline: Instant, port: Option<u16>) -> Result<u32, St
     let mut helper = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
     helper
         .arg(ACTIVATE_REGISTERED_DESKTOP)
+        .env(EXPECTED_AUMID, &app.app_user_model_id)
+        .env(EXPECTED_EXECUTABLE, &app.executable)
         .creation_flags(CREATE_NO_WINDOW);
     helper.env_remove("CRS_CODEX_LOCAL_PORT");
     if let Some(port) = port {
@@ -187,14 +206,14 @@ fn open_selected(
     deadline: Instant,
     port: Option<u16>,
 ) -> Result<u32, String> {
-    let activated = activate_with_timeout(deadline, port)?;
+    let activated = activate_with_timeout(app, deadline, port)?;
     let activation = ActivationProcess::track(activated);
     let mut watch = AumidActivationWatch::new(Instant::now());
     loop {
         if Instant::now() >= deadline {
             return Err("Timed out waiting for Windows desktop activation.".into());
         }
-        let ready = match codex_native_probe(app)? {
+        let ready = match codex_native_probe_until(app, deadline)? {
             NativeDesktopProbe::Running(_) => true,
             NativeDesktopProbe::Stopped => false,
             NativeDesktopProbe::Ambiguous => {
@@ -202,7 +221,10 @@ fn open_selected(
             }
         };
         match watch.observe(Instant::now(), ready, activation.alive()) {
-            AumidActivationVerdict::Pending => std::thread::sleep(Duration::from_millis(500)),
+            AumidActivationVerdict::Pending => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                std::thread::sleep(remaining.min(Duration::from_millis(500)));
+            }
             AumidActivationVerdict::Ready | AumidActivationVerdict::Inconclusive => {
                 return wait_for_window(app, deadline)
             }
@@ -213,12 +235,13 @@ fn open_selected(
     // The app may update while the activation broker exits. Resolve its selected
     // manifest entry again before retrying the same registration.
     let current = super::codex_installation(CODEX)?;
-    if current.app_user_model_id != app.app_user_model_id || current.executable != app.executable {
-        return Err(
-            "The selected Store installation changed during launch. Refresh its status.".into(),
-        );
-    }
-    match codex_native_probe(&current)? {
+    activation_watch::verify_registration(
+        &app.app_user_model_id,
+        &app.executable,
+        &current.app_user_model_id,
+        &current.executable,
+    )?;
+    match codex_native_probe_until(&current, deadline)? {
         NativeDesktopProbe::Running(_) => return wait_for_window(app, deadline),
         NativeDesktopProbe::Stopped => {}
         NativeDesktopProbe::Ambiguous => {
@@ -230,7 +253,7 @@ fn open_selected(
     }
     if port.is_some() {
         // Explorer would discard the requested local management port.
-        activate_with_timeout(deadline, port)?;
+        activate_with_timeout(app, deadline, port)?;
         return wait_for_window(app, deadline);
     }
     log::info!("Desktop launch: the Windows activation process exited before the desktop appeared. Opening the registered shell entry once.");

@@ -196,12 +196,28 @@ fn invoke(script: &str, request: &serde_json::Value) -> Result<String, String> {
     powershell_result(output)
 }
 
+#[cfg(windows)]
+const QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+#[cfg(windows)]
+fn invoke_query_until(
+    script: &str,
+    request: &serde_json::Value,
+    deadline: std::time::Instant,
+) -> Result<String, String> {
+    let mut command = powershell_command(script, request)?;
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    if remaining.is_zero() {
+        return Err("Windows desktop query timed out. Refresh its status.".into());
+    }
+    let output = probe_command::output(&mut command, remaining.min(QUERY_TIMEOUT))?;
+    powershell_result(output)
+}
+
 pub(crate) fn invoke_query(script: &str, request: &serde_json::Value) -> Result<String, String> {
     #[cfg(windows)]
     {
-        let mut command = powershell_command(script, request)?;
-        let output = probe_command::output(&mut command, std::time::Duration::from_secs(8))?;
-        powershell_result(output)
+        invoke_query_until(script, request, std::time::Instant::now() + QUERY_TIMEOUT)
     }
     #[cfg(not(windows))]
     {

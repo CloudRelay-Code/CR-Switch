@@ -58,13 +58,13 @@ impl AumidActivationWatch {
 
 pub(super) fn wait_for_visible_pid(
     deadline: Instant,
-    mut probe: impl FnMut() -> Result<Option<u32>, String>,
+    mut probe: impl FnMut(Instant) -> Result<Option<u32>, String>,
     now: impl Fn() -> Instant,
     sleep: impl Fn(Duration),
 ) -> Result<u32, String> {
     let until = deadline.min(now() + Duration::from_secs(20));
     while now() < until {
-        let pid = probe()?;
+        let pid = probe(until)?;
         // A process query may have taken the last of the window wait budget.
         let remaining = until.saturating_duration_since(now());
         if remaining.is_zero() {
@@ -76,6 +76,20 @@ pub(super) fn wait_for_visible_pid(
         sleep(remaining.min(Duration::from_millis(500)));
     }
     Err("Windows opened the selected desktop but no visible window appeared. Check its tray icon and try again.".into())
+}
+
+pub(super) fn verify_registration(
+    selected_id: &str,
+    selected_executable: &std::path::Path,
+    registered_id: &str,
+    registered_executable: &std::path::Path,
+) -> Result<(), String> {
+    if selected_id != registered_id || selected_executable != registered_executable {
+        return Err(
+            "The selected Store installation changed during launch. Refresh its status.".into(),
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn activation_arguments(port: Option<&str>) -> Result<String, String> {
@@ -107,11 +121,45 @@ mod tests {
     }
 
     #[test]
+    fn activation_requires_the_exact_selected_entry_and_package_version() {
+        use std::path::Path;
+        let selected = Path::new(r"C:\WindowsApps\Codex_1\app\ChatGPT.exe");
+        let updated = Path::new(r"C:\WindowsApps\Codex_2\app\ChatGPT.exe");
+        assert!(verify_registration("Codex!App", selected, "Codex!App", selected).is_ok());
+        assert!(verify_registration("Codex!App", selected, "Codex!Other", selected).is_err());
+        assert!(verify_registration("Codex!App", selected, "Codex!App", updated).is_err());
+    }
+
+    #[test]
+    fn final_window_probe_only_gets_the_remainder_of_the_window_wait() {
+        let start = Instant::now();
+        let now = std::cell::Cell::new(start);
+        let mut budgets = Vec::new();
+        let result = wait_for_visible_pid(
+            start + Duration::from_secs(90),
+            |until: Instant| {
+                budgets.push(until.saturating_duration_since(now.get()));
+                // A 400 ms initial query shifts the last poll to 19.9 seconds.
+                if budgets.len() == 1 {
+                    now.set(now.get() + Duration::from_millis(400));
+                }
+                Ok(None)
+            },
+            || now.get(),
+            |wait| now.set(now.get() + wait),
+        );
+        assert!(result.is_err());
+        assert_eq!(budgets.first(), Some(&Duration::from_secs(20)));
+        assert_eq!(budgets.last(), Some(&Duration::from_millis(100)));
+        assert_eq!(now.get(), start + Duration::from_secs(20));
+    }
+
+    #[test]
     fn expired_window_wait_skips_the_probe_and_rejects_a_late_pid() {
         let start = Instant::now();
         assert!(wait_for_visible_pid(
             start,
-            || panic!("an expired wait must not start a query"),
+            |_| panic!("an expired wait must not start a query"),
             || start,
             |_| panic!("an expired wait must not sleep"),
         )
@@ -120,7 +168,7 @@ mod tests {
         let now = std::cell::Cell::new(start);
         assert!(wait_for_visible_pid(
             start + Duration::from_secs(90),
-            || {
+            |_| {
                 now.set(start + Duration::from_secs(20));
                 Ok(Some(123))
             },
@@ -138,7 +186,8 @@ mod tests {
         let mut probes = 0;
         let result = wait_for_visible_pid(
             deadline,
-            || {
+            |until| {
+                assert_eq!(until, deadline);
                 probes += 1;
                 Ok(None)
             },
@@ -151,7 +200,7 @@ mod tests {
         assert_eq!(
             wait_for_visible_pid(
                 deadline,
-                || Ok(Some(456)),
+                |_| Ok(Some(456)),
                 || start,
                 |_| panic!("a visible window must return immediately"),
             ),
