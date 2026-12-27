@@ -56,36 +56,56 @@ export function CodexActivationDialogs({
 }) {
   const [offer, setOffer] = useState<CodexHistoryOffer | null>(null);
   const [checked, setChecked] = useState<number | null>(null);
+  const [suspended, setSuspended] = useState<"asking" | "pending" | null>(null);
   useEffect(() => {
-    if (offer) return;
-    if (!visible || !historyEnabled) {
-      // 空闲时下次显示或重新开启需再找候选。已进入桌面确认的请求不重排。
-      if (!request) setChecked(null);
-      else if (visible) setChecked(request);
-      return;
+    if (offer) {
+      if (!suspended || !visible || !historyEnabled) return;
+    } else {
+      if (!visible || !historyEnabled) {
+        // 空闲时下次显示或重新开启需再找候选。已进入桌面确认的请求不重排。
+        if (!request) setChecked(null);
+        else if (visible) setChecked(request);
+        return;
+      }
+      // 消费请求后回到 0 不触发额外的预览。
+      if (checked !== null && (!request || checked === request)) return;
     }
-    // 消费请求后回到 0 不触发额外的预览。
-    if (checked !== null && (!request || checked === request)) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void previewHistoryWhenReady(signal).then((next) => {
-      if (signal.aborted) return;
-      if (next?.automatic && !asked(next)) setOffer(next);
-      setChecked(request);
-    });
+    if (suspended === "pending") {
+      // 已提交的迁入只恢复进度显示，原操作继续持有票据。
+      void waitForDialogSlot(signal).then((available) => {
+        if (available && !signal.aborted) setSuspended(null);
+      });
+    } else {
+      void previewHistoryWhenReady(signal).then((next) => {
+        if (signal.aborted) return;
+        // 恢复同一次询问时只接受原目录的新票据，允许已有的提示标记。
+        const eligible =
+          next?.automatic &&
+          (offer ? next.directoryKey === offer.directoryKey : !asked(next));
+        setOffer(eligible ? next : null);
+        setSuspended(null);
+        setChecked(request);
+      });
+    }
     return () => controller.abort();
-  }, [visible, offer, checked, historyEnabled, request]);
+  }, [visible, offer, checked, historyEnabled, request, suspended]);
   useEffect(() => {
-    if (offer && visible && historyEnabled) markShown(offer);
-  }, [offer, visible, historyEnabled]);
+    if (offer && visible && historyEnabled && !suspended) markShown(offer);
+  }, [offer, visible, historyEnabled, suspended]);
   if (offer)
     return (
       <HistoryConfirmation
         key={offer.ticket}
-        visible={visible}
+        visible={visible && !suspended}
         enabled={historyEnabled}
         offer={offer}
-        done={() => setOffer(null)}
+        onSuspend={setSuspended}
+        done={() => {
+          setOffer(null);
+          setSuspended(null);
+        }}
       />
     );
   if (!request || checked !== request) return null;

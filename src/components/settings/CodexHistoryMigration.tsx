@@ -18,10 +18,12 @@ export function HistoryConfirmation({
   visible = true,
   enabled = true,
   offer,
+  onSuspend,
   done,
 }: {
   visible?: boolean;
   enabled?: boolean;
+  onSuspend?: (phase: "asking" | "pending") => void;
   offer: CodexHistoryOffer;
   done: () => void;
 }) {
@@ -33,8 +35,10 @@ export function HistoryConfirmation({
     if (!enabled && !once.current) {
       once.current = true;
       done();
+    } else if (!visible) {
+      onSuspend?.(pending ? "pending" : "asking");
     }
-  }, [enabled, done]);
+  }, [enabled, visible, pending, onSuspend, done]);
   const submit = async () => {
     if (once.current) return;
     once.current = true;

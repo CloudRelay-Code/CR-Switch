@@ -148,6 +148,71 @@ it.each(["ok", "failed", "later"])(
     expect(finish.mock.calls).toEqual([[7]]);
   },
 );
+it.each([
+  { role: "dialog", request: 0 },
+  { role: "alertdialog", request: 7 },
+])(
+  "waits for a blocking $role and refreshes a displayed offer on resume",
+  async ({ role, request }) => {
+    api.previewCodexHistory
+      .mockResolvedValueOnce(offer)
+      .mockResolvedValueOnce({ ...offer, ticket: "fresh" });
+    const view = render(<CodexActivationDialogs request={request} />);
+    await screen.findByText("settings.historyImport.action");
+    expect(localStorage.getItem("crs.history.asked.a")).toBe("1");
+    view.rerender(<CodexActivationDialogs request={request} visible={false} />);
+    const blocker = document.createElement("div");
+    blocker.setAttribute("role", role);
+    document.body.appendChild(blocker);
+    try {
+      view.rerender(<CodexActivationDialogs request={request} />);
+      await act(async () => {});
+      expect(screen.queryByText("settings.historyImport.action")).toBeNull();
+      expect(screen.queryByText("reload")).toBeNull();
+      expect(api.previewCodexHistory).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => blocker.remove());
+    }
+    const submit = await screen.findByText("settings.historyImport.action");
+    expect(screen.queryByText("reload")).toBeNull();
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    await act(async () => {});
+    expect(api.migrateCodexHistoryOnce.mock.calls).toEqual([["fresh"]]);
+    expect(api.previewCodexHistory).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    if (request) expect(screen.getByText("reload")).toBeVisible();
+    else expect(screen.queryByText("reload")).toBeNull();
+  },
+);
+
+it.each([
+  { reason: "no candidates", next: null },
+  { reason: "not automatic", next: { ...offer, automatic: false } },
+  { reason: "directory changed", next: { ...offer, directoryKey: "b" } },
+])(
+  "skips a resumed offer with $reason and proceeds with the latest reload",
+  async ({ next }) => {
+    api.previewCodexHistory
+      .mockResolvedValueOnce(offer)
+      .mockResolvedValueOnce(next);
+    const finish = vi.fn();
+    const view = render(<CodexActivationDialogs request={6} finish={finish} />);
+    await screen.findByText("settings.historyImport.action");
+    view.rerender(
+      <CodexActivationDialogs request={6} finish={finish} visible={false} />,
+    );
+    view.rerender(<CodexActivationDialogs request={7} finish={finish} />);
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.previewCodexHistory).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem("crs.history.asked.b")).toBeNull();
+    expect(api.migrateCodexHistoryOnce).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("reload"));
+    expect(finish.mock.calls).toEqual([[7]]);
+  },
+);
+
 it("keeps an ongoing import alive over window visibility changes", async () => {
   let release!: () => void;
   api.migrateCodexHistoryOnce.mockImplementationOnce(
@@ -164,11 +229,43 @@ it("keeps an ongoing import alive over window visibility changes", async () => {
   expect(
     await screen.findByText("settings.historyImport.action"),
   ).toBeDisabled();
+  expect(api.previewCodexHistory).toHaveBeenCalledOnce();
   expect(screen.queryByText("reload")).toBeNull();
   await act(async () => release());
   expect(await screen.findByText("reload")).toBeVisible();
   expect(api.migrateCodexHistoryOnce).toHaveBeenCalledOnce();
 });
+it("waits for a free slot without rechecking a submitted import", async () => {
+  let release!: () => void;
+  api.migrateCodexHistoryOnce.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ files: 1, rows: 2 });
+      }),
+  );
+  const view = render(<CodexActivationDialogs request={5} />);
+  fireEvent.click(await screen.findByText("settings.historyImport.action"));
+  view.rerender(<CodexActivationDialogs request={5} visible={false} />);
+  const blocker = document.createElement("div");
+  blocker.setAttribute("role", "alertdialog");
+  document.body.appendChild(blocker);
+  try {
+    view.rerender(<CodexActivationDialogs request={5} />);
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("reload")).toBeNull();
+  } finally {
+    await act(async () => blocker.remove());
+  }
+  expect(
+    await screen.findByText("settings.historyImport.action"),
+  ).toBeDisabled();
+  await act(async () => release());
+  expect(await screen.findByText("reload")).toBeVisible();
+  expect(api.migrateCodexHistoryOnce).toHaveBeenCalledOnce();
+  expect(api.previewCodexHistory).toHaveBeenCalledOnce();
+});
+
 it("does not let stale history replace the newer desktop request", async () => {
   let late!: () => void;
   api.previewCodexHistory
