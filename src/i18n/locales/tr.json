@@ -1321,6 +1321,16 @@
         "invalidResponse": "Hizmet geçersiz veri döndürdü",
         "unavailable": "Hizmet veri sağlayamadı"
       }
+    },
+    "historyImport": {
+      "title": "Eski resmi oturumlar taşınsın mı?",
+      "action": "Yedekle ve taşı",
+      "total": "{{n}} eski resmi oturum bulundu.",
+      "found": "Eski resmi oturumlar bulundu.",
+      "body": "Taşınana kadar salt okunur olabilirler. Bu işlem yalnızca geçerli Codex dizinindeki eski resmi oturumları bir defaya mahsus yedekler ve taşır. Daha sonra Ayarlar → Uygulama yapılandırması → Codex bölümünden devam edebilirsiniz.",
+      "unknown": "Oturumlar kontrol edilemedi.",
+      "done": "{{files}} dosya ve {{rows}} dizin kaydı taşındı. Codex’i yeniden başlatın.",
+      "failed": "Taşıma tamamlanmadı. Ayarlarda tekrar kontrol edin. Ortak geçmişi kapatırken yedekleri geri yükleyebilirsiniz."
     }
   },
   "cursor": {

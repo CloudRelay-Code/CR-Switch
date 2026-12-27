@@ -8,6 +8,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { settingsApi } from "@/lib/api";
 import { formatBytes } from "@/components/settings/BackupStorageSection";
 import { CodexDesktopEnhancements } from "./CodexDesktopEnhancements";
+import { HistoryMigrationRow } from "./CodexHistoryMigration";
+import { sanitizeDir } from "@/config/directoryApps";
 import { CodexQuotaProtectionSettings } from "./CodexQuotaProtectionSettings";
 
 interface CodexAuthSettingsProps {
@@ -166,6 +168,11 @@ export function CodexAuthSettings({
         checked={settings.unifyCodexSessionHistory ?? true}
         onCheckedChange={handleUnifyHistoryChange}
       />
+      {(settings.unifyCodexSessionHistory ?? true) &&
+        sanitizeDir(settings.codexConfigDir) ===
+          sanitizeDir(codexConfigDir) && (
+          <HistoryMigrationRow key={codexConfigDir ?? ""} />
+        )}
 
       <SettingsSwitchRow
         label={t("settings.codexSessionCompression")}

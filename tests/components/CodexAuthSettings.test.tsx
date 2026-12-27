@@ -4,6 +4,7 @@ import {
   screen,
   fireEvent,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CodexAuthSettings } from "@/components/settings/CodexAuthSettings";
@@ -20,9 +21,17 @@ const forcesMultiAgentV2Mock = vi.fn();
 const getCompressionMock = vi.fn();
 const setCompressionMock = vi.fn();
 const diskUsageMock = vi.fn();
+const preview = vi.fn();
+const migrate = vi.fn();
+beforeEach(() => {
+  preview.mockReset().mockResolvedValue(null);
+  migrate.mockReset().mockResolvedValue({ files: 1, rows: 1 });
+});
 
 vi.mock("@/lib/api", () => ({
   settingsApi: {
+    previewCodexHistory: () => preview(),
+    migrateCodexHistoryOnce: (ticket: string) => migrate(ticket),
     codexForcesMultiAgentV2: () => forcesMultiAgentV2Mock(),
     hasCodexUnifyHistoryBackup: vi.fn().mockResolvedValue(false),
     restoreCodexUnifiedHistory: vi.fn(),
@@ -205,6 +214,7 @@ describe("CodexAuthSettings unified session history toggle", () => {
 
   it("enables new sessions without granting a recurring migration", async () => {
     const onChange = await renderUnify(false);
+    expect(preview).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("switch", { name: UNIFY }));
     const button = await screen.findByRole("button", {
       name: "confirm.unifyCodexHistory.confirm",
@@ -214,6 +224,124 @@ describe("CodexAuthSettings unified session history toggle", () => {
     ).toBeNull();
     fireEvent.click(button);
     expect(onChange).toHaveBeenCalledWith({ unifyCodexSessionHistory: true });
+  });
+
+  const manualOffer = {
+    directoryKey: "one",
+    ticket: "choice",
+    count: 3,
+    automatic: false,
+  };
+
+  async function openImport() {
+    const action = { name: "settings.historyImport.action" };
+    fireEvent.click(await screen.findByRole("button", action));
+    return within(await screen.findByRole("dialog")).getByRole(
+      "button",
+      action,
+    );
+  }
+
+  it("supports a manual migration after a decline, without turning on recurring consent", async () => {
+    preview.mockResolvedValue(manualOffer);
+    const onChange = await renderUnify(true, false);
+    await openImport();
+    fireEvent.click(await screen.findByText("cloudrelay.later"));
+    expect(migrate).not.toHaveBeenCalled();
+    const confirm = await openImport();
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(migrate.mock.calls).toEqual([["choice"]]));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("cancels with Escape, locks while pending and requires a fresh confirmation after failure", async () => {
+    preview
+      .mockResolvedValueOnce(manualOffer)
+      .mockResolvedValueOnce({ ...manualOffer, ticket: "second" })
+      .mockResolvedValueOnce({ ...manualOffer, ticket: "fresh" });
+    let fail!: () => void;
+    migrate.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("historyChanged"));
+      }),
+    );
+    const onChange = await renderUnify(true, false);
+    await openImport();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(migrate).not.toHaveBeenCalled();
+
+    const confirm = await openImport();
+    fireEvent.click(confirm);
+    expect(confirm).toBeDisabled();
+    expect(screen.getByText("cloudrelay.later")).toBeDisabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(preview).toHaveBeenCalledTimes(2);
+    await act(async () => fail());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(preview).toHaveBeenCalledTimes(3);
+    expect(migrate.mock.calls).toEqual([["second"]]);
+
+    fireEvent.click(await openImport());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(migrate.mock.calls).toEqual([["second"], ["fresh"]]);
+    expect(preview).toHaveBeenCalledTimes(4);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the old confirmation when the saved directory changes", async () => {
+    preview.mockResolvedValueOnce(manualOffer);
+    const view = (dir: string) => (
+      <CodexAuthSettings
+        settings={{ codexConfigDir: dir } as SettingsFormState}
+        codexConfigDir={dir}
+        onChange={vi.fn()}
+      />
+    );
+    const { rerender } = render(view("first"));
+    await openImport();
+    await act(async () => rerender(view("second")));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("settings.historyImport.action")).toBeNull();
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(migrate).not.toHaveBeenCalled();
+  });
+
+  it("does not use an unsaved directory for a migration", async () => {
+    await act(async () => {
+      render(
+        <CodexAuthSettings
+          settings={
+            {
+              codexConfigDir: "new",
+              unifyCodexSessionHistory: true,
+            } as SettingsFormState
+          }
+          codexConfigDir="saved"
+          onChange={vi.fn()}
+        />,
+      );
+    });
+    expect(preview).not.toHaveBeenCalled();
+  });
+
+  it("can retry an unknown count without treating it as zero", async () => {
+    preview.mockRejectedValueOnce(new Error("read failed")).mockResolvedValue({
+      directoryKey: "one",
+      ticket: "ticket",
+      count: null,
+      automatic: true,
+    });
+    await renderUnify(true);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "common.retry" }),
+    );
+    expect(
+      await screen.findByText("settings.historyImport.found"),
+    ).toBeVisible();
+    expect(migrate).not.toHaveBeenCalled();
   });
 
   it("offers restore when turning off after opting into migration", async () => {

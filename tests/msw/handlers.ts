@@ -675,6 +675,7 @@ export const handlers = [
   http.post(`${TAURI_ENDPOINT}/get_privacy_filter_config`, () =>
     success({ enabled: false, filterToolResults: false }),
   ),
+  http.post(`${TAURI_ENDPOINT}/preview_codex_history`, () => success(null)),
   http.post(`${TAURI_ENDPOINT}/get_codex_session_compression`, () =>
     success(true),
   ),

@@ -1321,6 +1321,16 @@
         "invalidResponse": "Service returned invalid data",
         "unavailable": "Service could not provide data"
       }
+    },
+    "historyImport": {
+      "title": "Import older official sessions?",
+      "action": "Back up and import",
+      "total": "Older official sessions found: {{n}}.",
+      "found": "Older official sessions found.",
+      "body": "These sessions may be read-only. This one-time import backs up and imports only older official sessions in the current Codex directory. If you choose Later, you can continue in Settings → App config → Codex.",
+      "unknown": "Could not check older sessions.",
+      "done": "Imported {{files}} files and {{rows}} index entries. Restart Codex to apply.",
+      "failed": "Import incomplete. Check again in Settings. You can restore backups when turning off shared history."
     }
   },
   "cursor": {

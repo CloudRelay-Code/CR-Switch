@@ -1321,6 +1321,16 @@
         "invalidResponse": "Der Dienst hat ungültige Daten zurückgegeben",
         "unavailable": "Der Dienst konnte keine Daten liefern"
       }
+    },
+    "historyImport": {
+      "title": "Ältere offizielle Sitzungen übernehmen?",
+      "action": "Sichern und übernehmen",
+      "total": "{{n}} ältere offizielle Sitzungen gefunden.",
+      "found": "Ältere offizielle Sitzungen gefunden.",
+      "body": "Diese Sitzungen sind möglicherweise schreibgeschützt. Nur ältere offizielle Sitzungen im aktuellen Codex-Verzeichnis werden einmalig gesichert und übernommen. Sie können später unter Einstellungen → App-Konfiguration → Codex fortfahren.",
+      "unknown": "Sitzungen konnten nicht geprüft werden.",
+      "done": "{{files}} Dateien und {{rows}} Indexeinträge übernommen. Starten Sie Codex neu.",
+      "failed": "Übernahme unvollständig. Prüfen Sie die Einstellungen erneut. Beim Abschalten des gemeinsamen Verlaufs können Sie die Sicherung wiederherstellen."
     }
   },
   "cursor": {
