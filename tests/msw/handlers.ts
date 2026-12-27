@@ -63,7 +63,7 @@ export const handlers = [
       for (const entry of row.codexInputs || [])
         values[entry.id] = entry.default;
     Object.assign(values, device.codexDesktopEnhancements || {}, {
-      providerSyncEnabled: device.unifyCodexSessionHistory ?? false,
+      providerSyncEnabled: device.unifyCodexSessionHistory ?? true,
       preserveCodexOfficialAuthOnSwitch:
         device.preserveCodexOfficialAuthOnSwitch ?? false,
       codexProxyWithoutOfficialLogin:

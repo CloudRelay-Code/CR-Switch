@@ -61,7 +61,7 @@ fn merge_settings_for_save(
 /// Fields the manager and the embedded Codex page both edit. A manager save
 /// carries the values it originally read so untouched fields keep their newest
 /// device values, including separate changes to the two quota thresholds.
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CodexSettingsBaseline {
     preserve_codex_official_auth_on_switch: bool,
@@ -69,6 +69,19 @@ pub struct CodexSettingsBaseline {
     unify_codex_session_history: bool,
     unify_codex_migrate_existing: Option<bool>,
     codex_quota_protection: crate::settings::CodexQuotaProtection,
+}
+
+impl Default for CodexSettingsBaseline {
+    fn default() -> Self {
+        let s = crate::settings::AppSettings::default();
+        Self {
+            preserve_codex_official_auth_on_switch: s.preserve_codex_official_auth_on_switch,
+            codex_proxy_without_official_login: s.codex_proxy_without_official_login,
+            unify_codex_session_history: s.unify_codex_session_history,
+            unify_codex_migrate_existing: s.unify_codex_migrate_existing,
+            codex_quota_protection: s.codex_quota_protection,
+        }
+    }
 }
 
 impl CodexSettingsBaseline {
@@ -466,6 +479,31 @@ mod tests {
     };
 
     #[test]
+    fn codex_history_defaults_do_not_grant_migration_or_overwrite_an_opt_out() {
+        for fresh in [AppSettings::default(), serde_json::from_str("{}").unwrap()] {
+            assert!(fresh.unify_codex_session_history);
+            assert!(fresh.unify_codex_migrate_existing.is_none());
+        }
+        for saved in [true, false] {
+            let s: AppSettings = serde_json::from_value(serde_json::json!({
+                "unifyCodexSessionHistory":saved, "unifyCodexMigrateExisting":!saved
+            }))
+            .unwrap();
+            assert_eq!(s.unify_codex_session_history, saved);
+            assert_eq!(s.unify_codex_migrate_existing, Some(!saved));
+        }
+        let baseline: super::CodexSettingsBaseline = serde_json::from_str("{}").unwrap();
+        assert!(baseline.unify_codex_session_history);
+        let mut draft = AppSettings::default();
+        let latest = AppSettings {
+            unify_codex_session_history: false,
+            ..AppSettings::default()
+        };
+        baseline.merge_unedited(&mut draft, &latest);
+        assert!(!draft.unify_codex_session_history);
+    }
+
+    #[test]
     fn shared_codex_fields_merge_the_manager_draft_with_a_later_desktop_save() {
         let baseline = super::CodexSettingsBaseline::default();
         let mut manager = AppSettings {
@@ -503,6 +541,7 @@ mod tests {
     #[test]
     fn enabling_shared_history_keeps_the_selected_migration_choice() {
         let baseline = super::CodexSettingsBaseline {
+            unify_codex_session_history: false,
             unify_codex_migrate_existing: Some(false),
             ..Default::default()
         };

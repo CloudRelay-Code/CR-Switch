@@ -1579,6 +1579,7 @@ async fn codex_routes_between_official_and_third_party_contracts() {
     );
     crate::settings::update_settings(crate::settings::AppSettings {
         preserve_codex_official_auth_on_switch: true,
+        unify_codex_session_history: false,
         ..Default::default()
     })
     .unwrap();
@@ -1812,6 +1813,7 @@ fn ours_catalog_pointer() -> String {
 fn set_preservation(on: bool) {
     crate::settings::update_settings(crate::settings::AppSettings {
         preserve_codex_official_auth_on_switch: on,
+        unify_codex_session_history: false,
         ..Default::default()
     })
     .unwrap();
@@ -2395,6 +2397,7 @@ async fn codex_paused_official_login_writes_a_login_free_custom_table() {
         let mut settings = crate::settings::get_settings();
         settings.preserve_codex_official_auth_on_switch = true;
         settings.codex_proxy_without_official_login = paused;
+        settings.unify_codex_session_history = false;
         crate::settings::update_settings(settings).unwrap();
     };
     set_paused(false);

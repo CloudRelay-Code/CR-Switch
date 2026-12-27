@@ -166,7 +166,7 @@ export function CodexAuthSettings({
           title: t("settings.unifyCodexSessionHistory"),
           body: t("settings.unifyCodexSessionHistoryDescription"),
         }}
-        checked={settings.unifyCodexSessionHistory ?? false}
+        checked={settings.unifyCodexSessionHistory ?? true}
         onCheckedChange={handleUnifyHistoryChange}
       />
 

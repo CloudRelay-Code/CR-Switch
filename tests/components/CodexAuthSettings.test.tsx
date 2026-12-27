@@ -179,6 +179,12 @@ describe("CodexAuthSettings unified session history toggle", () => {
     diskUsageMock.mockResolvedValue(0);
   });
 
+  it("uses the on default for a missing field without saving or migrating", async () => {
+    const onChange = await renderWith(false);
+    expect(screen.getByRole("switch", { name: UNIFY })).toBeChecked();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   async function renderUnify(enabled: boolean, migrateExisting?: boolean) {
     const onChange = vi.fn().mockResolvedValue(true);
     await act(async () => {

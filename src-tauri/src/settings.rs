@@ -591,10 +591,10 @@ pub struct AppSettings {
     pub codex_proxy_without_official_login: bool,
     /// Run official Codex providers under the shared "custom" model_provider id
     /// so official sessions share one resume-history bucket with third-party
-    /// providers. Opt-in: defaults to false.
-    #[serde(default)]
+    /// providers. Existing explicit preferences take precedence.
+    #[serde(default = "default_true")]
     pub unify_codex_session_history: bool,
-    /// User opted in (via the enable dialog checkbox) to migrate official
+    /// Legacy recurring opt-in to migrate official
     /// sessions ("openai" bucket) into the shared bucket. While set, every
     /// launch also moves official sessions left behind since; cleared when the
     /// toggle turns off.
@@ -815,7 +815,7 @@ impl Default for AppSettings {
             preserve_codex_official_auth_on_switch: false,
             codex_quota_protection: CodexQuotaProtection::default(),
             codex_proxy_without_official_login: false,
-            unify_codex_session_history: false,
+            unify_codex_session_history: true,
             unify_codex_migrate_existing: None,
             codex_stack_classic_tools: true,
             codex_stack_subagent_model: None,
