@@ -6,6 +6,7 @@
 //! 缺键时补上默认值；用户的选择保存在 `config.toml`，经写入引擎落盘。
 
 mod archive;
+pub(crate) use archive::{HistoryPublication, HistorySource};
 pub(crate) mod maintenance;
 
 use std::path::Path;

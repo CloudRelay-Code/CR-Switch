@@ -468,7 +468,7 @@ export interface Settings {
   // Run official Codex under the shared "custom" provider id so future
   // sessions share one resume-history bucket with third-party providers
   unifyCodexSessionHistory?: boolean;
-  // User opted in (enable dialog checkbox) to migrate existing official sessions
+  // Legacy recurring permission only. One-time migration never enables it.
   unifyCodexMigrateExisting?: boolean;
   // Codex aggregation: every catalog row uses the classic (v1) sub-agent tools,
   // so a sub-agent on another provider can read its task (on by default)

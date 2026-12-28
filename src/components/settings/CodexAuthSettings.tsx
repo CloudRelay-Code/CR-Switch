@@ -8,6 +8,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { settingsApi } from "@/lib/api";
 import { formatBytes } from "@/components/settings/BackupStorageSection";
 import { CodexDesktopEnhancements } from "./CodexDesktopEnhancements";
+import { HistoryMigrationRow } from "./CodexHistoryMigration";
+import { sanitizeDir } from "@/config/directoryApps";
 import { CodexQuotaProtectionSettings } from "./CodexQuotaProtectionSettings";
 
 interface CodexAuthSettingsProps {
@@ -18,12 +20,15 @@ interface CodexAuthSettingsProps {
   ) => void | boolean | Promise<void | boolean>;
   /** 已保存的 Codex 配置目录覆盖（不是输入框里的草稿）：变了就重读会话压缩状态 */
   codexConfigDir?: string;
+  /** 设置页会先乐观更新表单。等保存完成并刷新设置后再读取迁入候选。 */
+  savedHistoryEnabled?: boolean;
 }
 
 export function CodexAuthSettings({
   settings,
   onChange,
   codexConfigDir,
+  savedHistoryEnabled = true,
 }: CodexAuthSettingsProps) {
   const { t } = useTranslation();
   const [showEnableConfirm, setShowEnableConfirm] = useState(false);
@@ -94,17 +99,14 @@ export function CodexAuthSettings({
       });
   };
 
-  const handleEnableConfirm = (migrateExisting: boolean) => {
+  const handleEnableConfirm = () => {
     setShowEnableConfirm(false);
     void onChange({
       unifyCodexSessionHistory: true,
-      unifyCodexMigrateExisting: migrateExisting,
     });
   };
 
-  // 备份探测可能落后于正在后台进行的迁移（刚勾选迁入就立刻关闭时，
-  // 备份尚未产出）。只要本轮勾选过"迁入既有会话"，就必须提供恢复入口；
-  // 真正有没有账本交给后端 restore 的 skippedReason 判定。
+  // 旧授权的后台补迁可能尚未写完备份。
   const showRestoreOption =
     hasUnifyBackup || (settings.unifyCodexMigrateExisting ?? false);
 
@@ -166,9 +168,15 @@ export function CodexAuthSettings({
           title: t("settings.unifyCodexSessionHistory"),
           body: t("settings.unifyCodexSessionHistoryDescription"),
         }}
-        checked={settings.unifyCodexSessionHistory ?? false}
+        checked={settings.unifyCodexSessionHistory ?? true}
         onCheckedChange={handleUnifyHistoryChange}
       />
+      {savedHistoryEnabled &&
+        (settings.unifyCodexSessionHistory ?? true) &&
+        sanitizeDir(settings.codexConfigDir) ===
+          sanitizeDir(codexConfigDir) && (
+          <HistoryMigrationRow key={codexConfigDir ?? ""} />
+        )}
 
       <SettingsSwitchRow
         label={t("settings.codexSessionCompression")}
@@ -199,9 +207,6 @@ export function CodexAuthSettings({
         isOpen={showEnableConfirm}
         title={t("confirm.unifyCodexHistory.title")}
         message={t("confirm.unifyCodexHistory.message")}
-        checkboxLabel={t("confirm.unifyCodexHistory.migrateExisting")}
-        // 新版 Codex 会锁住留在官方组的会话，默认勾上迁入
-        checkboxDefaultChecked
         confirmText={t("confirm.unifyCodexHistory.confirm")}
         variant="info"
         onConfirm={handleEnableConfirm}

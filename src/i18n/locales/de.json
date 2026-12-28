@@ -537,8 +537,7 @@
     },
     "unifyCodexHistory": {
       "title": "Einheitlicher Codex-Sitzungsverlauf",
-      "message": "Wenn aktiviert, läuft das offizielle Abonnement unter der gemeinsamen Anbieter-ID „custom“. Offizielle und Drittanbieter-Sitzungen bilden damit eine Gruppe: Neuere Codex-Versionen können beide fortsetzen, und die Fortsetzungsliste der CLI zeigt sie gemeinsam an.\n\nSie können auch Ihre vorhandenen offiziellen Sitzungen migrieren; in diesem Fall verschiebt CR-Switch bei jedem Start außerdem alle zurückgebliebenen offiziellen Sitzungen (zuvor wird in ~/.cr-switch/backups gesichert; beim Deaktivieren können Sie sie wiederherstellen). Nicht migrierte Sitzungen bleiben in neueren Codex-Versionen schreibgeschützt. Starten Sie Codex nach der Migration neu.\n\nHinweis: Das Fortsetzen einer alten Sitzung über Anbietergrenzen hinweg kann fehlschlagen, weil das andere Backend den verschlüsselten encrypted_content des Reasonings nicht entschlüsseln kann.",
-      "migrateExisting": "Auch vorhandenen offiziellen Sitzungsverlauf migrieren",
+      "message": "Neue Sitzungen teilen sich den Verlauf. Die Übernahme älterer offizieller Sitzungen erfordert eine separate Bestätigung. Bis dahin sind sie eventuell schreibgeschützt. Andere Anbieter können verschlüsselte Inhalte möglicherweise nicht lesen.",
       "confirm": "Verstanden, aktivieren"
     },
     "unifyCodexHistoryOff": {
@@ -1322,6 +1321,16 @@
         "invalidResponse": "Der Dienst hat ungültige Daten zurückgegeben",
         "unavailable": "Der Dienst konnte keine Daten liefern"
       }
+    },
+    "historyImport": {
+      "title": "Ältere offizielle Sitzungen übernehmen?",
+      "action": "Sichern und übernehmen",
+      "total": "{{n}} ältere offizielle Sitzungen gefunden.",
+      "found": "Ältere offizielle Sitzungen gefunden.",
+      "body": "Diese Sitzungen sind möglicherweise schreibgeschützt. Nur ältere offizielle Sitzungen im aktuellen Codex-Verzeichnis werden einmalig gesichert und übernommen. Sie können später unter Einstellungen → App-Konfiguration → Codex fortfahren.",
+      "unknown": "Sitzungen konnten nicht geprüft werden.",
+      "done": "{{files}} Dateien und {{rows}} Indexeinträge übernommen. Starten Sie Codex neu.",
+      "failed": "Übernahme unvollständig. Prüfen Sie die Einstellungen erneut. Beim Abschalten des gemeinsamen Verlaufs können Sie die Sicherung wiederherstellen."
     }
   },
   "cursor": {
@@ -4561,8 +4570,8 @@
     "visibleHelp": "Wenn ausgeschaltet, erscheint die App nicht mehr in der Seitenleiste, im Tray-Menü, in den App-Spalten von MCP / Skills oder in den App-Auswahlen bei Prompts und Sitzungen. Sie wird nur ausgeblendet: Ihre Anbieter, MCP-Server und anderen Einstellungen bleiben erhalten, und ihre eigenen Konfigurationsdateien bleiben unberührt.",
     "desktopHelp": "Der Verbindungsstatus zeigt, ob CR-Switch einen Anbieter für Claude Desktop eingerichtet hat. Die Version stammt von der installierten App.",
     "desktop": {
-      "start": "ChatGPT Desktop starten",
-      "restart": "ChatGPT Desktop neu starten",
+      "start": "Codex starten",
+      "restart": "Codex neu starten",
       "starting": "Wird gestartet…",
       "restarting": "Wird neu gestartet…",
       "checkRunning": "Status prüfen",
@@ -4570,12 +4579,11 @@
       "running": "Desktop-App läuft",
       "notRunning": "Desktop-App beendet",
       "runningUnknown": "Status der Desktop-App unbekannt",
-      "restartHint": "CR-Switch fordert die ausgewählte App zum Beenden auf. Läuft sie nach 15 Sekunden noch, beendet CR-Switch diese Instanz und öffnet sie erneut.",
-      "openWithCrs": "CRS-Desktop-Erweiterungen öffnen",
+      "restartHint": "Speichern Sie zuerst Ihre Arbeit. Ein Neustart unterbricht Aufgaben und kann die gewählte Instanz zwangsweise beenden.",
       "connection": {
         "starting": "Verbindung wird hergestellt…",
         "connected": "Mit CR-Switch verbunden",
-        "needsRestart": "Speichere deine Arbeit, beende ChatGPT Desktop über den Infobereich oder das App-Menü und öffne dann die CRS-Desktop-Erweiterungen.",
+        "needsRestart": "Codex wurde gestartet, aber CRS konnte keine Verbindung herstellen. Prüfen Sie die Ursache und versuchen Sie es erneut.",
         "disconnected": "Verbindung getrennt"
       },
       "sectionUnknown": "Installationsstatus unbekannt · {{count}}",
@@ -4612,6 +4620,14 @@
         "completed": "Installierte Version bestätigt",
         "failed": "Vorgang fehlgeschlagen",
         "cancelled": "Vorgang abgebrochen"
+      },
+      "reload": {
+        "title": "Codex-Einstellungen gespeichert",
+        "start": "Starten Sie Codex, um die Änderungen zu übernehmen.",
+        "restart": "Starten Sie Codex neu, um die Änderungen zu übernehmen.",
+        "apps": "Zu den Apps",
+        "busy": "Eine Installation oder ein Update läuft. Versuchen Sie es später erneut.",
+        "failed": "Ihre Änderungen sind gespeichert. Prüfen Sie Codex unter Apps oder starten Sie es manuell."
       }
     },
     "workbuddyHelp": "WorkBuddy ist eine Desktop-App und kann hier weder installiert noch aktualisiert werden; sie aktualisiert sich selbst. CR-Switch verbindet sich über deren Konfigurationsdatei (~/.workbuddy/models.json) damit.",
@@ -4782,6 +4798,7 @@
     "action": {
       "switch": "Wechseln",
       "routeHere": "Hierhin routen",
+      "reenableApiKey": "API-Schlüssel erneut aktivieren",
       "backToDirectAndUse": "Zurück zu Direkt und verwenden",
       "addToQueue": "Zur Warteschlange hinzufügen",
       "removeFromQueue": "Aus der Warteschlange entfernen",

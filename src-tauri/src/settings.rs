@@ -591,13 +591,11 @@ pub struct AppSettings {
     pub codex_proxy_without_official_login: bool,
     /// Run official Codex providers under the shared "custom" model_provider id
     /// so official sessions share one resume-history bucket with third-party
-    /// providers. Opt-in: defaults to false.
-    #[serde(default)]
+    /// providers. Existing explicit preferences take precedence.
+    #[serde(default = "default_true")]
     pub unify_codex_session_history: bool,
-    /// User opted in (via the enable dialog checkbox) to migrate official
-    /// sessions ("openai" bucket) into the shared bucket. While set, every
-    /// launch also moves official sessions left behind since; cleared when the
-    /// toggle turns off.
+    /// Legacy recurring consent to import older official sessions on launch.
+    /// Turning off shared history revokes true. Explicit false suppresses automatic offers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unify_codex_migrate_existing: Option<bool>,
     /// Codex 聚合模式下，合并目录里的每个模型都改用经典子 agent 工具（`multi_agent_version`
@@ -815,7 +813,7 @@ impl Default for AppSettings {
             preserve_codex_official_auth_on_switch: false,
             codex_quota_protection: CodexQuotaProtection::default(),
             codex_proxy_without_official_login: false,
-            unify_codex_session_history: false,
+            unify_codex_session_history: true,
             unify_codex_migrate_existing: None,
             codex_stack_classic_tools: true,
             codex_stack_subagent_model: None,
@@ -1323,12 +1321,6 @@ pub fn mark_codex_legacy_official_history_bucket_migrated(
 
 pub fn unify_codex_migrate_existing_requested() -> bool {
     get_settings().unify_codex_migrate_existing.unwrap_or(false)
-}
-
-pub fn clear_codex_unify_migrate_existing() -> Result<(), AppError> {
-    mutate_settings(|settings| {
-        settings.unify_codex_migrate_existing = None;
-    })
 }
 
 /// 记下当前是否处于轻量模式（见 [`AppSettings::lightweight_mode`]），值没变就不写盘。

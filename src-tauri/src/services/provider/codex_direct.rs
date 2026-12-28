@@ -587,6 +587,20 @@ impl Planned {
     }
 }
 
+tokio::task_local! {
+    static KEEP_LIVE_OPENAI: ();
+}
+
+// Retain the current grouping across CRS lifecycle work, including recovery
+// to direct mode. Other concurrent tasks still use their explicit settings.
+pub(crate) async fn during_restore<F: std::future::Future>(work: F) -> F::Output {
+    if crate::codex_history_migration::codex_live_history_bucket().as_deref() == Some("openai") {
+        KEEP_LIVE_OPENAI.scope((), work).await
+    } else {
+        work.await
+    }
+}
+
 /// 算出写入内容；行有问题（比如会把官方登录发给第三方）就在这里报错，什么都不写。
 pub(crate) fn plan(
     db: &Database,
@@ -594,6 +608,8 @@ pub(crate) fn plan(
     target: &Target<'_>,
     prepared: &Prepared,
 ) -> Result<Planned, AppError> {
+    let unified = crate::settings::unify_codex_session_history()
+        && KEEP_LIVE_OPENAI.try_with(|_| ()).is_err();
     let facts = row_facts(db)?;
     let provider = target_provider(target);
     let projection = provider.map(project).transpose()?;
@@ -622,9 +638,7 @@ pub(crate) fn plan(
                 None => AuthGoal::ThirdParty,
             };
             match &projection.route {
-                Route::Official if crate::settings::unify_codex_session_history() => {
-                    (RouteWrite::OfficialMirror, None, auth)
-                }
+                Route::Official if unified => (RouteWrite::OfficialMirror, None, auth),
                 Route::Official => (
                     RouteWrite::Official {
                         dormant_base_url: configured_proxy_base_url(db),
@@ -665,7 +679,7 @@ pub(crate) fn plan(
                 } else {
                     RouteWrite::OfficialProxy {
                         base_url: base_url.to_string(),
-                        unified: crate::settings::unify_codex_session_history(),
+                        unified,
                     }
                 };
                 (route, None, auth)
@@ -689,10 +703,7 @@ pub(crate) fn plan(
                     }
                     _ => false,
                 };
-                if !client_owned
-                    && !without_login
-                    && !crate::settings::unify_codex_session_history()
-                {
+                if !client_owned && !without_login && !unified {
                     openai_route = Some(base_url.to_string());
                 }
                 if let Route::Custom { table, .. } = &projection.route {

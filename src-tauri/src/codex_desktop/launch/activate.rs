@@ -10,6 +10,7 @@ pub(super) async fn start(
     let reserved = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .map_err(|e| e.to_string())?;
     let port = reserved.local_addr().map_err(|e| e.to_string())?.port();
+    #[cfg(not(target_os = "windows"))]
     let argument = format!("--remote-debugging-port={port}");
     drop(reserved);
 
@@ -27,21 +28,24 @@ pub(super) async fn start(
         let pid = child
             .id()
             .ok_or("Codex did not return a process identity")?;
+        #[cfg(target_os = "linux")]
+        let tracked = crate::services::desktop_apps::track_codex_child(pid);
         // Reap this child on normal exit. CRS shutdown always leaves the native process alone.
         tokio::spawn(async move {
             let _ = child.wait().await;
+            #[cfg(target_os = "linux")]
+            drop(tracked);
         });
         pid
     };
     #[cfg(target_os = "windows")]
     let pid = {
-        // The official registered AppX application must be activated in its package context.
-        let aumid = app.app_user_model_id.clone();
-        let activation = tokio::task::spawn_blocking(move || activate_packaged(&aumid, &argument));
-        tokio::time::timeout(std::time::Duration::from_secs(10), activation)
-            .await
-            .map_err(|_| "Windows did not return a verified Codex activation in time")?
-            .map_err(|e| e.to_string())??
+        let selected = app.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::services::desktop_apps::open_managed(&selected, port)
+        })
+        .await
+        .map_err(|e| e.to_string())??
     };
     Ok(Instance {
         installation_id: installation_id.into(),

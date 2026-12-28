@@ -537,8 +537,7 @@
     },
     "unifyCodexHistory": {
       "title": "Birleşik Codex oturum geçmişi",
-      "message": "Etkinleştirildiğinde resmî abonelik paylaşılan \"custom\" sağlayıcı kimliğiyle çalışır ve resmî ile üçüncü taraf oturumlar tek grupta toplanır: yeni Codex her ikisine de devam edebilir, CLI'nin devam listesi de bunları birlikte gösterir.\n\nMevcut resmî oturumlarınızı da taşıyabilirsiniz; taşırsanız CR-Switch her açılışta geride kalan resmî oturumları da taşır (önce ~/.cr-switch/backups konumuna yedeklenir; bu ayarı kapatırken geri yükleyebilirsiniz). Taşımadığınız oturumlar yeni Codex'te salt okunur kalır. Taşıma bittikten sonra Codex'i yeniden başlatın.\n\nNot: Diğer arka uç encrypted_content içindeki akıl yürütme verilerinin şifresini çözemediği için eski bir oturuma farklı bir sağlayıcıyla devam etmek başarısız olabilir.",
-      "migrateExisting": "Ayrıca mevcut resmi oturum geçmişini taşıyın",
+      "message": "Yeni oturumlar geçmişi paylaşır. Eski resmi oturumları taşımak için ayrıca onay gerekir. O zamana kadar oturumlar salt okunur olabilir. Farklı sağlayıcılar bazı şifreli içerikleri okuyamayabilir.",
       "confirm": "Anladım, etkinleştir"
     },
     "unifyCodexHistoryOff": {
@@ -1322,6 +1321,16 @@
         "invalidResponse": "Hizmet geçersiz veri döndürdü",
         "unavailable": "Hizmet veri sağlayamadı"
       }
+    },
+    "historyImport": {
+      "title": "Eski resmi oturumlar taşınsın mı?",
+      "action": "Yedekle ve taşı",
+      "total": "{{n}} eski resmi oturum bulundu.",
+      "found": "Eski resmi oturumlar bulundu.",
+      "body": "Taşınana kadar salt okunur olabilirler. Bu işlem yalnızca geçerli Codex dizinindeki eski resmi oturumları bir defaya mahsus yedekler ve taşır. Daha sonra Ayarlar → Uygulama yapılandırması → Codex bölümünden devam edebilirsiniz.",
+      "unknown": "Oturumlar kontrol edilemedi.",
+      "done": "{{files}} dosya ve {{rows}} dizin kaydı taşındı. Codex’i yeniden başlatın.",
+      "failed": "Taşıma tamamlanmadı. Ayarlarda tekrar kontrol edin. Ortak geçmişi kapatırken yedekleri geri yükleyebilirsiniz."
     }
   },
   "cursor": {
@@ -4515,8 +4524,8 @@
       "copilot": "npm ile kurulur"
     },
     "desktop": {
-      "start": "ChatGPT Desktop’ı başlat",
-      "restart": "ChatGPT Desktop’ı yeniden başlat",
+      "start": "Codex’i başlat",
+      "restart": "Codex’i yeniden başlat",
       "starting": "Başlatılıyor…",
       "restarting": "Yeniden başlatılıyor…",
       "checkRunning": "Durumu denetle",
@@ -4524,12 +4533,11 @@
       "running": "Masaüstü uygulaması çalışıyor",
       "notRunning": "Masaüstü uygulaması çalışmıyor",
       "runningUnknown": "Masaüstü uygulamasının durumu bilinmiyor",
-      "restartHint": "CR-Switch seçili uygulamanın kapanmasını ister. Uygulama 15 saniye sonra hâlâ çalışıyorsa bu örneği sonlandırıp yeniden açar.",
-      "openWithCrs": "CRS masaüstü geliştirmelerini aç",
+      "restartHint": "Önce çalışmanızı kaydedin. Yeniden başlatma görevleri keser ve seçilen örneği zorla kapatabilir.",
       "connection": {
         "starting": "Bağlanıyor…",
         "connected": "CR-Switch bağlantısı kuruldu",
-        "needsRestart": "Çalışmanızı kaydedip tepsiden veya uygulama menüsünden ChatGPT Desktop’ı kapatın ve ardından CRS masaüstü geliştirmelerini açın.",
+        "needsRestart": "Codex açıldı ancak CRS bağlanamadı. Nedeni kontrol edip tekrar deneyin.",
         "disconnected": "Bağlantı kesildi"
       },
       "sectionUnknown": "Yükleme durumu bilinmiyor · {{count}}",
@@ -4566,6 +4574,14 @@
         "completed": "Yüklü sürüm doğrulandı",
         "failed": "İşlem başarısız oldu",
         "cancelled": "İşlem iptal edildi"
+      },
+      "reload": {
+        "title": "Codex ayarları kaydedildi",
+        "start": "Uygulamak için Codex’i başlatın.",
+        "restart": "Uygulamak için Codex’i yeniden başlatın.",
+        "apps": "Uygulamalara git",
+        "busy": "Yükleme veya güncelleme sürüyor. Daha sonra tekrar deneyin.",
+        "failed": "Ayarlar korundu. Uygulamalar sayfasında Codex’i kontrol edin veya elle başlatın."
       }
     },
     "workbuddyHelp": "WorkBuddy bir masaüstü uygulamasıdır; buradan kurulamaz veya yükseltilemez, kendini günceller. CR-Switch ona yapılandırma dosyası (~/.workbuddy/models.json) üzerinden bağlanır.",
@@ -4711,6 +4727,7 @@
     "action": {
       "switch": "Geçiş yap",
       "routeHere": "Buraya yönlendir",
+      "reenableApiKey": "API anahtarını yeniden etkinleştir",
       "backToDirectAndUse": "Doğrudan bağlantıya dön ve kullan",
       "addToQueue": "Kuyruğa ekle",
       "removeFromQueue": "Kuyruktan kaldır",

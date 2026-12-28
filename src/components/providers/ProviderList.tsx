@@ -734,6 +734,7 @@ export function ProviderList({
       }
       presentation={
         canReenableCloudRelay &&
+        !provider.meta?.cloudrelay?.detached &&
         isCloudRelayReenableReason(
           provider.meta?.cloudrelay?.activationDisabledReason,
         )

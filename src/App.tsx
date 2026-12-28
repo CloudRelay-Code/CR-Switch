@@ -41,6 +41,7 @@ import { isCloudRelayKeyRecommended } from "@/lib/cloudrelay/recommendations";
 import type { AppId, ProviderSwitchEvent } from "@/lib/api";
 import { checkAllEnvConflicts, checkEnvConflicts } from "@/lib/api/env";
 import { useProviderActions } from "@/hooks/useProviderActions";
+import { useCodexActivation } from "@/hooks/useCodexActivation";
 import { useCloudRelay } from "@/hooks/useCloudRelay";
 import { useCloudRelayExpiry } from "@/hooks/useCloudRelayExpiry";
 import {
@@ -60,11 +61,6 @@ import {
   useTrayNavigation,
 } from "@/hooks/useTrayNavigation";
 import { useTauriEvent } from "@/hooks/useTauriEvent";
-import {
-  CODEX_UNIFY_MIGRATION_FINISHED_EVENT,
-  showCodexUnifyMigrationFinished,
-  type CodexUnifyMigrationFinished,
-} from "@/utils/codexHistorySplitHint";
 import { useLastValidValue } from "@/hooks/useLastValidValue";
 import {
   extractErrorMessage,
@@ -100,6 +96,7 @@ import {
 import { WindowControls } from "@/components/shell/WindowControls";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
+import { CodexActivationDialogs } from "@/components/providers/CodexActivationDialogs";
 import { ProviderList } from "@/components/providers/ProviderList";
 import { AgyNativeLogin } from "@/components/providers/AgyNativeLogin";
 import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
@@ -350,6 +347,14 @@ function App() {
     providerId: string;
     nonce: number;
   } | null>(null);
+  useEffect(() => {
+    if (
+      trayNeedsRoute &&
+      (trayNeedsRoute.app !== activeApp || currentView !== "providers")
+    ) {
+      setTrayNeedsRoute(null);
+    }
+  }, [trayNeedsRoute, activeApp, currentView]);
   const [mcpManagementBusy, setMcpManagementBusy] = useState(false);
   const [skillsNavigationBusy, setSkillsNavigationBusy] = useState(false);
   const [promptNavigationBusy, setPromptNavigationBusy] = useState(false);
@@ -485,6 +490,11 @@ function App() {
   const isOpenClawView = activeApp === "openclaw" && isAppPage(currentView);
   const { data: openclawHealthWarnings = [] } =
     useOpenClawHealth(isOpenClawView);
+  const codexChannel = activeApp === "codex" && currentView === "providers";
+  const activation = useCodexActivation(
+    codexChannel,
+    settingsData?.codexConfigDir,
+  );
   const {
     addProvider,
     updateProvider,
@@ -495,6 +505,7 @@ function App() {
   } = useProviderActions(
     activeApp,
     isProxyRunning && isCurrentAppTakeoverActive,
+    codexChannel ? activation.beginCodexChange : undefined,
   );
   const handleEnablePiProvider = async (
     provider: Provider,
@@ -652,12 +663,6 @@ function App() {
       console.error("[App] Failed to update tray menu", error);
     }
   });
-
-  // 开启统一会话历史后的后台迁入跑完了：提示用户现在可以重启 Codex
-  useTauriEvent<CodexUnifyMigrationFinished>(
-    CODEX_UNIFY_MIGRATION_FINISHED_EVENT,
-    (payload) => showCodexUnifyMigrationFinished(payload, t),
-  );
 
   // 应用项目后刷新相关缓存（providers 由既有 provider-switched 监听承接；
   // proxy 状态由后端直接改 DB，不走 mutation，必须显式刷新）
@@ -1792,6 +1797,9 @@ function App() {
       return (
         <SwitchModePanel
           key={modeAppId}
+          beginCodexChange={
+            codexChannel ? activation.beginCodexChange : undefined
+          }
           app={modeAppId}
           statusSlot={connectionStatusSlot}
           providers={providers}
@@ -2240,6 +2248,21 @@ function App() {
         onCancel={() => setLaunchDashboardOpen(false)}
       />
 
+      {codexChannel && settingsData?.firstRunNoticeConfirmed === true && (
+        <CodexActivationDialogs
+          key={settingsData.codexConfigDir ?? ""}
+          visible={
+            mainWindowVisible === true &&
+            !deepLinkBlocking &&
+            !startupNoticeBlocking &&
+            !cloudRelayLoginOpen
+          }
+          historyEnabled={settingsData.unifyCodexSessionHistory !== false}
+          request={activation.request}
+          finish={activation.finish}
+          openApps={() => setCurrentView("apps")}
+        />
+      )}
       <DeepLinkImportDialog onBlockingChange={setDeepLinkBlocking} />
       <FirstRunNoticeDialog />
       <NewLayoutDialog />

@@ -79,7 +79,7 @@ impl CatalogBinding {
         if install {
             // Presentation scripts are compiled into CRS. Neither routes nor page input provide executable code.
             let enhancements = crate::codex_desktop::enhancements::native_renderer();
-            let script = format!("(() => {{ const u = new URL(location.href); if (self !== top || u.protocol !== 'app:' || u.host !== '-' || u.pathname !== '/index.html' || [...u.searchParams].some(([k,v]) => !((k === 'initialRoute' && v === '/') || (k === 'restoreLastRoute' && v === '1')))) return false;\n{}\n{}\nreturn true; }})()",
+            let script = format!("(() => {{ const u = new URL(location.href); if (self !== top || u.protocol !== 'app:' || u.host !== '-' || u.pathname !== '/index.html' || u.username || u.password || [...u.searchParams].some(([k,v]) => !((k === 'initialRoute' && v === '/') || (k === 'restoreLastRoute' && v === '1') || (k === 'hostId' && v === 'local')))) return false;\n{}\n{}\nreturn true; }})()",
                 include_str!("../renderer/weixin-sync.js"), enhancements);
             let result = connection.command("Runtime.evaluate", json!({
                 "expression":script,"uniqueContextId":self.context,"returnByValue":true,"allowUnsafeEvalBlockedByCSP":false,

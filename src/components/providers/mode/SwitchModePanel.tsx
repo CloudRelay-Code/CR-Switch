@@ -29,7 +29,15 @@ import {
 } from "@/lib/query/failover";
 import { useModeActions } from "@/hooks/useModeActions";
 import { getRoutingReason } from "@/utils/routingReason";
+import {
+  isDialogSlotAvailable,
+  waitForDialogSlot,
+} from "@/utils/waitForDialogSlot";
 import { CODEX_OFFICIAL_PROVIDER_ID } from "@/utils/providerCapabilities";
+import {
+  needsCodexDesktop,
+  type BeginCodexChange,
+} from "@/utils/codexKeyActivation";
 import { routeSwitchNotification } from "@/utils/routeSwitchNotification";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { Button } from "@/components/ui/button";
@@ -70,6 +78,7 @@ type ListCallbacks = Pick<
 >;
 
 interface SwitchModePanelProps extends ListCallbacks {
+  beginCodexChange?: BeginCodexChange;
   app: AppIdWith<"routeMode">;
   statusSlot?: HTMLDivElement | null;
   providers: Record<string, Provider>;
@@ -78,7 +87,7 @@ interface SwitchModePanelProps extends ListCallbacks {
   scrollRef?: RefObject<HTMLDivElement>;
   onSwitch: (
     provider: Provider,
-    options?: { acknowledgedRouting?: boolean },
+    options?: { acknowledgedRouting?: boolean; fromTray?: boolean },
   ) => unknown;
   onOpenRoutingSettings: () => void;
   startupFailure?: StartupAttachFailure;
@@ -101,6 +110,7 @@ const modesFor = (app: AppIdWith<"routeMode">): AppMode[] =>
  * tab 只负责查看；要生效必须点写明后果的按钮（确认框），回到直连也一样。
  */
 export function SwitchModePanel({
+  beginCodexChange,
   statusSlot,
   app,
   providers,
@@ -173,19 +183,29 @@ export function SwitchModePanel({
   }, [app, active, directId, routeId, stack?.staleClients?.auth]);
   const staleRevision = stack?.staleRevision ?? "";
 
-  // 供应商还没加载完时先等着，到了再弹
+  // 托盘请求可能晚于迁入或启动确认。等供应商和弹窗位置都就绪后再消费请求。
   useEffect(() => {
     if (!needsRouteRequest) return;
     const provider = providers[needsRouteRequest.providerId];
     if (!provider) return;
-    setDialog({
-      kind: "needsRoute",
-      providerId: provider.id,
-      reason: getRoutingReason(app, provider, t) ?? "",
-    });
-    onNeedsRouteHandled?.();
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      while (!signal.aborted && !isDialogSlotAvailable()) {
+        await waitForDialogSlot(signal);
+      }
+      if (signal.aborted) return;
+      setDialog({
+        kind: "needsRoute",
+        providerId: provider.id,
+        fromTray: true,
+        reason: getRoutingReason(app, provider, t) ?? "",
+      });
+      onNeedsRouteHandled?.();
+    })();
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsRouteRequest?.nonce, providers]);
+  }, [app, needsRouteRequest?.nonce, needsRouteRequest?.providerId, providers]);
 
   const providerList = useMemo(() => Object.values(providers), [providers]);
   const nameOf = (id: string | null) =>
@@ -263,7 +283,9 @@ export function SwitchModePanel({
         setDialog({
           kind: "needsRoute",
           providerId: provider.id,
-          reason: getRoutingReason(app, provider, t) ?? "",
+          reason:
+            getRoutingReason(app, provider, t) ??
+            t("notifications.proxyReasonRoutingRequired"),
         }),
       exitAndUse,
       routeTo: (provider: Provider) => void onSwitch(provider),
@@ -347,6 +369,10 @@ export function SwitchModePanel({
     setFailover.mutate({ appType: app, enabled: true });
   };
 
+  const fromTray = dialog?.kind === "needsRoute" && dialog.fromTray === true;
+  const startChange = () =>
+    app === "codex" && !fromTray ? beginCodexChange?.() : undefined;
+
   const enterMode = async (
     target: Exclude<AppMode, "direct">,
     pick: string,
@@ -364,7 +390,15 @@ export function SwitchModePanel({
       });
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
     }
-    await modeActions.enter(target, pick, providers[pick]?.name);
+    const complete = startChange();
+    const prompt = !!complete && needsCodexDesktop(app, providers[pick]);
+    const reload = await modeActions.enter(
+      target,
+      pick,
+      providers[pick]?.name,
+      prompt,
+    );
+    complete?.(reload);
   };
 
   const eligibleIds = providerList
@@ -689,16 +723,27 @@ export function SwitchModePanel({
         }
         onClose={() => setDialog(null)}
         onEnter={enterMode}
-        onExit={(useProviderId) =>
-          modeActions.exitToDirect({
+        onExit={async (useProviderId) => {
+          const complete = startChange();
+          const prompt =
+            !!complete &&
+            !!useProviderId &&
+            needsCodexDesktop(app, providers[useProviderId]);
+          await modeActions.exitToDirect({
             directProviderId: directId,
             useProviderId,
             providerName: nameOf(useProviderId ?? directId),
-          })
-        }
+            prompt,
+          });
+          complete?.(prompt);
+        }}
         onSwitchDirect={(providerId) => {
           const provider = providers[providerId];
-          if (provider) void onSwitch(provider, { acknowledgedRouting: true });
+          if (provider)
+            void onSwitch(provider, {
+              acknowledgedRouting: true,
+              ...(fromTray ? { fromTray: true } : {}),
+            });
         }}
       />
 

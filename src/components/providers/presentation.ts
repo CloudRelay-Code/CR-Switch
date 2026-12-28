@@ -15,6 +15,7 @@ import {
   supportsOfficialProxyTakeover,
 } from "@/utils/providerCapabilities";
 import { appHas } from "@/config/appSpecs";
+import { needsCodexDesktop } from "@/utils/codexKeyActivation";
 
 /**
  * 供应商卡片怎么画（v7）：当前那张的模式色、状态文字或按钮、徽标。由列表按应用和正在查看的
@@ -296,7 +297,18 @@ function buildSwitchSectionsByView(input: SwitchModeInput): ProviderSection[] {
         items: providers.map((p) => {
           const chips = base(p);
           if (active === "direct") {
+            const switchDirect = () =>
+              providerNeedsRouting(app, p)
+                ? actions.needsRouteDialog(p)
+                : actions.switchDirect(p);
             if (p.id === directId) {
+              const relay = p.meta?.cloudrelay;
+              const reason = relay?.activationDisabledReason;
+              // 凭据、协议变更的重新启用入口由 ProviderList 提供。
+              const canReenable =
+                !relay?.detached &&
+                (!reason || reason === "requiresRouting") &&
+                needsCodexDesktop(app, p);
               return {
                 provider: p,
                 presentation: {
@@ -307,6 +319,20 @@ function buildSwitchSectionsByView(input: SwitchModeInput): ProviderSection[] {
                   },
                   chips,
                   buttons: [],
+                  menuItems: canReenable
+                    ? [
+                        {
+                          key: relay ? "reenableCloudRelay" : "reenableApiKey",
+                          label: relay
+                            ? t("cloudrelay.reenable")
+                            : t("providerCard.action.reenableApiKey"),
+                          onSelect:
+                            reason === "requiresRouting"
+                              ? () => actions.needsRouteDialog(p)
+                              : switchDirect,
+                        },
+                      ]
+                    : undefined,
                 },
               };
             }
@@ -318,10 +344,7 @@ function buildSwitchSectionsByView(input: SwitchModeInput): ProviderSection[] {
                   {
                     key: "switch",
                     label: t("providerCard.action.switch"),
-                    onClick: () =>
-                      providerNeedsRouting(app, p)
-                        ? actions.needsRouteDialog(p)
-                        : actions.switchDirect(p),
+                    onClick: switchDirect,
                   },
                 ],
               },

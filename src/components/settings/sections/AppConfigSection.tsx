@@ -141,6 +141,10 @@ export function AppConfigSection({
                 settings={settings}
                 onChange={onAutoSave}
                 codexConfigDir={savedSettings?.codexConfigDir}
+                savedHistoryEnabled={
+                  !!savedSettings &&
+                  savedSettings.unifyCodexSessionHistory !== false
+                }
               />
             )}
             {directoryRow(app)}
