@@ -1669,7 +1669,12 @@ async fn codex_upgrade_keeps_the_live_bucket_until_an_explicit_switch() {
     let official = codex_official();
     seed_codex("model = 'test-model'\n", Some(&chatgpt_login("acct")));
     set_preservation(true);
-    let state = state_with(AppType::Codex, &[official.clone()], &official.id).await;
+    let state = state_with(
+        AppType::Codex,
+        std::slice::from_ref(&official),
+        &official.id,
+    )
+    .await;
     let bucket = || crate::codex_history_migration::codex_live_history_bucket().unwrap();
     enter(&state, &AppType::Codex, false).await.unwrap();
     detach_all(&state).await;

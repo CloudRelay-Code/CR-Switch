@@ -155,7 +155,7 @@ pub(crate) fn preview() -> Result<Option<Offer>, String> {
     let Some(count) = candidate(&s)? else {
         return Ok(None);
     };
-    if !scope()?.is_some_and(|now| now.stamp == s.stamp) {
+    if scope()?.is_none_or(|now| now.stamp != s.stamp) {
         return Err("historyChanged".into());
     }
     let ticket = uuid::Uuid::new_v4().to_string();
@@ -203,7 +203,7 @@ pub(crate) fn migrate_once(ticket: &str) -> Result<Migrated, String> {
     }
     // Refuse a partial move when an existing DB cannot be updated safely.
     indexed_count(&s)?;
-    if !scope()?.is_some_and(|now| now.stamp == s.stamp) {
+    if scope()?.is_none_or(|now| now.stamp != s.stamp) {
         return Err("historyChanged".into());
     }
     let sources = BTreeSet::from([OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID.to_owned()]);
