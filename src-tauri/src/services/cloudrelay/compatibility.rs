@@ -180,7 +180,72 @@ fn advertised_protocol(delimiter: &str) -> Option<Protocol> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum CatalogSource {
+    Site,
+    Saved,
+}
+
+fn dedicated_media_id(lower_id: &str) -> bool {
+    static BANANA: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"^(?:gemini[-_ ]+)?nano[-_ ]?banana",
+            r"(?:[-_ ]?(?:pro|[0-9]+(?:\.[0-9]+)?))?(?:[-_ ]+[0-9]+k)?$"
+        ))
+        .expect("valid Nano Banana alias pattern")
+    });
+    let name = lower_id.rsplit('/').next().unwrap_or(lower_id);
+    let family = |base: &str| {
+        name == base
+            || name
+                .strip_prefix(base)
+                .is_some_and(|rest| rest.starts_with('-'))
+    };
+    let segment = |part: &str| name.split('-').any(|item| item == part);
+    [
+        "gpt-image",
+        "dall-e",
+        "dalle",
+        "imagen",
+        "veo",
+        "sora",
+        "grok-imagine",
+        "grok-video",
+        "imagine",
+    ]
+    .into_iter()
+    .any(family)
+        || (name.starts_with("gemini-") && segment("image"))
+        || (name.starts_with("grok-") && (segment("image") || segment("video")))
+        || segment("seedance")
+        || BANANA.is_match(name)
+}
+
+fn site_media_signal(entry: &Value, endpoints: &[Value]) -> bool {
+    let media_output = entry
+        .get("output_modalities")
+        .and_then(Value::as_array)
+        .is_some_and(|values| {
+            values.iter().filter_map(Value::as_str).any(|value| {
+                value.eq_ignore_ascii_case("image") || value.eq_ignore_ascii_case("video")
+            })
+        });
+    media_output
+        || endpoints.iter().filter_map(Value::as_str).any(|name| {
+            name.eq_ignore_ascii_case("image-generation")
+                || name.eq_ignore_ascii_case("openai-video")
+        })
+}
+
 pub(crate) fn parse_models(body: &Value) -> Vec<Model> {
+    parse_catalog(body, CatalogSource::Site)
+}
+
+pub(super) fn parse_saved_models(body: &Value) -> Vec<Model> {
+    parse_catalog(body, CatalogSource::Saved)
+}
+
+fn parse_catalog(body: &Value, source: CatalogSource) -> Vec<Model> {
     let Some(entries) = body
         .get("data")
         .or_else(|| body.get("models"))
@@ -198,24 +263,29 @@ pub(crate) fn parse_models(body: &Value) -> Vec<Model> {
                 .or_else(|| entry.get("name"))?
                 .as_str()?;
             let id = id.strip_prefix("models/").unwrap_or(id);
-            let lower = id.to_ascii_lowercase();
             if id.is_empty()
                 || id.len() > 256
-                || id.chars().any(char::is_whitespace)
-                || id.chars().any(char::is_control)
-                || [
-                    "embed",
-                    "rerank",
-                    "gpt-image",
-                    "imagen-",
-                    "veo-",
-                    "whisper",
-                    "-tts",
-                    "-transcribe",
-                    "-imagine",
-                ]
-                .iter()
-                .any(|marker| lower.contains(marker))
+                || id.chars().any(|c| c.is_whitespace() || c.is_control())
+            {
+                return None;
+            }
+
+            let lower = id.to_ascii_lowercase();
+            let endpoint_types = entry
+                .get("supported_endpoint_types")
+                .filter(|v| !v.is_null());
+            let capabilities = endpoint_types
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let excluded_by_site_rules = matches!(source, CatalogSource::Site)
+                && (id.contains('*')
+                    || dedicated_media_id(&lower)
+                    || site_media_signal(entry, capabilities));
+            if excluded_by_site_rules
+                || ["embed", "rerank", "whisper", "-tts", "-transcribe"]
+                    .iter()
+                    .any(|marker| lower.contains(marker))
                 || matches!(
                     entry.get("visibility").and_then(Value::as_str),
                     Some("hide" | "hidden")
@@ -229,22 +299,10 @@ pub(crate) fn parse_models(body: &Value) -> Vec<Model> {
                     .get("supportedGenerationMethods")
                     .and_then(Value::as_array)
                     .is_some_and(|v| !v.iter().any(|m| m.as_str() == Some("generateContent")))
-            {
-                return None;
-            }
-            let endpoint_types = entry
-                .get("supported_endpoint_types")
-                .filter(|value| !value.is_null());
-            let capabilities = endpoint_types.and_then(Value::as_array);
-            if capabilities
-                .and_then(|types| types.first())
-                .and_then(Value::as_str)
-                .is_some_and(|name| {
-                    matches!(
-                        name,
-                        "image-generation" | "openai-video" | "embeddings" | "jina-rerank"
-                    )
-                })
+                || matches!(
+                    capabilities.first().and_then(Value::as_str),
+                    Some("embeddings" | "jina-rerank")
+                )
             {
                 return None;
             }
@@ -262,8 +320,7 @@ pub(crate) fn parse_models(body: &Value) -> Vec<Model> {
                 label: label.to_string(),
                 advertised_protocols: endpoint_types.map(|_| {
                     capabilities
-                        .into_iter()
-                        .flatten()
+                        .iter()
                         .filter_map(Value::as_str)
                         .filter_map(advertised_protocol)
                         .collect()

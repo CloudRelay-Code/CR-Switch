@@ -332,3 +332,119 @@ fn cloudrelay_compat_antigravity_only_prefixes_native_endpoints() {
         root
     );
 }
+
+#[test]
+fn cloudrelay_site_catalog_filters_media_families_only() {
+    use serde_json::json;
+
+    for id in [
+        "openai/GPT-IMAGE-2.5-flare",
+        "dall-e-3",
+        "imagen-4.0-generate-001",
+        "google/models/gemini-3.1-flash-image-4k",
+        "gemini-3-pro-image",
+        "NanoBanana3",
+        "nano-banana-pro",
+        "Nano Banana Pro",
+        "gemini-nano-banana-2.1",
+        "GEMINI_nano_banana_3_8K",
+        "x-ai/grok-imagine-video-1.5",
+        "grok-imagine-image-2.0",
+        "grok-video-1.5",
+        "xai/imagine",
+        "imagine-edit",
+        "grok-2-image-1212",
+        "grok-5-video",
+        "veo-3",
+        "sora-2",
+        "seedance-2.5",
+        "dreamina-seedance-2-5-260628",
+        "gpt-*",
+        "vendor/*/chat",
+        "text-embedding-3-small",
+        "rerank-v3",
+        "whisper-1",
+        "gpt-tts",
+        "gpt-transcribe",
+    ] {
+        let body = json!({"data": [{
+            "id": id, "supported_endpoint_types": ["openai-chat"],
+            "output_modalities": ["text"]
+        }]});
+        assert!(parse_models(&body).is_empty(), "{id}");
+    }
+
+    let rows = parse_models(&json!({"models": [
+        {"name": "models/gemini-3-pro-image-preview",
+         "supportedGenerationMethods": ["generateContent"]},
+        {"slug": "MyTeam/Chat-V2", "display_name": "Nano Banana Pro"},
+        {"id": "image-team-code"}, {"id": "grok-2-vision-1212"},
+        {"id": "gemini-nano-banana-3-chat"}, {"id": "chat-nano-banana-3"},
+        {"id": "my-chat"}, {"name": "models/gemini-3.5-flash"},
+        {"id": "MyTeam/Chat-V2", "displayName": "Later"}
+    ]}));
+    assert_eq!(
+        rows.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        [
+            "MyTeam/Chat-V2",
+            "image-team-code",
+            "grok-2-vision-1212",
+            "gemini-nano-banana-3-chat",
+            "chat-nano-banana-3",
+            "my-chat",
+            "gemini-3.5-flash"
+        ]
+    );
+    assert_eq!(rows[0].label, "Nano Banana Pro");
+}
+
+#[test]
+fn cloudrelay_site_catalog_checks_outputs_and_all_media_endpoints() {
+    use serde_json::json;
+
+    for media in ["image-generation", "openai-video"] {
+        for endpoints in [
+            json!([media, "openai-chat"]),
+            json!(["openai-responses", "openai-chat", media]),
+        ] {
+            let rows = parse_models(&json!({"data": [{
+                "id": "alias", "supported_endpoint_types": endpoints,
+                "output_modalities": ["text"]
+            }]}));
+            assert!(rows.is_empty(), "{endpoints}");
+        }
+    }
+    let rows = parse_models(&json!({"data": [
+        {"id":"mixed", "output_modalities":["text","image"]},
+        {"id":"film", "output_modalities":["video","text"]},
+        {"id":"still", "output_modalities":["image"]},
+        {"id":"audio", "output_modalities":["audio"]},
+        {"id":"empty", "output_modalities":[]},
+        {"id":"read", "input_modalities":["image","video","audio"],
+         "tools":[{"type":"image_generation"}], "output_modalities":["text"]},
+        {"id":"mixed", "displayName":"Text entry", "output_modalities":["text"]},
+        {"id":"unknown", "output_modalities":null},
+        {"id":"bad-shape", "output_modalities":"image"},
+        {"id":"no-api", "supported_in_api":false},
+        {"id":"rerank-alias", "supported_endpoint_types":["jina-rerank","openai"]},
+        {"id":"vector-alias", "supported_endpoint_types":["embeddings","openai"]},
+        {"id":"chat", "supported_endpoint_types":["openai-chat","embeddings"]}
+    ]}));
+    assert_eq!(
+        rows.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        ["read", "mixed", "unknown", "bad-shape", "chat"]
+    );
+    assert_eq!(rows[1].label, "Text entry");
+    assert!(match_model(
+        &AppType::OpenCode,
+        "openai",
+        Protocol::Chat,
+        &rows[4]
+    ));
+    assert!(!match_model(
+        &AppType::Codex,
+        "openai",
+        Protocol::Responses,
+        &rows[4]
+    ));
+}

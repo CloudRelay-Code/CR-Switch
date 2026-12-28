@@ -201,7 +201,7 @@ fn local_models(app: &AppType, provider: &Provider) -> Vec<Model> {
                 None => models.insert(0, json!({"id": primary})),
             }
         }
-        return compatibility::parse_models(&json!({"data": models}));
+        return compatibility::parse_saved_models(&json!({"data": models}));
     }
     let ids: Vec<String> = if let Some(models) = settings.get("models").and_then(Value::as_array) {
         models
@@ -228,7 +228,7 @@ fn local_models(app: &AppType, provider: &Provider) -> Vec<Model> {
             .cloned()
             .collect()
     };
-    compatibility::parse_models(
+    compatibility::parse_saved_models(
         &json!({"data":ids.into_iter().map(|id|json!({"id":id})).collect::<Vec<_>>()}),
     )
 }
@@ -444,15 +444,7 @@ pub(crate) async fn editor_models(
     )
     .await
     .ok_or_else(|| AppError::Config(reason_code(Reason::ModelCatalogUnavailable)))?;
-    let selected = compatible_models_for_provider(
-        app,
-        &catalog,
-        key,
-        Some(&cached.models),
-        true,
-        Some(&provider),
-    )
-    .map_err(|reason| AppError::Config(reason_code(reason)))?;
+    let selection = compatible_models(app, &catalog, key, Some(&cached.models), true);
     let _publication = lock_publication(state);
     if state.cloudrelay.catalog().generation != catalog.generation {
         return Err(CloudRelayError::StaleSession.into());
@@ -463,8 +455,8 @@ pub(crate) async fn editor_models(
         .entries
         .lock_recover()
         .insert(provider_id.into(), cached);
+    let (_, selected) = selection.map_err(|reason| AppError::Config(reason_code(reason)))?;
     let mut result: Vec<_> = selected
-        .models
         .into_iter()
         .map(|model| crate::services::model_fetch::FetchedModel {
             id: model.id,
