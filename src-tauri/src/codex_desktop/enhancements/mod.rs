@@ -53,7 +53,22 @@ fn key(row: &Value) -> &str {
 fn row(key_name: &str) -> Option<&'static Value> {
     rows().find(|r| key(r) == key_name)
 }
+const CHINESE_LOCALE: &str = "codexAppForceChineseLocale";
+
 fn field<'a>(settings: &'a AppSettings, name: &str) -> Option<&'a Value> {
+    // A missing choice follows the same language as the manager. Keep an explicit
+    // false (including a choice made before this upgrade) distinct from absence.
+    if name == CHINESE_LOCALE && !settings.codex_desktop_enhancements.contains_key(name) {
+        let language = settings
+            .language
+            .as_deref()
+            .unwrap_or_else(|| crate::tray::detect_system_tray_language());
+        return Some(if language == "zh" {
+            &Value::Bool(true)
+        } else {
+            &Value::Bool(false)
+        });
+    }
     settings
         .codex_desktop_enhancements
         .get(name)
@@ -337,6 +352,9 @@ async fn snapshot(app: &AppHandle, instance: Option<&str>, full: bool) -> Result
     let settings = settings::get_settings();
     let mut response = json!({"values":values(&settings),"platform":std::env::consts::OS});
     if !full {
+        response["automaticChineseLocale"] = json!(!settings
+            .codex_desktop_enhancements
+            .contains_key(CHINESE_LOCALE));
         let home = codex_config::get_codex_config_dir();
         response["auth"] = json!(auth_state(&home));
         response["indexCheckedAt"] =
@@ -658,6 +676,8 @@ pub(crate) fn native_renderer() -> String {
         include_str!("../renderer/enhancements/native-host.js"),
         include_str!("../renderer/enhancements/native-settings.js"),
         include_str!("../renderer/enhancements/features.js"),
+        include_str!("../renderer/enhancements/locale-i18n.js"),
+        include_str!("../renderer/enhancements/locale-menu.js"),
         include_str!("../renderer/enhancements/locale.js"),
         include_str!("../renderer/enhancements/side-chat.js"),
         include_str!("../renderer/enhancements/history.js"),
@@ -703,6 +723,27 @@ mod tests {
         );
         follow_thread_models(home, false).unwrap();
         assert!(!home.join("crs-thread-model-default.json").exists());
+    }
+
+    #[test]
+    fn chinese_locale_tracks_the_manager_until_the_user_chooses() {
+        let mut s = AppSettings::default();
+        for (lang, expected) in [("zh", true), ("zh-TW", false), ("en", false), ("ja", false)] {
+            s.language = Some(lang.into());
+            assert_eq!(values(&s)[CHINESE_LOCALE], expected);
+            assert_eq!(enabled(&s, CHINESE_LOCALE), expected);
+        }
+        s.codex_desktop_enhancements
+            .insert(CHINESE_LOCALE.into(), json!(true));
+        assert!(enabled(&s, CHINESE_LOCALE));
+        s.codex_desktop_enhancements
+            .insert("enhancementsEnabled".into(), json!(false));
+        assert!(!enabled(&s, CHINESE_LOCALE));
+        s.language = Some("zh".into());
+        s.codex_desktop_enhancements
+            .insert(CHINESE_LOCALE.into(), json!(false));
+        s.codex_desktop_enhancements.remove("enhancementsEnabled");
+        assert!(!enabled(&s, CHINESE_LOCALE));
     }
 
     #[test]

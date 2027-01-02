@@ -1,12 +1,13 @@
 window.__crsNativePresentation?.dispose();
 const gates=["enhancementsEnabled","codexAppSessionDelete","codexAppSessionDeleteSkipConfirm","codexAppSideChatSave",
   "codexAppNativePredictions","codexAppStepwiseEnabled","codexAppPetRealMouseLook","codexAppForceChineseLocale","codexAppHistoryTurnRecovery"];
-let authMode="unknown",repairStamp=null,localeInitial,archiveUndo=null;
+const chineseLocale = createChineseLocaleController();
+let authMode="unknown",repairStamp=null,archiveUndo=null;
 const sampled=new Map(),allowedSamples=new Map();
 function updateSettings(value){
   crsBackendSettings=Object.fromEntries(gates.map(k=>[k,value?.values?.[k]===true]));crsBackendSettingsLoaded=true;
   authMode=value?.auth==="apiKey"?"apiKey":"unknown";
-  if(localeInitial===undefined){localeInitial=enabled("codexAppForceChineseLocale");if(localeInitial||localStorage.getItem("crs.forceChineseLocale.managed.v1"))void applyLocale(localeInitial).catch(()=>{});}
+  void chineseLocale.sync(enabled("codexAppForceChineseLocale"), value?.automaticChineseLocale === true);
   if(enabled("codexAppPetRealMouseLook")&&document.querySelector('[data-avatar-mascot="true"]'))installPet();
   else window.__crsPetRealMouseLook?.stop?.();
   if(enabled("codexAppSideChatSave"))void localManager().then(observeFork).catch(()=>{});
@@ -105,6 +106,7 @@ on(document,"crs-native-presentation-request",async event=>{
         updateSettings(request.value);
         result={
           manager:!!(await localManager()),
+          chineseLocale:chineseLocale.ready,
           pet:!!window.__crsPetRealMouseLook?.isReady?.(),
           weixinCatalog:typeof window.__crsWeixinDesktopSync?.services?.localThreadCatalog?.notifyThread==="function",
         };
@@ -118,4 +120,5 @@ on(document,"crs-native-presentation-request",async event=>{
   }catch(e){error=String(e?.message||e);}
   if(!nativeDisposed)document.dispatchEvent(new CustomEvent("crs-native-presentation-result",{detail:JSON.stringify({id:request.id,result,error})}));
 });
-window.__crsNativePresentation={dispose(){nativeDisposed=true;observeUndo?.();eventCleanups.splice(0).forEach(fn=>fn());prepared.clear();userGranted.clear();allowedSamples.clear();sampled.clear();window.__crsHistoryTurnRecoveryRuntime?.dispose?.();window.__crsPetRealMouseLook?.stop?.();document.querySelector("[data-crs-native-banner]")?.remove();}};
+window.__crsNativePresentation={dispose(){nativeDisposed=true;chineseLocale.dispose();observeUndo?.();eventCleanups.splice(0).forEach(fn=>fn());prepared.clear();userGranted.clear();allowedSamples.clear();sampled.clear();window.__crsHistoryTurnRecoveryRuntime?.dispose?.();window.__crsPetRealMouseLook?.stop?.();document.querySelector("[data-crs-native-banner]")?.remove();}};
+document.dispatchEvent(new CustomEvent("crs-native-presentation-ready"));

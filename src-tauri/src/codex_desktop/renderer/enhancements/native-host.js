@@ -86,8 +86,6 @@ async function localManager(){
   managerLoading=sideChatManager().then(m=>{manager=m;observeFork(m);return m;}).catch(()=>{retryAfter=Date.now()+10000;return null;}).finally(()=>managerLoading=null);
   return managerLoading;
 }
-async function readCodexAppSetting(name){if(name!=="localeOverride")throw Error("未知设置");return (await (await codexHostServices()).settings.readAll())?.values?.localeOverride;}
-async function writeCodexAppSetting(name,value){if(name!=="localeOverride")throw Error("未知设置");await (await codexHostServices()).settings.write("localeOverride",value);}
 
   async function refreshRecentConversationsForHost() {
     try {

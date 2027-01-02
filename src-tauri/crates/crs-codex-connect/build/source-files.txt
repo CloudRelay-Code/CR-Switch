@@ -735,6 +735,8 @@ src-tauri/src/codex_desktop/renderer/enhancements/dream-skin.css
 src-tauri/src/codex_desktop/renderer/enhancements/features.js
 src-tauri/src/codex_desktop/renderer/enhancements/history.js
 src-tauri/src/codex_desktop/renderer/enhancements/host.js
+src-tauri/src/codex_desktop/renderer/enhancements/locale-i18n.js
+src-tauri/src/codex_desktop/renderer/enhancements/locale-menu.js
 src-tauri/src/codex_desktop/renderer/enhancements/locale.js
 src-tauri/src/codex_desktop/renderer/enhancements/native-host.js
 src-tauri/src/codex_desktop/renderer/enhancements/native-runtime.js
@@ -753,6 +755,7 @@ src-tauri/src/codex_desktop/renderer/enhancements/tests/browser_worlds.py
 src-tauri/src/codex_desktop/renderer/enhancements/tests/capacity-auto-retry.test.mjs
 src-tauri/src/codex_desktop/renderer/enhancements/tests/catalog.test.cjs
 src-tauri/src/codex_desktop/renderer/enhancements/tests/conversation-view.test.cjs
+src-tauri/src/codex_desktop/renderer/enhancements/tests/locale.test.cjs
 src-tauri/src/codex_desktop/renderer/enhancements/tests/prompt-args.test.mjs
 src-tauri/src/codex_desktop/renderer/enhancements/tests/runtime.test.cjs
 src-tauri/src/codex_desktop/renderer/navigation.js
