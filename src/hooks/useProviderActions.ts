@@ -39,6 +39,10 @@ import { logFrontendInfo } from "@/lib/frontendLogger";
 import { codexHistorySplitToastExtras } from "@/utils/codexHistorySplitHint";
 import { appHas } from "@/config/appSpecs";
 import { cursorApi } from "@/lib/api/cursor";
+import {
+  needsCodexDesktop,
+  type BeginCodexChange,
+} from "@/utils/codexKeyActivation";
 import { generateUUID } from "@/utils/uuid";
 
 /**
@@ -48,6 +52,7 @@ import { generateUUID } from "@/utils/uuid";
 export function useProviderActions(
   activeApp: AppId,
   isProxyTakeover?: boolean,
+  beginCodexChange?: BeginCodexChange,
 ) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -206,7 +211,10 @@ export function useProviderActions(
 
   // 切换供应商
   const switchProvider = useCallback(
-    async (provider: Provider, options?: { acknowledgedRouting?: boolean }) => {
+    async (
+      provider: Provider,
+      options?: { acknowledgedRouting?: boolean; fromTray?: boolean },
+    ) => {
       // 必须开启当前应用的 takeover（只看全局进程会漏判别的应用已接管的情况）。
       // 确认框 F 里选了「仍然直连切换」的不再重复提醒。
       const routingReady =
@@ -253,6 +261,10 @@ export function useProviderActions(
       }
 
       try {
+        const complete =
+          activeApp === "codex" && !options?.fromTray
+            ? beginCodexChange?.()
+            : undefined;
         const result = await switchProviderMutation.mutateAsync(provider.id);
         await syncClaudePlugin(provider);
 
@@ -300,8 +312,12 @@ export function useProviderActions(
           ? codexHistorySplitToastExtras(result.codexHistorySplit, t)
           : undefined;
 
-        // 若已弹过 proxyRequired 警告则不再弹 success
-        if (!proxyRequiredReason) {
+        const prompt =
+          !!complete && needsCodexDesktop(activeApp, provider, result);
+        complete?.(prompt);
+
+        // 代理警告或桌面确认框已提示用户时，只单独保留会话分组提醒
+        if (!proxyRequiredReason && !prompt) {
           let messageKey = "notifications.switchSuccess";
           let defaultMessage = "切换成功！";
           if (activeApp === "codex") {
@@ -349,7 +365,14 @@ export function useProviderActions(
         // 错误提示由 mutation 处理
       }
     },
-    [switchProviderMutation, syncClaudePlugin, activeApp, isProxyTakeover, t],
+    [
+      switchProviderMutation,
+      syncClaudePlugin,
+      activeApp,
+      isProxyTakeover,
+      beginCodexChange,
+      t,
+    ],
   );
 
   // 删除供应商

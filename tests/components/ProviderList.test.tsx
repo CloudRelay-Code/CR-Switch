@@ -350,6 +350,139 @@ describe("ProviderList Component", () => {
     };
   }
 
+  describe("re-enabling the current direct Codex key", () => {
+    const manual = createProvider({
+      settingsConfig: { auth: { OPENAI_API_KEY: "example" } },
+    });
+    const relay = createProvider({
+      meta: { cloudrelay: { platform: "openai" } },
+    });
+
+    function renderCard(
+      provider: Provider,
+      mode: Partial<SwitchModeProps> = {},
+      appId: "claude" | "codex" = "codex",
+    ) {
+      const { id } = provider;
+      const current = switchMode({ directId: id, ...mode });
+      useDragSortMock.mockReturnValue({
+        sortedProviders: [provider],
+        sensors: [],
+        handleDragEnd: vi.fn(),
+      });
+      const onSwitch = vi.fn();
+      renderWithQueryClient(
+        <ProviderList
+          {...baseProps}
+          providers={{ [id]: provider }}
+          currentProviderId={id}
+          appId={appId}
+          switchMode={current}
+          onSwitch={onSwitch}
+        />,
+      );
+      const { menuItems = [], buttons } = lastProps(id).presentation;
+      return { menuItems, buttons, actions: current.actions, onSwitch };
+    }
+
+    it.each([
+      ["manual", manual, "providerCard.action.reenableApiKey"],
+      ["CloudRelay", relay, "cloudrelay.reenable"],
+    ] as const)("offers only a menu action for %s", (_, provider, label) => {
+      const { menuItems, buttons, actions, onSwitch } = renderCard(provider);
+      expect(buttons).toHaveLength(0);
+      expect(menuItems).toHaveLength(1);
+      expect(menuItems[0].label).toBe(label);
+      expect(actions.switchDirect).not.toHaveBeenCalled();
+      menuItems[0].onSelect();
+      expect(actions.switchDirect).toHaveBeenCalledTimes(1);
+      expect(actions.switchDirect).toHaveBeenCalledWith(provider);
+      expect(actions.needsRouteDialog).not.toHaveBeenCalled();
+      expect(onSwitch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "manual",
+        createProvider({ ...manual, meta: { apiFormat: "openai_chat" } }),
+      ],
+      [
+        "CloudRelay",
+        createProvider({
+          meta: { cloudrelay: { activationDisabledReason: "requiresRouting" } },
+        }),
+      ],
+    ] as const)(
+      "opens the routing dialog before re-enabling a %s key that needs it",
+      (_, card) => {
+        const { menuItems, actions, onSwitch } = renderCard(card);
+        expect(menuItems).toHaveLength(1);
+        menuItems[0].onSelect();
+        expect(actions.needsRouteDialog).toHaveBeenCalledTimes(1);
+        expect(actions.needsRouteDialog).toHaveBeenCalledWith(card);
+        expect(actions.switchDirect).not.toHaveBeenCalled();
+        expect(onSwitch).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(["credentialChanged", "protocolChanged"])(
+      "keeps one CloudRelay action for a %s notice",
+      (activationDisabledReason) => {
+        const card = createProvider({
+          meta: { cloudrelay: { activationDisabledReason } },
+        });
+        const { menuItems } = renderCard(card);
+        expect(menuItems).toHaveLength(1);
+        expect(menuItems[0].label).toBe("cloudrelay.reenable");
+      },
+    );
+
+    it.each([
+      ["another card", manual, { directId: "other" }],
+      ["browsing routing", manual, { view: "route" }],
+      ["browsing direct", manual, { active: "route" }],
+      [
+        "native login",
+        { ...manual, id: "codex-official", category: "official" },
+        {},
+      ],
+      ["OAuth", { ...manual, meta: { providerType: "codex_oauth" } }, {}],
+      ["empty", createProvider(), {}],
+      [
+        "detached",
+        createProvider({ meta: { cloudrelay: { detached: true } } }),
+        {},
+      ],
+      [
+        "detached after a change",
+        createProvider({
+          meta: {
+            cloudrelay: {
+              detached: true,
+              activationDisabledReason: "credentialChanged",
+            },
+          },
+        }),
+        {},
+      ],
+      [
+        "disabled",
+        createProvider({
+          meta: {
+            cloudrelay: { activationDisabledReason: "unsupportedProtocol" },
+          },
+        }),
+        {},
+      ],
+    ] as const)("omits the menu action for %s", (_, card, mode) => {
+      expect(renderCard(card, mode).menuItems).toHaveLength(0);
+    });
+
+    it("does not offer this action to another app", () => {
+      expect(renderCard(relay, {}, "claude").menuItems).toHaveLength(0);
+    });
+  });
+
   it("prioritizes only attached CloudRelay cards and updates their order", () => {
     const providers = [
       createProvider({ id: "ordinary" }),

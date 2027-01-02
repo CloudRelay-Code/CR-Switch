@@ -45,7 +45,7 @@ function normalizeSettings(
     skipClaudeOnboarding: data.skipClaudeOnboarding ?? false,
     preserveCodexOfficialAuthOnSwitch:
       data.preserveCodexOfficialAuthOnSwitch ?? false,
-    unifyCodexSessionHistory: data.unifyCodexSessionHistory ?? false,
+    unifyCodexSessionHistory: data.unifyCodexSessionHistory ?? true,
     codexStackClassicTools: data.codexStackClassicTools ?? true,
     ...sanitizeDirectoryFields(data),
     language: normalizeLanguage(data.language ?? readPersistedLanguage()),
@@ -140,7 +140,7 @@ export function useSettingsForm(): UseSettingsFormResult {
             enableClaudePluginIntegration: false,
             skipClaudeOnboarding: false,
             preserveCodexOfficialAuthOnSwitch: false,
-            unifyCodexSessionHistory: false,
+            unifyCodexSessionHistory: true,
             codexStackClassicTools: true,
             language: readPersistedLanguage(),
           } as SettingsFormState);

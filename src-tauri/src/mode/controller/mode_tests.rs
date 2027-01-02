@@ -1579,6 +1579,7 @@ async fn codex_routes_between_official_and_third_party_contracts() {
     );
     crate::settings::update_settings(crate::settings::AppSettings {
         preserve_codex_official_auth_on_switch: true,
+        unify_codex_session_history: false,
         ..Default::default()
     })
     .unwrap();
@@ -1659,6 +1660,67 @@ async fn codex_routes_between_official_and_third_party_contracts() {
     assert!(!state
         .proxy_service
         .live_has_proxy_placeholder(&AppType::Codex));
+}
+
+#[tokio::test]
+#[serial]
+async fn codex_upgrade_keeps_the_live_bucket_until_an_explicit_switch() {
+    let _home = Home::new();
+    let official = codex_official();
+    seed_codex("model = 'test-model'\n", Some(&chatgpt_login("acct")));
+    set_preservation(true);
+    let state = state_with(
+        AppType::Codex,
+        std::slice::from_ref(&official),
+        &official.id,
+    )
+    .await;
+    let bucket = || crate::codex_history_migration::codex_live_history_bucket().unwrap();
+    enter(&state, &AppType::Codex, false).await.unwrap();
+    detach_all(&state).await;
+    assert_eq!(bucket(), "openai");
+
+    let path = crate::config::device_dir().join("settings.json");
+    let mut legacy: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("unifyCodexSessionHistory");
+    fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    crate::settings::reload_settings().unwrap();
+    assert!(crate::settings::unify_codex_session_history());
+    startup(&state).await;
+    assert!(mode(&AppType::Codex).attached);
+    assert_eq!(bucket(), "openai");
+    detach_all(&state).await;
+    assert_eq!(bucket(), "openai");
+
+    enter(&state, &AppType::Codex, false).await.unwrap();
+    assert_eq!(bucket(), "custom");
+    detach_all(&state).await;
+    assert!(!mode(&AppType::Codex).attached);
+    startup(&state).await;
+    assert!(mode(&AppType::Codex).attached);
+    assert_eq!(bucket(), "custom");
+    exit(&state, &AppType::Codex).await.unwrap();
+}
+
+#[tokio::test]
+#[serial]
+async fn codex_mode_entry_reports_a_rewrite_only_when_the_client_changes() {
+    let _home = Home::new();
+    seed_codex("", None);
+    let state = state_with(AppType::Codex, &codex_a_b(), "a").await;
+    let app = AppType::Codex;
+    assert!(enter_with_route(&state, &app, false, Some("a"))
+        .await
+        .unwrap());
+    let written = codex_text();
+    assert!(!enter_with_route(&state, &app, false, Some("a"))
+        .await
+        .unwrap());
+    assert_eq!(codex_text(), written);
+    exit(&state, &app).await.unwrap();
 }
 
 /// 官方做路由时会话和官方直连落在同一个桶：进出代理不换 Codex 选中的 provider id。
@@ -1812,6 +1874,7 @@ fn ours_catalog_pointer() -> String {
 fn set_preservation(on: bool) {
     crate::settings::update_settings(crate::settings::AppSettings {
         preserve_codex_official_auth_on_switch: on,
+        unify_codex_session_history: false,
         ..Default::default()
     })
     .unwrap();
@@ -2395,6 +2458,7 @@ async fn codex_paused_official_login_writes_a_login_free_custom_table() {
         let mut settings = crate::settings::get_settings();
         settings.preserve_codex_official_auth_on_switch = true;
         settings.codex_proxy_without_official_login = paused;
+        settings.unify_codex_session_history = false;
         crate::settings::update_settings(settings).unwrap();
     };
     set_paused(false);

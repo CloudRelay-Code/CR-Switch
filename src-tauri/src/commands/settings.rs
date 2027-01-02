@@ -1,16 +1,5 @@
 use crate::error::AppError;
-use tauri::{AppHandle, Emitter};
-
-/// 开启统一会话历史后，后台把官方会话迁进共享组的那一轮跑完了（或失败）。
-const CODEX_UNIFY_MIGRATION_FINISHED_EVENT: &str = "codex-unify-migration-finished";
-
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CodexUnifyMigrationFinished {
-    migrated_state_rows: usize,
-    migrated_jsonl_files: usize,
-    error: Option<String>,
-}
+use tauri::AppHandle;
 
 fn merge_settings_for_save(
     mut incoming: crate::settings::AppSettings,
@@ -50,6 +39,17 @@ fn merge_settings_for_save(
     // 开关）后、前端 query 缓存刷新前的一次全量保存会把旧 marker 重放回来，
     // 重新开启时被"复活"的标记挡住而漏迁。
     incoming.local_migrations = existing.local_migrations.clone();
+    // 两个界面都只能改新会话开关。长期迁入只沿用持续开启期间的旧授权，
+    // 不能从客户端的全量快照恢复。已明确拒绝的用户仍不主动询问。
+    incoming.unify_codex_migrate_existing = match existing.unify_codex_migrate_existing {
+        Some(true)
+            if existing.unify_codex_session_history && incoming.unify_codex_session_history =>
+        {
+            Some(true)
+        }
+        Some(false) => Some(false),
+        _ => None,
+    };
     // 客户端地址只经 set_proxy_client_host 保存（它还要重写客户端）；全量保存带的是前端
     // 缓存里的旧值，透传会把刚保存的地址冲掉。
     incoming.proxy_client_host = existing.proxy_client_host.clone();
@@ -61,14 +61,25 @@ fn merge_settings_for_save(
 /// Fields the manager and the embedded Codex page both edit. A manager save
 /// carries the values it originally read so untouched fields keep their newest
 /// device values, including separate changes to the two quota thresholds.
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CodexSettingsBaseline {
     preserve_codex_official_auth_on_switch: bool,
     codex_proxy_without_official_login: bool,
     unify_codex_session_history: bool,
-    unify_codex_migrate_existing: Option<bool>,
     codex_quota_protection: crate::settings::CodexQuotaProtection,
+}
+
+impl Default for CodexSettingsBaseline {
+    fn default() -> Self {
+        let s = crate::settings::AppSettings::default();
+        Self {
+            preserve_codex_official_auth_on_switch: s.preserve_codex_official_auth_on_switch,
+            codex_proxy_without_official_login: s.codex_proxy_without_official_login,
+            unify_codex_session_history: s.unify_codex_session_history,
+            codex_quota_protection: s.codex_quota_protection,
+        }
+    }
 }
 
 impl CodexSettingsBaseline {
@@ -92,15 +103,11 @@ impl CodexSettingsBaseline {
             self.codex_proxy_without_official_login,
             latest.codex_proxy_without_official_login,
         );
-        // The history switch and its migration confirmation represent one edit.
-        if draft.unify_codex_session_history == self.unify_codex_session_history {
-            draft.unify_codex_session_history = latest.unify_codex_session_history;
-            keep_latest(
-                &mut draft.unify_codex_migrate_existing,
-                self.unify_codex_migrate_existing,
-                latest.unify_codex_migrate_existing,
-            );
-        }
+        keep_latest(
+            &mut draft.unify_codex_session_history,
+            self.unify_codex_session_history,
+            latest.unify_codex_session_history,
+        );
         let base = &self.codex_quota_protection;
         let current = &latest.codex_quota_protection;
         let quota = &mut draft.codex_quota_protection;
@@ -139,6 +146,13 @@ pub async fn save_settings(
     .await
 }
 
+static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Startup runs on a blocking worker. Keep the same settings → history order as migrate_once.
+pub(crate) fn lock_settings_save_blocking() -> tokio::sync::MutexGuard<'static, ()> {
+    SAVING.blocking_lock()
+}
+
 /// Serialize the settings commit together with its live-config apply or rollback.
 /// Both local windows must derive their edit from the same committed generation.
 pub(crate) async fn save_settings_from(
@@ -147,7 +161,6 @@ pub(crate) async fn save_settings_from(
     edit: impl FnOnce(&crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String>
         + Send,
 ) -> Result<bool, String> {
-    static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _saving = SAVING.lock().await;
     let existing = crate::settings::get_settings();
     let merged = merge_settings_for_save(edit(&existing)?, &existing);
@@ -259,55 +272,10 @@ pub(crate) async fn save_settings_from(
             ));
         }
 
-        if unify_codex_enabled {
-            // 后台把留在 openai 桶的会话迁进 custom 桶（仅当用户勾选了迁入既有
-            // 会话，函数内部自门控）。大会话目录可能要读数秒，不能阻塞设置保存；
-            // 失败时下次启动自动重试。
-            // 迁完（或失败）发事件给前端提示：「开启统一」时前端只说了“后台迁入中”，
-            // 用户要等到这一刻再重启 Codex，旧会话才会解锁。
-            let app = app.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                let finished = match crate::codex_history_migration::maybe_migrate_codex_official_history_to_unified_bucket() {
-                    Ok(outcome) => {
-                        if let Some(reason) = outcome.skipped_reason {
-                            log::debug!("○ Codex official history unify migration skipped: {reason}");
-                            None
-                        } else {
-                            log::info!(
-                                "✓ Codex official history unify migration completed: jsonl_files={}, state_rows={}",
-                                outcome.migrated_jsonl_files,
-                                outcome.migrated_state_rows
-                            );
-                            Some(CodexUnifyMigrationFinished {
-                                migrated_state_rows: outcome.migrated_state_rows,
-                                migrated_jsonl_files: outcome.migrated_jsonl_files,
-                                error: None,
-                            })
-                        }
-                    }
-                    Err(e) => {
-                        log::warn!("✗ Codex official history unify migration failed: {e}");
-                        Some(CodexUnifyMigrationFinished {
-                            migrated_state_rows: 0,
-                            migrated_jsonl_files: 0,
-                            error: Some(e.to_string()),
-                        })
-                    }
-                };
-                if let Some(payload) = finished {
-                    if let Err(e) = app.emit(CODEX_UNIFY_MIGRATION_FINISHED_EVENT, payload) {
-                        log::warn!("发送 Codex 统一迁移完成事件失败: {e}");
-                    }
-                }
-            });
-        } else {
-            // 清除标记与迁移意愿，让重新开启并再次勾选时能补迁
-            // 关闭期间落入 openai 桶的官方会话。
+        if !unify_codex_enabled {
+            // 长期授权已随开关一起保存，关闭成功后再清除旧迁移标记。
             if let Err(err) = crate::settings::clear_codex_official_history_unify_migration() {
                 log::warn!("清除统一会话迁移标记失败: {err}");
-            }
-            if let Err(err) = crate::settings::clear_codex_unify_migrate_existing() {
-                log::warn!("清除统一会话迁移意愿失败: {err}");
             }
         }
     }
@@ -327,6 +295,34 @@ pub struct CodexUnifyHistoryRestoreResult {
     /// 还原被跳过的原因（如当前目录没有账本），前端据此提示而非报"成功 0 项"。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skipped_reason: Option<String>,
+}
+
+#[tauri::command]
+pub(crate) async fn preview_codex_history(
+    window: tauri::WebviewWindow,
+) -> Result<Option<crate::codex_history_migration::offer::Offer>, String> {
+    if window.label() != "main" {
+        return Err("historyUnavailable".into());
+    }
+    tokio::task::spawn_blocking(crate::codex_history_migration::offer::preview)
+        .await
+        .map_err(|_| "historyUnavailable".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn migrate_codex_history_once(
+    window: tauri::WebviewWindow,
+    ticket: String,
+) -> Result<crate::codex_history_migration::offer::Migrated, String> {
+    if window.label() != "main" {
+        return Err("historyUnavailable".into());
+    }
+    let _saving = SAVING.lock().await;
+    tokio::task::spawn_blocking(move || {
+        crate::codex_history_migration::offer::migrate_once(&ticket)
+    })
+    .await
+    .map_err(|_| "historyMigrationFailed".to_owned())?
 }
 
 /// 是否存在统一会话开关的迁移备份（决定关闭弹窗里是否显示"恢复备份"勾选）。
@@ -466,6 +462,31 @@ mod tests {
     };
 
     #[test]
+    fn codex_history_defaults_do_not_grant_migration_or_overwrite_an_opt_out() {
+        for fresh in [AppSettings::default(), serde_json::from_str("{}").unwrap()] {
+            assert!(fresh.unify_codex_session_history);
+            assert!(fresh.unify_codex_migrate_existing.is_none());
+        }
+        for saved in [true, false] {
+            let s: AppSettings = serde_json::from_value(serde_json::json!({
+                "unifyCodexSessionHistory":saved, "unifyCodexMigrateExisting":!saved
+            }))
+            .unwrap();
+            assert_eq!(s.unify_codex_session_history, saved);
+            assert_eq!(s.unify_codex_migrate_existing, Some(!saved));
+        }
+        let baseline: super::CodexSettingsBaseline = serde_json::from_str("{}").unwrap();
+        assert!(baseline.unify_codex_session_history);
+        let mut draft = AppSettings::default();
+        let latest = AppSettings {
+            unify_codex_session_history: false,
+            ..AppSettings::default()
+        };
+        baseline.merge_unedited(&mut draft, &latest);
+        assert!(!draft.unify_codex_session_history);
+    }
+
+    #[test]
     fn shared_codex_fields_merge_the_manager_draft_with_a_later_desktop_save() {
         let baseline = super::CodexSettingsBaseline::default();
         let mut manager = AppSettings {
@@ -490,6 +511,7 @@ mod tests {
         };
 
         baseline.merge_unedited(&mut manager, &desktop);
+        let manager = merge_settings_for_save(manager, &desktop);
         assert!(!manager.show_in_tray);
         assert!(manager.preserve_codex_official_auth_on_switch);
         assert!(manager.codex_proxy_without_official_login);
@@ -501,24 +523,54 @@ mod tests {
     }
 
     #[test]
-    fn enabling_shared_history_keeps_the_selected_migration_choice() {
-        let baseline = super::CodexSettingsBaseline {
-            unify_codex_migrate_existing: Some(false),
-            ..Default::default()
-        };
-        let mut manager = AppSettings {
-            unify_codex_session_history: true,
-            unify_codex_migrate_existing: Some(false),
-            ..Default::default()
-        };
-        let desktop = AppSettings {
-            unify_codex_session_history: true,
+    fn enabling_shared_history_cannot_reactivate_dormant_migration_consent() {
+        let disabled = AppSettings {
+            unify_codex_session_history: false,
             unify_codex_migrate_existing: Some(true),
             ..Default::default()
         };
-        baseline.merge_unedited(&mut manager, &desktop);
-        assert!(manager.unify_codex_session_history);
-        assert_eq!(manager.unify_codex_migrate_existing, Some(false));
+        let baseline: super::CodexSettingsBaseline = serde_json::from_value(serde_json::json!({
+            "unifyCodexSessionHistory": false, "unifyCodexMigrateExisting": true
+        }))
+        .unwrap();
+        for from_manager in [false, true] {
+            let mut draft = disabled.clone();
+            draft.unify_codex_session_history = true;
+            if from_manager {
+                baseline.merge_unedited(&mut draft, &disabled);
+            }
+            let enabled = merge_settings_for_save(draft, &disabled);
+            assert!(enabled.unify_codex_session_history);
+            assert_eq!(enabled.unify_codex_migrate_existing, None);
+        }
+    }
+
+    #[test]
+    fn shared_history_ignores_stale_client_consent_and_preserves_explicit_opt_out() {
+        for (was_on, now_on, saved, expected) in [
+            (true, true, None, None),
+            (true, true, Some(true), Some(true)),
+            (true, false, Some(true), None),
+            (false, true, Some(false), Some(false)),
+            (true, true, Some(false), Some(false)),
+            (true, false, Some(false), Some(false)),
+        ] {
+            let existing = AppSettings {
+                unify_codex_session_history: was_on,
+                unify_codex_migrate_existing: saved,
+                ..Default::default()
+            };
+            for stale in [Some(true), None, Some(false)] {
+                let incoming = AppSettings {
+                    unify_codex_session_history: now_on,
+                    unify_codex_migrate_existing: stale,
+                    ..Default::default()
+                };
+                let merged = merge_settings_for_save(incoming, &existing);
+                assert_eq!(merged.unify_codex_session_history, now_on);
+                assert_eq!(merged.unify_codex_migrate_existing, expected);
+            }
+        }
     }
 
     #[test]

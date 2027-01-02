@@ -554,8 +554,7 @@
     },
     "unifyCodexHistory": {
       "title": "Codex 세션 기록 통합",
-      "message": "켜면 공식 구독도 공유된 custom 공급자 ID를 사용하여 공식 세션과 타사 세션이 같은 그룹에 속하게 됩니다. 최신 Codex에서는 두 종류의 세션을 모두 이어갈 수 있으며, CLI의 resume 목록에도 함께 표시됩니다.\n\n기존 공식 세션도 함께 옮길 수 있습니다. 이 옵션을 선택하면 이후 실행할 때마다 공식 그룹에 남아 있는 세션도 옮깁니다(옮기기 전에 ~/.cr-switch/backups에 자동 백업되며, 기능을 끌 때 복원할 수 있습니다). 옮기지 않은 세션은 최신 Codex에서 읽기 전용으로 남습니다. 옮긴 후 Codex를 다시 시작하세요.\n\n주의: 다른 공급자에서 이전 세션을 이어갈 때 해당 백엔드가 encrypted_content 추론 내용을 복호화하지 못해 실패할 수 있습니다.",
-      "migrateExisting": "기존 공식 세션 기록도 마이그레이션",
+      "message": "새 세션의 기록을 공유합니다. 이전 공식 세션을 가져오려면 별도 확인이 필요하며 그전에는 읽기 전용일 수 있습니다. 제공자가 바뀌면 일부 암호화된 내용을 읽지 못할 수 있습니다.",
       "confirm": "확인하고 활성화하기"
     },
     "unifyCodexHistoryOff": {
@@ -1339,6 +1338,16 @@
         "invalidResponse": "서비스가 잘못된 데이터를 반환했습니다",
         "unavailable": "서비스에서 데이터를 제공할 수 없습니다"
       }
+    },
+    "historyImport": {
+      "title": "이전 공식 세션을 가져올까요?",
+      "action": "백업 후 가져오기",
+      "total": "이전 공식 세션 {{n}}개를 찾았습니다.",
+      "found": "이전 공식 세션을 찾았습니다.",
+      "body": "가져오기 전에는 읽기 전용일 수 있습니다. 이번에는 현재 Codex 폴더에 있는 이전 공식 세션만 백업하고 가져옵니다. 나중에 설정 → 앱 설정 → Codex에서 계속할 수 있습니다.",
+      "unknown": "이전 세션을 확인할 수 없습니다.",
+      "done": "파일 {{files}}개와 색인 {{rows}}개를 가져왔습니다. Codex를 다시 시작하세요.",
+      "failed": "가져오기가 완료되지 않았습니다. 설정에서 다시 확인하세요. 기록 공유를 끌 때 백업을 복원할 수 있습니다."
     }
   },
   "cursor": {
@@ -4582,8 +4591,8 @@
     "visibleHelp": "끄면 앱이 사이드바, 트레이 메뉴, MCP / 스킬의 앱 열, 프롬프트 및 세션의 앱 선택기에 표시되지 않습니다. 화면에서만 숨겨지며, 공급자와 MCP 서버 등의 설정 및 앱 자체 설정 파일은 변경되지 않습니다.",
     "desktopHelp": "연결 상태는 CR-Switch가 Claude Desktop의 공급자를 구성했는지 나타냅니다. 버전은 설치된 앱에서 읽습니다.",
     "desktop": {
-      "start": "ChatGPT Desktop 시작",
-      "restart": "ChatGPT Desktop 다시 시작",
+      "start": "Codex 시작",
+      "restart": "Codex 다시 시작",
       "starting": "시작하는 중…",
       "restarting": "다시 시작하는 중…",
       "checkRunning": "상태 확인",
@@ -4591,12 +4600,11 @@
       "running": "데스크톱 앱 실행 중",
       "notRunning": "데스크톱 앱 실행 안 함",
       "runningUnknown": "데스크톱 앱 상태를 알 수 없음",
-      "restartHint": "CR-Switch가 선택한 앱에 종료를 요청합니다. 15초 후에도 실행 중이면 해당 앱을 강제 종료한 후 다시 엽니다.",
-      "openWithCrs": "CRS 데스크톱 확장 열기",
+      "restartHint": "먼저 작업을 저장하세요. 다시 시작하면 작업이 중단되며 선택한 인스턴스가 강제 종료될 수 있습니다.",
       "connection": {
         "starting": "연결 중…",
         "connected": "CR-Switch 연결됨",
-        "needsRestart": "작업을 저장하고 트레이 또는 앱 메뉴에서 ChatGPT Desktop을 종료한 뒤 ‘CRS 데스크톱 확장 열기’를 선택하세요.",
+        "needsRestart": "Codex가 시작되었으나 CRS가 연결되지 않았습니다. 원인을 확인한 후 다시 시도하세요.",
         "disconnected": "연결 끊김"
       },
       "sectionUnknown": "설치 상태 알 수 없음 · {{count}}",
@@ -4634,6 +4642,14 @@
         "completed": "설치된 버전 확인 완료",
         "failed": "작업 실패",
         "cancelled": "작업 취소됨"
+      },
+      "reload": {
+        "title": "Codex 설정 저장됨",
+        "start": "Codex를 시작하면 적용됩니다.",
+        "restart": "Codex를 다시 시작하면 적용됩니다.",
+        "apps": "앱으로 이동",
+        "busy": "설치 또는 업데이트 중입니다. 나중에 다시 시도하세요.",
+        "failed": "설정은 저장되었습니다. 앱에서 Codex를 확인하거나 직접 시작하세요."
       }
     },
     "workbuddyHelp": "WorkBuddy는 데스크톱 앱이므로 여기에서 설치하거나 업그레이드할 수 없으며, 자체 업데이트 기능을 사용합니다. CR-Switch는 설정 파일(~/.workbuddy/models.json)을 통해 WorkBuddy와 연동됩니다.",
@@ -4804,6 +4820,7 @@
     "action": {
       "switch": "전환",
       "routeHere": "여기로 라우팅",
+      "reenableApiKey": "API 키 다시 활성화",
       "backToDirectAndUse": "직접 연결로 돌아가서 사용",
       "addToQueue": "대기열에 추가",
       "removeFromQueue": "대기열에서 제거",

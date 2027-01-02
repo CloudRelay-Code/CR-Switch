@@ -175,6 +175,63 @@ fn missing_audit_ids_require_a_shared_graphical_session() {
     assert_eq!(observe(), NativeDesktopProbe::Ambiguous);
 }
 
+// The ordinary-open fixture and the managed-child fixture share LAUNCHED.
+static LAUNCH_TEST: Mutex<()> = Mutex::new(());
+
+#[test]
+fn a_managed_child_with_a_cleared_environment_needs_its_exact_live_generation() {
+    let _guard = LAUNCH_TEST.lock().unwrap();
+    let root = tempdir().unwrap();
+    let exe = Path::new("/opt/ChatGPT/chatgpt");
+    let uid = unsafe { libc::geteuid() };
+    let pid = 9001;
+    process(
+        root.path(),
+        pid,
+        exe,
+        b"chatgpt\0--remote-debugging-port=12345\0",
+    );
+    let current = root.path().join("self");
+    let target = root.path().join(pid.to_string());
+    for dir in [&current, &target] {
+        fs::remove_file(dir.join("sessionid")).unwrap();
+    }
+    fs::create_dir(current.join("ns")).unwrap();
+    symlink("mnt:[42]", current.join("ns/mnt")).unwrap();
+    fs::write(current.join("environ"), b"DISPLAY=:13\0").unwrap();
+    fs::write(target.join("environ"), b"").unwrap();
+    let observe = || probe_at(exe, root.path(), uid).unwrap();
+    assert_eq!(observe(), NativeDesktopProbe::Ambiguous);
+    let first = track_child_at(root.path(), pid).unwrap();
+    assert_eq!(
+        observe(),
+        NativeDesktopProbe::Running(DesktopProcessKey {
+            pid,
+            birth: "321".into()
+        })
+    );
+
+    // A recycled PID does not inherit the old launch, and a delayed waiter
+    // cannot remove the registration for the replacement.
+    fs::write(
+        target.join("stat"),
+        format!("{pid} (Desktop) S {} 322", "0 ".repeat(18)),
+    )
+    .unwrap();
+    assert_eq!(observe(), NativeDesktopProbe::Ambiguous);
+    let next = track_child_at(root.path(), pid).unwrap();
+    drop(first);
+    assert_eq!(
+        observe(),
+        NativeDesktopProbe::Running(DesktopProcessKey {
+            pid,
+            birth: "322".into()
+        })
+    );
+    drop(next);
+    assert_eq!(observe(), NativeDesktopProbe::Ambiguous);
+}
+
 #[test]
 fn a_systemd_session_scope_survives_the_application_clearing_its_environment() {
     let root = tempdir().unwrap();
@@ -305,6 +362,7 @@ fn the_kernel_signals_only_the_verified_generation() {
 
 #[test]
 fn opening_invokes_the_selected_program_with_no_arguments() {
+    let _guard = LAUNCH_TEST.lock().unwrap();
     let dir = tempdir().unwrap();
     let app = CodexInstallation {
         app_dir: dir.path().into(),

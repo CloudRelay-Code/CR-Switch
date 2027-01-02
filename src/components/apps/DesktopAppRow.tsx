@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { useIsMutating } from "@tanstack/react-query";
+import { useMutationState } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
@@ -23,6 +23,7 @@ import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { formatBytes } from "@/components/settings/BackupStorageSection";
 import { isLinux } from "@/lib/platform";
 import type { ClaudeDesktopStatus } from "@/lib/api/providers";
+import type { CodexDesktopStatus } from "@/lib/api/codexDesktop";
 import type {
   DesktopAction,
   DesktopAppId,
@@ -246,10 +247,12 @@ export function DesktopAppRow({
 }: DesktopAppRowProps) {
   const { t } = useTranslation();
   const state = desktops.apps[id];
-  const nativeMutations = useIsMutating({
-    mutationKey: CODEX_DESKTOP_ACTION_KEY,
+  const [pendingCodex] = useMutationState({
+    filters: { mutationKey: CODEX_DESKTOP_ACTION_KEY, status: "pending" },
+    select: ({ state }) => state.variables as CodexDesktopStatus,
   });
-  const nativeBusy = id === "chatgpt-desktop" && nativeMutations > 0;
+  const nativeAction = id === "chatgpt-desktop" ? pendingCodex : undefined;
+  const nativeBusy = !!nativeAction;
   const { status, operation } = state;
   const [selectedId, setSelectedId] = useState("");
   const [pending, setPending] = useState<Confirmation | null>(null);
@@ -261,7 +264,8 @@ export function DesktopAppRow({
   // An in-flight update owns one installation, even after the page is reopened.
   const targetId = active
     ? operation?.installationId
-    : selectedId || operation?.installationId;
+    : (nativeAction?.installationId ??
+      (selectedId || operation?.installationId));
   const installation = multiple
     ? installations.find((item) => item.id === targetId)
     : installations[0];
@@ -495,7 +499,7 @@ export function DesktopAppRow({
               <CodexDesktopLaunch
                 key={installation.id}
                 installationId={installation.id}
-                nativeBusy={nativeBusy}
+                nativeAction={nativeAction}
                 disabled={Boolean(
                   localError || active || state.submitting || recoveryPending,
                 )}

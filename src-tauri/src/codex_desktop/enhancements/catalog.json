@@ -481,7 +481,7 @@
       ],
       "binding": "history",
       "condition": "使用 CRS 的统一会话历史与可选的既有历史迁入，由同一服务维护归属。",
-      "default": false
+      "default": true
     },
     {
       "key": "threadModelFollowSwitchEnabled",

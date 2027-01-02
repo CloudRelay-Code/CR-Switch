@@ -78,7 +78,7 @@ pub async fn set_proxy_takeover_for_app(
     enabled: bool,
     stack: Option<bool>,
     route: Option<String>,
-) -> Result<(), String> {
+) -> Result<Option<bool>, String> {
     let app = require_mode_app(&app_type)?;
     if enabled {
         crate::mode::controller::enter_with_route(
@@ -88,8 +88,11 @@ pub async fn set_proxy_takeover_for_app(
             route.as_deref(),
         )
         .await
+        .map(Some)
     } else {
-        crate::mode::controller::exit(state.inner(), &app).await
+        crate::mode::controller::exit(state.inner(), &app)
+            .await
+            .map(|_| None)
     }
 }
 

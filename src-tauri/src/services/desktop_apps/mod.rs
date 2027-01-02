@@ -1,5 +1,7 @@
 //! Installation of desktop clients from the CloudRelay download sites.
 mod catalog;
+#[cfg(any(windows, test))]
+mod codex_entry;
 mod download;
 mod lifecycle;
 mod operations;
@@ -58,18 +60,20 @@ struct Release {
 }
 
 pub(crate) use lifecycle::{
-    native_action, native_status, validate_installation_id, DesktopProcessKey, NativeDesktopAction,
+    native_status, prepare_selected, validate_installation_id, DesktopProcessKey,
     NativeDesktopProbe, NativeDesktopStatus,
 };
 pub(crate) use operations::{
-    acquire_codex_action, continue_action, get_status, start_action, DesktopAction, DesktopStatus,
-    Operation,
+    acquire_codex_action, continue_action, get_status, start_action, CodexActionGuard,
+    DesktopAction, DesktopStatus, Operation,
 };
 #[cfg(all(target_os = "macos", feature = "macos-bundle-helper"))]
 pub(crate) use platform::macos_bundle_commit_helper;
+#[cfg(target_os = "linux")]
+pub(crate) use platform::track_codex_child;
 
 /// Re-resolved from the current user's installed applications on every desktop attachment.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CodexInstallation {
     pub app_dir: std::path::PathBuf,
     pub executable: std::path::PathBuf,
@@ -80,6 +84,6 @@ pub(crate) struct CodexInstallation {
 #[cfg(target_os = "windows")]
 pub(crate) use platform::{
     activate_registered_desktop, codex_socket_owner, invoke_query as windows_process_query,
-    ACTIVATE_REGISTERED_DESKTOP,
+    open_managed, ACTIVATE_REGISTERED_DESKTOP,
 };
-pub(crate) use platform::{codex_installation, codex_is_running};
+pub(crate) use platform::{codex_installation, codex_native_probe};

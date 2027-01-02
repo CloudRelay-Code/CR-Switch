@@ -56,9 +56,158 @@ impl AumidActivationWatch {
     }
 }
 
+pub(super) fn wait_for_visible_pid(
+    deadline: Instant,
+    mut probe: impl FnMut(Instant) -> Result<Option<u32>, String>,
+    now: impl Fn() -> Instant,
+    sleep: impl Fn(Duration),
+) -> Result<u32, String> {
+    let until = deadline.min(now() + Duration::from_secs(20));
+    while now() < until {
+        let pid = probe(until)?;
+        // A process query may have taken the last of the window wait budget.
+        let remaining = until.saturating_duration_since(now());
+        if remaining.is_zero() {
+            break;
+        }
+        if let Some(pid) = pid {
+            return Ok(pid);
+        }
+        sleep(remaining.min(Duration::from_millis(500)));
+    }
+    Err("Windows opened the selected desktop but no visible window appeared. Check its tray icon and try again.".into())
+}
+
+pub(super) fn verify_registration(
+    selected_id: &str,
+    selected_executable: &std::path::Path,
+    registered_id: &str,
+    registered_executable: &std::path::Path,
+) -> Result<(), String> {
+    if selected_id != registered_id || selected_executable != registered_executable {
+        return Err(
+            "The selected Store installation changed during launch. Refresh its status.".into(),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn activation_arguments(port: Option<&str>) -> Result<String, String> {
+    match port {
+        None => Ok(String::new()),
+        Some(raw) => raw
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port >= 1024)
+            .map(|port| format!("--remote-debugging-port={port}"))
+            .ok_or_else(|| "Invalid local Codex port".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_single_non_privileged_local_port_can_reach_the_helper() {
+        assert_eq!(activation_arguments(None).unwrap(), "");
+        assert_eq!(
+            activation_arguments(Some("23456")).unwrap(),
+            "--remote-debugging-port=23456"
+        );
+        for bad in ["", "0", "80", "65536", "23456 --extra", "a"] {
+            assert!(activation_arguments(Some(bad)).is_err());
+        }
+    }
+
+    #[test]
+    fn activation_requires_the_exact_selected_entry_and_package_version() {
+        use std::path::Path;
+        let selected = Path::new(r"C:\WindowsApps\Codex_1\app\ChatGPT.exe");
+        let updated = Path::new(r"C:\WindowsApps\Codex_2\app\ChatGPT.exe");
+        assert!(verify_registration("Codex!App", selected, "Codex!App", selected).is_ok());
+        assert!(verify_registration("Codex!App", selected, "Codex!Other", selected).is_err());
+        assert!(verify_registration("Codex!App", selected, "Codex!App", updated).is_err());
+    }
+
+    #[test]
+    fn final_window_probe_only_gets_the_remainder_of_the_window_wait() {
+        let start = Instant::now();
+        let now = std::cell::Cell::new(start);
+        let mut budgets = Vec::new();
+        let result = wait_for_visible_pid(
+            start + Duration::from_secs(90),
+            |until: Instant| {
+                budgets.push(until.saturating_duration_since(now.get()));
+                // A 400 ms initial query shifts the last poll to 19.9 seconds.
+                if budgets.len() == 1 {
+                    now.set(now.get() + Duration::from_millis(400));
+                }
+                Ok(None)
+            },
+            || now.get(),
+            |wait| now.set(now.get() + wait),
+        );
+        assert!(result.is_err());
+        assert_eq!(budgets.first(), Some(&Duration::from_secs(20)));
+        assert_eq!(budgets.last(), Some(&Duration::from_millis(100)));
+        assert_eq!(now.get(), start + Duration::from_secs(20));
+    }
+
+    #[test]
+    fn expired_window_wait_skips_the_probe_and_rejects_a_late_pid() {
+        let start = Instant::now();
+        assert!(wait_for_visible_pid(
+            start,
+            |_| panic!("an expired wait must not start a query"),
+            || start,
+            |_| panic!("an expired wait must not sleep"),
+        )
+        .is_err());
+
+        let now = std::cell::Cell::new(start);
+        assert!(wait_for_visible_pid(
+            start + Duration::from_secs(90),
+            |_| {
+                now.set(start + Duration::from_secs(20));
+                Ok(Some(123))
+            },
+            || now.get(),
+            |_| panic!("a late result must end the wait"),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn window_wait_honors_the_outer_deadline_and_returns_a_timely_pid() {
+        let start = Instant::now();
+        let now = std::cell::Cell::new(start);
+        let deadline = start + Duration::from_millis(750);
+        let mut probes = 0;
+        let result = wait_for_visible_pid(
+            deadline,
+            |until| {
+                assert_eq!(until, deadline);
+                probes += 1;
+                Ok(None)
+            },
+            || now.get(),
+            |wait| now.set(now.get() + wait),
+        );
+        assert!(result.is_err());
+        assert_eq!(probes, 2);
+        assert_eq!(now.get(), deadline);
+        assert_eq!(
+            wait_for_visible_pid(
+                deadline,
+                |_| Ok(Some(456)),
+                || start,
+                |_| panic!("a visible window must return immediately"),
+            ),
+            Ok(456)
+        );
+    }
+
     #[test]
     fn aumid_watch_reports_ready_as_soon_as_desktop_is_running() {
         let start = Instant::now();

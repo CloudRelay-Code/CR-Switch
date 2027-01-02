@@ -22,7 +22,7 @@ mod probe_command;
 #[cfg(windows)]
 pub(crate) use lifecycle::{codex_native_close, codex_native_open, codex_native_probe};
 #[cfg(windows)]
-pub(crate) use open::{activate_registered_desktop, ACTIVATE_REGISTERED_DESKTOP};
+pub(crate) use open::{activate_registered_desktop, open_managed, ACTIVATE_REGISTERED_DESKTOP};
 
 #[cfg(target_os = "windows")]
 mod native {
@@ -196,12 +196,28 @@ fn invoke(script: &str, request: &serde_json::Value) -> Result<String, String> {
     powershell_result(output)
 }
 
+#[cfg(windows)]
+const QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+#[cfg(windows)]
+fn invoke_query_until(
+    script: &str,
+    request: &serde_json::Value,
+    deadline: std::time::Instant,
+) -> Result<String, String> {
+    let mut command = powershell_command(script, request)?;
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    if remaining.is_zero() {
+        return Err("Windows desktop query timed out. Refresh its status.".into());
+    }
+    let output = probe_command::output(&mut command, remaining.min(QUERY_TIMEOUT))?;
+    powershell_result(output)
+}
+
 pub(crate) fn invoke_query(script: &str, request: &serde_json::Value) -> Result<String, String> {
     #[cfg(windows)]
     {
-        let mut command = powershell_command(script, request)?;
-        let output = probe_command::output(&mut command, std::time::Duration::from_secs(8))?;
-        powershell_result(output)
+        invoke_query_until(script, request, std::time::Instant::now() + QUERY_TIMEOUT)
     }
     #[cfg(not(windows))]
     {
@@ -504,19 +520,17 @@ if ($package.IsDevelopmentMode -ne $false -or [string]$package.SignatureKind -no
     throw 'The selected Codex registration must be a signed, installed MSIX package'
 }
 $manifest = Get-AppxPackageManifest -Package $package.PackageFullName
-$apps = @($manifest.Package.Applications.Application | Where-Object { [IO.Path]::GetFileName([string]$_.Executable) -cin @('ChatGPT.exe', 'Codex.exe') })
-if ($apps.Count -ne 1) { throw 'Cannot identify a unique registered Codex desktop application' }
-ConvertTo-Json -Compress @{root=[string]$p[0].InstallLocation; relative=[string]$apps[0].Executable; appId=[string]$apps[0].Id}
-"#;
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Entry {
-        root: String,
-        relative: String,
-        app_id: String,
+$rows = @(foreach ($entry in $manifest.Package.Applications.Application) {
+    [ordered]@{
+        root = [string]$package.InstallLocation
+        relative = [string]$entry.Executable
+        appId = [string]$entry.Id
+        hidden = ([string]$entry.VisualElements.AppListEntry -ieq 'none')
     }
-    let record: Entry = serde_json::from_str(&invoke_query(script, &json!({"family": CODEX}))?)
-        .map_err(|error| error.to_string())?;
+})
+ConvertTo-Json -InputObject $rows -Compress
+"#;
+    let record = super::codex_entry::select(&invoke_query(script, &json!({"family": CODEX}))?)?;
     let parts: Vec<_> = record.relative.split(['/', '\\']).collect();
     if !Path::new(&record.root).is_absolute()
         || record.app_id.is_empty()
@@ -555,26 +569,13 @@ ConvertTo-Json -Compress @{root=[string]$p[0].InstallLocation; relative=[string]
     })
 }
 
-pub(crate) fn codex_is_running(installed: &super::CodexInstallation) -> Result<bool, String> {
-    let script = r#"
-$path = $r.path.Replace('\', '\\').Replace("'", "\'")
-$session = [Diagnostics.Process]::GetCurrentProcess().SessionId
-$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$mine = @(Get-CimInstance Win32_Process -Filter "SessionId=$session AND ExecutablePath='$path'" | Where-Object {
-    (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -ceq $sid
-})
-if ($mine.Count) { 'yes' } else { 'no' }
-"#;
-    Ok(invoke(script, &json!({"path": installed.executable}))? == "yes")
-}
-
 pub(crate) fn codex_socket_owner(
     installed: &super::CodexInstallation,
     pid: u32,
     port: u16,
     peer: Option<u16>,
 ) -> Result<bool, String> {
-    // The PID comes from current-user AppX activation or our private activation record.
+    // The PID comes from the verified main window or our own saved record.
     // The socket query is keyed by PID, exact loopback address, and the launched port.
     let script = r#"
 $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($r.processId)"
@@ -584,7 +585,7 @@ $filter = @{LocalAddress='127.0.0.1'; LocalPort=$r.port; OwningProcess=$r.proces
 if ($r.peer) { $filter.State='Established'; $filter.RemoteAddress='127.0.0.1'; $filter.RemotePort=$r.peer } else { $filter.State='Listen' }
 if (Get-NetTCPConnection @filter) { 'yes' } else { 'no' }
 "#;
-    Ok(invoke(
+    Ok(invoke_query(
         script,
         &json!({"path": installed.executable, "processId": pid, "port": port, "peer": peer}),
     )? == "yes")
