@@ -29,6 +29,15 @@
     "totpCode": "验证码",
     "verifyTotp": "验证",
     "signInBrowser": "在浏览器中继续",
+    "quickSignIn": "一键登录",
+    "otherAccounts": "其他账号",
+    "switchAccount": "切换账号",
+    "switchAccountHint": "切换后，{{email}} 的登录授权会保留在本机，方便你随时切回。",
+    "quickSignInHint": "选择已在这台设备上授权的账号，无需打开浏览器。",
+    "authorizeOnce": "首次在浏览器授权后，CR-Switch 会在授权有效期内自动登录并同步密钥。",
+    "signInBrowserOther": "用浏览器登录其他账号",
+    "signOutSaved": "退出 {{email}}",
+    "confirmSignOut": "确认退出",
     "checking": "正在检查 CloudRelay 连接…",
     "browserPending": "请在浏览器中完成授权。",
     "cancelSignIn": "取消登录",
@@ -103,6 +112,7 @@
       "browserDenied": "已拒绝浏览器授权。",
       "browserTimedOut": "浏览器授权已超时，请重试。",
       "sessionExpired": "会话已过期，请重新登录。",
+      "refreshUncertain": "无法确认登录授权是否续期成功，请重新登录。",
       "network": "暂时无法连接 CloudRelay，请重试。",
       "rateLimited": "请求过于频繁，请稍后再试。",
       "credentialStoreUnavailable": "请解锁系统凭证存储后重试。",
@@ -222,6 +232,9 @@
     "connectivityCheck": "检测连通",
     "tabProvider": "供应商",
     "tabUniversal": "统一供应商",
+    "recommendedFamily": "{{family}} 系列 · 推荐",
+    "otherProviders": "其他供应商",
+    "providerCount": "{{total}} 个",
     "noProviders": "还没有供应商",
     "noProvidersDescription": "如果你已有配置，请点击\"导入当前配置\"，所有数据将安全保存在 default 供应商中",
     "noProvidersDescriptionKeyFields": "切换供应商只替换 Key、请求地址和模型，插件等其他设置保留在配置文件里，对所有供应商生效",
@@ -1341,6 +1354,7 @@
   "cursor": {
     "appManagement": "由用户管理的桌面应用",
     "savedCards": "已保存的供应商",
+    "availableGroups": "可用分组",
     "cardSaved": "供应商卡片已保存到 CRS",
     "workspace": "Cursor 供应商",
     "directObservation": "直连聊天由 Cursor 发起。CRS 未观测到此请求。",
@@ -3067,6 +3081,9 @@
     "tip3": "• 整个配置必须用 () 包裹，形成对象字面量表达式"
   },
   "dbUpgrade": {
+    "fallbackTitle": "原数据库暂不兼容",
+    "fallbackDescription": "你可以继续使用。原数据库已保留，新改动保存在备用库。原库兼容后，重启会切回原库。",
+    "openOriginal": "打开原库目录",
     "title": "数据库版本过新",
     "description": "请先备份整个配置目录，再打开 CR-Switch 发布页查找支持此数据库版本的安装包。",
     "versionInfo": "数据库版本 v{{db}} · 应用支持 v{{supported}}",
@@ -3082,7 +3099,7 @@
     "disk_full": "请释放数据库或备份所在磁盘的空间，然后重试。",
     "damaged_database": "数据库完整性检查失败。请保留原文件和已有备份，并联系作者。",
     "open_failed": "CRS 无法打开数据库。请检查下方显示的文件和目录。",
-    "formatInfo": "数据库 v{{db}} · 新库使用 v{{supported}} · 兼容已验证的 v30 格式",
+    "formatInfo": "数据库 v{{db}} · 新库使用 v{{supported}}",
     "sourceFile": "来源数据库",
     "targetFile": "CRS 数据库",
     "openSource": "打开来源目录",
@@ -4616,6 +4633,7 @@
       "permissionNotice": "系统可能会弹窗请求安装权限。",
       "linuxDependencies": "缺少的系统依赖由 APT 从本机已配置的软件源下载。",
       "claudeApt": "Claude 官方软件包默认注册其 APT 更新源，并保留已有的禁用设置。",
+      "downloadComplete": "下载完成",
       "phase": {
         "queued": "已排队",
         "downloading": "正在下载安装包",
@@ -5783,6 +5801,20 @@
     "activationHint": "ZCode 的供应商是叠加式的：保存后写入 ZCode 的供应商列表，但需要在 ZCode 应用的供应商选择器中手动切换到该供应商才会实际生效。"
   },
   "agy": {
+    "native": {
+      "title": "官方登录",
+      "action": "切回官方登录",
+      "active": "当前使用",
+      "official": "官方模式",
+      "success": "已切回官方模式。新开的 agy 会话立即生效，桌面版请重启。如未登录，请在 Antigravity 中登录。",
+      "confirmTitle": "移除当前网关和模型设置？",
+      "confirmBody": "无法确认这些设置来自当前卡片。继续会移除共享配置中的网关和模型设置。请先自行保存需要的外部修改。",
+      "confirm": "移除并切回",
+      "readFailed": "无法读取 Antigravity 配置",
+      "failed": "切回官方登录失败，请检查 Antigravity 配置后重试。",
+      "stale": "配置已变化或确认已过期，请重新切回。",
+      "trayFailed": "托盘刷新失败，请重新打开托盘。"
+    },
     "official": {
       "switched": "已切换到「{{name}}」，若 Antigravity 正在运行，重启后生效。",
       "switchFailed": "切换 Antigravity 账号失败"

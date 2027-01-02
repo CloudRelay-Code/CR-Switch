@@ -1,0 +1,19 @@
+{
+  "version": "4.0.52",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "供应商改用紧凑列表，分组和倍率集中显示。",
+      "zh-TW": "供應商改用精簡清單，集中顯示分組和倍率。",
+      "en": "See providers, groups, and rate multipliers in a compact list.",
+      "ja": "プロバイダー、グループ、倍率をコンパクトな一覧で確認できます。"
+    },
+    {
+      "type": "new",
+      "zh": "支持修改 CloudRelay 密钥分组，并自动更新兼容客户端的配置。",
+      "zh-TW": "支援修改 CloudRelay 金鑰分組，並自動更新相容用戶端的設定。",
+      "en": "Change a CloudRelay key’s group and automatically update compatible client configurations.",
+      "ja": "CloudRelay キーのグループを変更し、対応クライアントの設定を自動で更新できます。"
+    }
+  ]
+}

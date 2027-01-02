@@ -115,6 +115,84 @@ mod switching {
 
     #[test]
     #[serial]
+    fn agy_native_selection_survives_save_reload_and_old_database() {
+        use crate::mode::{
+            current::{provider_for, Purpose},
+            state::{op, PendingTarget},
+        };
+        use crate::services::{
+            provider::{agy_direct, should_import_default_config_on_startup},
+            ProviderService,
+        };
+        let _home = TestHome::new();
+        let (_dir, login, accounts) = manager();
+        let state = AppState::new(Arc::new(Database::memory().unwrap()));
+        let app = AppType::Agy;
+        let mut key = Provider::with_id(
+            "one".into(),
+            "one".into(),
+            json!({"env":{"GEMINI_API_KEY":"fixture"}}),
+            None,
+        );
+        let current = || provider_for(&state.db, &app, Purpose::Direct).unwrap();
+        assert!(should_import_default_config_on_startup(&state, &app).unwrap());
+        save_from_editor(&state, &accounts, key.clone(), None).unwrap();
+        assert_eq!(current().as_deref(), Some("one"));
+        let stale = crate::settings::get_settings();
+        let before = std::fs::read(crate::agy_config::gateway_config_path()).unwrap();
+        agy_direct::run(
+            &state.db,
+            op::SWITCH,
+            None,
+            PendingTarget::agy_native(false),
+        )
+        .unwrap();
+        assert_eq!(current(), None);
+        assert!(crate::settings::agy_follows_native());
+        assert!(PendingTarget::agy_native(false).allows_first_backup());
+        assert!(!PendingTarget::agy_native(true).allows_first_backup());
+        assert!(!PendingTarget::agy_native(false).is_empty());
+        let legacy: PendingTarget = serde_json::from_value(json!({"pointer": "one"})).unwrap();
+        assert!(legacy.agy_native.is_none());
+        assert!(legacy.allows_first_backup());
+        let count: i64 = state
+            .db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM providers WHERE app_type='agy' AND is_current=1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+        crate::settings::update_settings(stale).unwrap();
+        crate::settings::reload_settings().unwrap();
+        state.db.set_current_provider(&app, "one").unwrap();
+        assert_eq!(current(), None);
+        key.settings_config["env"]["GEMINI_API_KEY"] = json!("edited-fixture");
+        save_from_editor(&state, &accounts, key.clone(), None).unwrap();
+        key.id = "two".into();
+        save_from_editor(&state, &accounts, key.clone(), None).unwrap();
+        key.id = "copy".into();
+        ProviderService::add(&state, app.clone(), key, false).unwrap();
+        save_from_editor(&state, &accounts, official_card("unavailable"), None).unwrap();
+        assert_eq!(*login.writes.lock().unwrap(), 0);
+        assert_eq!(current(), None);
+        assert_eq!(
+            std::fs::read(crate::agy_config::gateway_config_path()).unwrap(),
+            before
+        );
+        let empty = AppState::new(Arc::new(Database::memory().unwrap()));
+        assert!(!should_import_default_config_on_startup(&empty, &app).unwrap());
+        ProviderService::switch(&state, app.clone(), "one").unwrap();
+        assert!(!crate::settings::agy_follows_native());
+        assert_eq!(current().as_deref(), Some("one"));
+    }
+
+    #[test]
+    #[serial]
     fn saving_a_new_provider_binding_changes_the_live_login() {
         // 保存会写 config.json 和设备状态，都在进程共用的测试 home 下；用自己的 home。
         let _home = TestHome::new();

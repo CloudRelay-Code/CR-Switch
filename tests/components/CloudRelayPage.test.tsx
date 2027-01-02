@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
@@ -89,6 +96,36 @@ const recommendationPairs: [AppId, string][] = [
 ];
 
 describe("CloudRelay dashboard", () => {
+  it("allows direct sign-in without reopening the login dialog", async () => {
+    const onLogin = vi.fn();
+    const onQuickLogin = vi.fn().mockResolvedValue(undefined);
+    render(
+      <CloudRelayPage
+        status={{
+          ...status,
+          phase: "signedOut",
+          account: null,
+          keys: [],
+          rememberedAccounts: [{ id: "3", email: "quick@example.test" }],
+        }}
+        onLogin={onLogin}
+        onQuickLogin={onQuickLogin}
+        onSync={vi.fn()}
+        onLogout={vi.fn()}
+        onCopy={vi.fn()}
+        onOpenClient={vi.fn()}
+        onManageKeys={vi.fn()}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "quick@example.test 一键登录" }),
+    );
+    await waitFor(() =>
+      expect(onQuickLogin).toHaveBeenCalledWith(status.generation, "3"),
+    );
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
   it("finds a Key by group, supports explicit copy, and opens the compatible client without activating it", () => {
     const copy = vi.fn();
     const open = vi.fn();

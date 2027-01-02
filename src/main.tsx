@@ -91,15 +91,18 @@ async function bootstrap() {
   initializeInterfacePrefs();
 
   // 等待当前语言的按需语言包加载完成（与下方初始化错误查询并行），首帧即显示正确文案
-  const initErrorPromise = invoke("get_init_error").catch((e) => {
+  const initErrorPromise = invoke<StartupErrorPayload | null>(
+    "get_init_error",
+  ).catch((e) => {
     reportFrontendError("get_init_error", e);
     return null;
   });
   await i18nReady.catch((e) => reportFrontendError("i18n_init", e));
 
-  // 启动早期主动查询后端初始化错误，避免事件竞态
+  let databaseWarning: StartupErrorPayload | undefined;
+  // 启动早期主动查询后端初始化状态，避免事件竞态
   try {
-    const initError = (await initErrorPromise) as StartupErrorPayload | null;
+    const initError = await initErrorPromise;
     if (
       initError &&
       (initError.kind === "database_recovery" ||
@@ -118,7 +121,9 @@ async function bootstrap() {
       );
       return;
     }
-    if (initError && (initError.path || initError.error)) {
+    if (initError?.kind === "database_warning") {
+      databaseWarning = initError;
+    } else if (initError && (initError.path || initError.error)) {
       await handleConfigLoadError(initError);
       // 注意：不会执行到这里，因为 exit(1) 会终止进程
       return;
@@ -147,7 +152,7 @@ async function bootstrap() {
             <MotionConfig reducedMotion="user">
               {/* 全局悬停提示：移上去立即出现（HoverTip） */}
               <TooltipProvider delayDuration={0} skipDelayDuration={0}>
-                <App />
+                <App databaseWarning={databaseWarning} />
               </TooltipProvider>
             </MotionConfig>
             <Toaster />

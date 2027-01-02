@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN" data-status="{{label}}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <link rel="icon" href="data:,">
+    <title>{{title}} · {{brand}} · {{app}}</title>
+    <style nonce="{{nonce}}">
+      :root {
+        --paper: #1a1b26;
+        --ink: #f3f5ff;
+        --muted: #b0badd;
+        --accent: #9ece6a;
+        --line: #3b4160;
+      }
+      :root[data-status="CANCEL"] { --accent: #edc68b; }
+      :root[data-status^="4"] { --accent: #ff9da9; }
+      * { box-sizing: border-box; }
+      ::selection { color: var(--paper); background: var(--accent); }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        background: var(--paper);
+        color: var(--ink);
+        font: 1rem/1.55 system-ui, sans-serif;
+        overflow-wrap: anywhere;
+      }
+      main { width: min(100%, 38rem); padding: 2rem; }
+      header, footer { display: flex; align-items: center; gap: .6rem; }
+      header { font-size: 1.2rem; font-weight: 750; }
+      svg { flex-shrink: 0; fill: var(--accent); }
+      .dots {
+        flex: 1;
+        height: 1.25rem;
+        background: radial-gradient(circle, var(--accent) .8px, transparent 1.1px) 0 0 / 4px 4px;
+        opacity: .45;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .dots { animation: reveal .45s steps(16); }
+        @keyframes reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+      }
+      .status { color: var(--accent); font: 700 1.35rem ui-monospace, monospace; }
+      h1 { margin: 2.5rem 0 .6rem; font-size: 2.35rem; line-height: 1.2; }
+      h2 { margin: 1.3rem 0 .15rem; font-size: 1.05rem; }
+      p { margin: 0; color: var(--muted); text-wrap: balance; }
+      footer {
+        flex-wrap: wrap;
+        justify-content: space-between;
+        margin-top: 2.5rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font: .8rem/1.5 ui-monospace, monospace;
+      }
+      kbd { font: inherit; color: var(--ink); margin-left: .35em; }
+      @media (pointer: coarse) { .shortcut { display: none; } }
+      @media (max-width: 32rem) {
+        main { padding: 1.25rem; }
+        h1 { margin-top: 1.75rem; font-size: 1.85rem; }
+        footer { margin-top: 1.75rem; }
+      }
+      @media (max-height: 24rem) {
+        main { padding-block: 1rem; }
+        h1, footer { margin-top: 1.9rem; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <svg width="32" height="24" viewBox="0 0 32 24" aria-hidden="true">
+          <path d="M4 20v-4H0V8h4V4h8V0h8v4h4v4h4v4h4v8h-4v4H12v-4h12v-4H12v-4H8v8z"/>
+        </svg>
+        {{brand}}
+        <span class="dots" aria-hidden="true"></span>
+        <span class="status">{{label}}</span>
+      </header>
+      <h1>{{title}}</h1>
+      <p>{{hint}}</p>
+      <section lang="en">
+        <h2>{{title_en}}</h2>
+        <p>{{hint_en}}</p>
+      </section>
+      <footer>
+        <span>{{app}}</span>
+        <span class="shortcut" hidden>关闭标签页 <kbd>Ctrl + W</kbd></span>
+      </footer>
+    </main>
+    <script nonce="{{nonce}}">
+      const standalone = window.opener || history.length === 1;
+      if (location.search) {
+        history.replaceState(null, "", location.pathname);
+        if (standalone && document.documentElement.dataset.status === "OK") {
+          // Browsers may decline to close this tab. Keep the instructions visible.
+          setTimeout(() => window.close(), 1800);
+        }
+      }
+      if (navigator.platform.startsWith("Mac")) {
+        document.querySelector("kbd").textContent = "⌘ + W";
+      }
+      document.querySelector(".shortcut").hidden = false;
+    </script>
+  </body>
+</html>

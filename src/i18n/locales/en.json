@@ -29,6 +29,15 @@
     "totpCode": "Verification code",
     "verifyTotp": "Verify",
     "signInBrowser": "Continue in browser",
+    "quickSignIn": "Sign in",
+    "otherAccounts": "Other accounts",
+    "switchAccount": "Switch account",
+    "switchAccountHint": "This device will remember {{email}} so you can switch back.",
+    "quickSignInHint": "Choose an account authorized on this device to continue without opening a browser.",
+    "authorizeOnce": "Authorize once in your browser. CR-Switch signs in and syncs keys automatically while the authorization is valid.",
+    "signInBrowserOther": "Use another account in your browser",
+    "signOutSaved": "Sign out {{email}}",
+    "confirmSignOut": "Sign out",
     "checking": "Checking CloudRelay connection…",
     "browserPending": "Finish authorization in your browser.",
     "cancelSignIn": "Cancel sign-in",
@@ -103,6 +112,7 @@
       "browserDenied": "Browser authorization was declined.",
       "browserTimedOut": "Browser authorization expired. Try again.",
       "sessionExpired": "Your session expired. Sign in again.",
+      "refreshUncertain": "We couldn’t confirm whether your session was renewed. Please sign in again.",
       "network": "CloudRelay is unreachable. Try again.",
       "rateLimited": "Too many requests. Try again shortly.",
       "credentialStoreUnavailable": "Unlock your system credential store and try again.",
@@ -222,6 +232,9 @@
     "connectivityCheck": "Connectivity check",
     "tabProvider": "Provider",
     "tabUniversal": "Universal",
+    "recommendedFamily": "{{family}} family · Recommended",
+    "otherProviders": "Other providers",
+    "providerCount": "{{total}}",
     "noProviders": "No providers yet",
     "noProvidersDescription": "If you already have a config, click \"Import Current Config\" — all data will be safely saved in a default provider",
     "noProvidersDescriptionKeyFields": "Switching providers only replaces the key, endpoint and model; plugins and other settings stay in the config file and apply to every provider",
@@ -1341,6 +1354,7 @@
   "cursor": {
     "appManagement": "User-managed desktop app",
     "savedCards": "Saved providers",
+    "availableGroups": "Available groups",
     "cardSaved": "Provider card saved in CRS",
     "workspace": "Cursor providers",
     "directObservation": "Cursor handles direct chats. CRS has not observed this request.",
@@ -3067,6 +3081,9 @@
     "tip3": "• Entire config must be wrapped in () to form object literal expression"
   },
   "dbUpgrade": {
+    "fallbackTitle": "Original database is incompatible",
+    "fallbackDescription": "You can keep using CR-Switch. The original database is preserved and new changes are saved separately. Once the original is compatible, a restart will reopen it.",
+    "openOriginal": "Open original folder",
     "title": "Database version is too new",
     "description": "Back up the configuration folder, then open CR-Switch releases to look for a version that supports this database.",
     "versionInfo": "Database v{{db}} · App supports v{{supported}}",
@@ -3082,7 +3099,7 @@
     "disk_full": "Free space on the volume containing the database or its backup, then try again.",
     "damaged_database": "The database failed its integrity check. Keep the file and your backups and contact support.",
     "open_failed": "CRS could not open the database. Check the file and folder shown below.",
-    "formatInfo": "Database v{{db}} · New databases use v{{supported}} · Verified v30 formats are supported",
+    "formatInfo": "Database v{{db}} · New databases use v{{supported}}",
     "sourceFile": "Source database",
     "targetFile": "CRS database",
     "openSource": "Open source folder",
@@ -4616,6 +4633,7 @@
       "permissionNotice": "Your operating system may ask you to authorize the installation.",
       "linuxDependencies": "APT may download missing dependencies from the repositories configured on your system.",
       "claudeApt": "The official Claude package registers its APT update repository by default and respects an existing setting that disables it.",
+      "downloadComplete": "Download complete",
       "phase": {
         "queued": "Queued",
         "downloading": "Downloading the package",
@@ -5783,6 +5801,20 @@
     "activationHint": "ZCode keeps all providers live at once: saving adds this provider to ZCode's list, but you must switch to it inside ZCode's provider picker for it to take effect."
   },
   "agy": {
+    "native": {
+      "title": "Official sign-in",
+      "action": "Switch back to official sign-in",
+      "active": "In use",
+      "official": "Official mode",
+      "success": "Official mode is active for new agy sessions. Restart the desktop app. Sign in through Antigravity if needed.",
+      "confirmTitle": "Remove the current gateway and model settings?",
+      "confirmBody": "We cannot verify that these settings came from the selected card. Continuing removes the gateway and model settings from the shared configuration. Save any external changes you need first.",
+      "confirm": "Remove and switch back",
+      "readFailed": "Cannot read the Antigravity configuration",
+      "failed": "Could not switch back. Check the Antigravity configuration and retry.",
+      "stale": "The settings changed or the confirmation expired. Start the switch again.",
+      "trayFailed": "Could not refresh the tray. Open it again."
+    },
     "official": {
       "switched": "Switched to \"{{name}}\". If Antigravity is running, restart it for the change to take effect.",
       "switchFailed": "Couldn't switch the Antigravity account"

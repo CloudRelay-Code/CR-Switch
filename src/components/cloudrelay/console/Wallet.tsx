@@ -18,14 +18,18 @@ import {
   type Order,
   type Payment,
 } from "./WalletModel";
+import "./console.css";
 
 type Checkout = Payment | "creating" | "uncertain" | null;
+type WalletProps = Omit<ConsoleProps, "navigate"> & {
+  navigate?: ConsoleProps["navigate"];
+};
 
 function action(value?: string) {
   return value === "orders" || value === "redeem" ? value : "pay";
 }
 
-export function Wallet(props: ConsoleProps) {
+export function Wallet(props: WalletProps) {
   const { account, sessionRevision, generation } = props.status;
   return (
     <WalletSession
@@ -40,7 +44,7 @@ function WalletSession({
   refresh,
   initialAction,
   navigate,
-}: ConsoleProps) {
+}: WalletProps) {
   const c = useCopy();
   const client = useQueryClient();
   const [tab, setTab] = useState(() => action(initialAction));
@@ -59,8 +63,8 @@ function WalletSession({
     }
   };
 
-  // AccountHub unmounts the wallet on navigation. Keep one in-memory payment
-  // per login, including the submit lock. Refetching can never replay the POST.
+  // Keep one in-memory payment per login across navigation and dialog dismissal.
+  // Refetching can never replay the POST.
   // Key synchronization changes generation, but must not release an in-flight order.
   const key = [
     "relay-console",

@@ -330,8 +330,22 @@ async fn handle_connection<S: Connection>(mut stream: S, peer: SocketAddr, conte
         return write_page(&mut stream, &host).await;
     }
     if request.method == "GET" && request.path == "/CR-Switch-source.tar.gz" {
-        const SOURCE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/CR-Switch-source.tar.gz"));
-        return write_body(&mut stream, 200, "application/gzip", SOURCE).await;
+        #[cfg(crs_external_source)]
+        {
+            const REDIRECT: &str = concat!(
+                "HTTP/1.1 302 Found\r\nLocation: ", env!("CRS_SOURCE_URL"),
+                "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n",
+                "Content-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(REDIRECT.as_bytes()).await?;
+            stream.shutdown().await?;
+            return Ok(());
+        }
+        #[cfg(not(crs_external_source))]
+        {
+            const SOURCE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/CR-Switch-source.tar.gz"));
+            return write_body(&mut stream, 200, "application/gzip", SOURCE).await;
+        }
     }
     if request.method == "GET" && request.path == "/manifest.webmanifest" {
         return write_body(&mut stream, 200, "application/manifest+json", MANIFEST.as_bytes()).await;

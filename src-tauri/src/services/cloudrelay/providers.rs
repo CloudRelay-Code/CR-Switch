@@ -97,6 +97,7 @@ struct CachedModels {
     generation: u64,
     managed: bool,
     reference: String,
+    group_id: Option<String>,
     obtained: Instant,
     models: ModelsByEndpoint,
 }
@@ -163,6 +164,32 @@ fn compatible_models(
     } else {
         Reason::ModelCatalogUnavailable
     })
+}
+
+// A single key can serve both Chat and Responses. The card's default
+// transport cannot describe the entire group.
+fn cursor_group_models(
+    key: &CloudRelayKey,
+    catalog: &CloudRelayCatalog,
+    discovered: &ModelsByEndpoint,
+) -> BTreeMap<String, Protocol> {
+    let mut out = BTreeMap::new();
+    let Some(platform) = key.platform.as_deref() else {
+        return out;
+    };
+    let Ok(protocols) = key_protocols(&AppType::Cursor, catalog, key, true) else {
+        return out;
+    };
+    for protocol in protocols {
+        if let Some(models) = discovered.get(model_catalog_path(platform, protocol)) {
+            for model in models {
+                if compatibility::match_model(&AppType::Cursor, platform, protocol, model) {
+                    out.entry(model.id.clone()).or_insert(protocol);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn local_models(app: &AppType, provider: &Provider) -> Vec<Model> {
@@ -428,6 +455,7 @@ async fn discover_models(
     generation: u64,
     id: String,
     key_id: String,
+    group_id: Option<String>,
     paths: Vec<&'static str>,
 ) -> Option<(String, CachedModels)> {
     let credential = cloudrelay.key_for_model_catalog(generation, &key_id).ok()?;
@@ -440,6 +468,7 @@ async fn discover_models(
     if let Some(old) = old.filter(|entry| {
         entry.generation == generation
             && entry.reference == credential.reference
+            && entry.group_id == group_id
             && entry.obtained.elapsed() < CATALOG_LIFETIME
     }) {
         return Some((id, old));
@@ -467,6 +496,7 @@ async fn discover_models(
             generation,
             managed,
             reference: credential.reference,
+            group_id,
             obtained: Instant::now(),
             models,
         },
@@ -505,6 +535,7 @@ pub(crate) async fn editor_models(
         catalog.generation,
         provider_id.into(),
         key.id.clone(),
+        key.group_id.clone(),
         catalog_paths(platform),
     )
     .await
@@ -569,6 +600,7 @@ pub(super) async fn reconcile_at(
                                 catalog.generation,
                                 card_id(origin, &account.id, &key.id),
                                 key.id.clone(),
+                                key.group_id.clone(),
                                 catalog_paths(platform),
                             )
                         })
@@ -1578,6 +1610,54 @@ pub(crate) fn release_if_unused(state: &AppState, app: &AppType, id: &str) -> Re
     Ok(())
 }
 
+pub(crate) fn release_unused_agy_placements(state: &AppState) -> Result<(), AppError> {
+    let app = AppType::Agy;
+    let mut ids: std::collections::BTreeSet<String> = placements()?
+        .into_values()
+        .filter(|p| p.kind == PlacementKind::Direct && p.app_id == app.as_str())
+        .map(|p| p.projection.id)
+        .collect();
+    let rows = state.db.get_provider_rows(&app)?.readable;
+    ids.extend(
+        rows.values()
+            .filter(|p| managed_meta(p).is_some_and(|meta| meta.detached))
+            .map(|p| p.id.clone()),
+    );
+    for id in ids {
+        release_if_unused(state, &app, &id)?;
+    }
+    Ok(())
+}
+
+/// 仅在启动时确认已切回本机登录、无未完成写入后调用。调用方持有发布锁，
+/// 避免把正在启用、还没保存 placement 的新引用当成孤立引用。
+pub(crate) fn resume_agy_cleanup(state: &AppState) -> Result<(), AppError> {
+    release_unused_agy_placements(state)?;
+
+    // 移除 placement 和解除引用分两次落盘，中间中断后只能从设备上的 pin 找回。
+    let live: std::collections::BTreeSet<_> = placements()?
+        .into_values()
+        .map(|placement| placement.pin_id)
+        .collect();
+    let prefix = placement_slot(&AppType::Agy, "", PlacementKind::Direct);
+    let orphaned: Vec<_> = state
+        .cloudrelay
+        .state()
+        .device
+        .pins
+        .keys()
+        .filter(|pin| pin.starts_with(&prefix) && !live.contains(*pin))
+        .cloned()
+        .collect();
+    if !orphaned.is_empty() {
+        for pin in orphaned {
+            state.cloudrelay.unpin_key(&pin)?;
+        }
+        state.cloudrelay.collect_unused_credentials();
+    }
+    Ok(())
+}
+
 fn publish_catalog(
     state: &AppState,
     catalog: &CloudRelayCatalog,
@@ -1704,6 +1784,14 @@ fn publish_catalog(
                     provider.sort_index = previous.sort_index;
                     provider.created_at = previous.created_at;
                 }
+                if app == AppType::Cursor {
+                    if let (Some(meta), Some(discovered)) = (
+                        provider.meta.as_mut().and_then(|m| m.cloudrelay.as_mut()),
+                        models.get(id),
+                    ) {
+                        meta.cursor_models = cursor_group_models(key, catalog, &discovered.models);
+                    }
+                }
                 updates.push((app.clone(), provider));
             }
         }
@@ -1808,6 +1896,7 @@ fn retain_projection(previous: &Provider, key: Option<&CloudRelayKey>, reason: &
     }
     cloudrelay.detached = key.is_none();
     cloudrelay.activation_disabled_reason = Some(reason.into());
+    cloudrelay.cursor_models.clear();
     provider
 }
 

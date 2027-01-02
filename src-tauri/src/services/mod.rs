@@ -2,6 +2,7 @@ pub mod agy_account;
 pub mod auto_sync;
 pub mod backup_storage;
 pub mod balance;
+pub(crate) mod browser_callback;
 pub mod claude_account;
 pub mod cloudrelay;
 pub(crate) mod code_assist_plan;

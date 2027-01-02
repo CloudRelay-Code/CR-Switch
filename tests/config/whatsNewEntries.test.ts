@@ -106,6 +106,9 @@ describe("what's new entries", () => {
       expect(changelogUrl(language, "4.0.49")).toBe(
         `${origin}/releases/4.0.49/#release-notes-${section}`,
       );
+      expect(changelogUrl(language, "4.0.51")).toBe(
+        `https://github.com/CloudRelay-Code/CR-Switch/blob/cr-v4.0.51/docs/release-notes/v4.0.51-${section}.md`,
+      );
     }
     expect(changelogUrl("en")).toBe(`${origin}/releases/`);
   });

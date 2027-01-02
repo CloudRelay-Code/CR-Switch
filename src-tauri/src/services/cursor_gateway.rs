@@ -343,6 +343,21 @@ pub(crate) async fn preview_route(
     .await
 }
 
+pub(super) fn model_protocol<'a>(card: &'a crate::provider::Provider, name: &str) -> &'a str {
+    use crate::services::cloudrelay::compatibility::Protocol;
+    match providers::managed_meta(card).and_then(|meta| meta.cursor_models.get(name)) {
+        Some(Protocol::Chat) => "chat_completions",
+        Some(Protocol::Responses) => "responses",
+        _ => card.settings_config["upstreamProtocol"].as_str().unwrap_or(
+            match card.settings_config["connectionMode"].as_str() {
+                Some("anthropic") => "messages",
+                Some("gemini") => "gemini_native",
+                _ => "chat_completions",
+            },
+        ),
+    }
+}
+
 pub(crate) fn selected(
     state: &AppState,
     choices: &[Selection],
@@ -369,14 +384,7 @@ pub(crate) fn selected(
         }
         let raw = &card.settings_config;
         let base = cursor::endpoint(raw["baseUrl"].as_str().unwrap_or(""), false)?;
-        let protocol =
-            raw["upstreamProtocol"]
-                .as_str()
-                .unwrap_or(match raw["connectionMode"].as_str() {
-                    Some("anthropic") => "messages",
-                    Some("gemini") => "gemini_native",
-                    _ => "chat_completions",
-                });
+        let protocol = model_protocol(&card, name);
         if c.slot_ids.is_empty() || c.slot_ids.len() > 64 {
             return Err(error("cursorGatewayInvalidSelection"));
         }

@@ -29,6 +29,15 @@
     "totpCode": "確認コード",
     "verifyTotp": "確認",
     "signInBrowser": "ブラウザーで続行",
+    "quickSignIn": "ログイン",
+    "otherAccounts": "他のアカウント",
+    "switchAccount": "アカウントを切り替え",
+    "switchAccountHint": "この端末に {{email}} の認証を保存するため、いつでも元に戻せます。",
+    "quickSignInHint": "この端末で認証済みのアカウントを選ぶと、ブラウザを開かずにログインできます。",
+    "authorizeOnce": "初回にブラウザで認証すると、認証が有効な間は CR-Switch が自動でログインしてキーを同期します。",
+    "signInBrowserOther": "ブラウザで別のアカウントにログイン",
+    "signOutSaved": "{{email}} からログアウト",
+    "confirmSignOut": "ログアウトする",
     "checking": "CloudRelay の接続を確認中…",
     "browserPending": "ブラウザーで認可を完了してください。",
     "cancelSignIn": "ログインをキャンセル",
@@ -103,6 +112,7 @@
       "browserDenied": "ブラウザー認可が拒否されました。",
       "browserTimedOut": "ブラウザー認可の期限が切れました。",
       "sessionExpired": "セッションが切れました。再ログインしてください。",
+      "refreshUncertain": "セッションの更新を確認できませんでした。再度ログインしてください。",
       "network": "CloudRelay に接続できません。再試行してください。",
       "rateLimited": "リクエストが多すぎます。しばらくして再試行してください。",
       "credentialStoreUnavailable": "資格情報ストアのロックを解除してください。",
@@ -222,6 +232,9 @@
     "connectivityCheck": "接続チェック",
     "tabProvider": "プロバイダー",
     "tabUniversal": "統一プロバイダー",
+    "recommendedFamily": "{{family}}シリーズ · おすすめ",
+    "otherProviders": "その他のプロバイダー",
+    "providerCount": "{{total}}",
     "noProviders": "まだプロバイダーがありません",
     "noProvidersDescription": "既存の設定がある場合は「現在の設定をインポート」をクリックしてください。すべてのデータが default プロバイダーに安全に保存されます",
     "noProvidersDescriptionKeyFields": "プロバイダーを切り替えても置き換わるのはキー、リクエスト URL、モデルだけです。プラグインなどのその他の設定は設定ファイルに残り、すべてのプロバイダーに適用されます",
@@ -1341,6 +1354,7 @@
   "cursor": {
     "appManagement": "ユーザー管理のデスクトップアプリ",
     "savedCards": "保存したプロバイダー",
+    "availableGroups": "利用可能なグループ",
     "cardSaved": "プロバイダーカードを CRS に保存しました",
     "workspace": "Cursor プロバイダー",
     "directObservation": "直接接続のチャットは Cursor が送信します。CRS はこのリクエストを観測していません。",
@@ -3067,6 +3081,9 @@
     "tip3": "• 全体を () で囲み、オブジェクトリテラル式にしてください"
   },
   "dbUpgrade": {
+    "fallbackTitle": "元のデータベースは非対応です",
+    "fallbackDescription": "CR-Switch は引き続き使えます。元のデータベースは保管され、新しい変更は別のデータベースに保存されます。対応後に再起動すると元に戻ります。",
+    "openOriginal": "元のデータベースの場所を開く",
     "title": "データベースのバージョンが新しすぎます",
     "description": "設定フォルダーをバックアップしてから、CR-Switch のリリースページでこのデータベースに対応するバージョンを確認してください。",
     "versionInfo": "データベース v{{db}} · アプリ対応 v{{supported}}",
@@ -3082,7 +3099,7 @@
     "disk_full": "データベースまたはバックアップのディスクに空き容量を確保してください。",
     "damaged_database": "整合性チェックに失敗しました。元のファイルとバックアップを保管してサポートに連絡してください。",
     "open_failed": "データベースを開けません。以下のファイルとフォルダーを確認してください。",
-    "formatInfo": "データベース v{{db}} · 新規は v{{supported}} · 検証済みの v30 形式に対応",
+    "formatInfo": "データベース v{{db}} · 新規は v{{supported}}",
     "sourceFile": "元のデータベース",
     "targetFile": "CRS データベース",
     "openSource": "元のフォルダーを開く",
@@ -4616,6 +4633,7 @@
       "permissionNotice": "インストール時に OS が許可を求めることがあります。",
       "linuxDependencies": "不足している依存パッケージは、APT がシステムに設定されたリポジトリから取得します。",
       "claudeApt": "Claude の公式パッケージは既定で APT 更新用リポジトリを登録します。すでに無効化している場合は、その設定が維持されます。",
+      "downloadComplete": "ダウンロード完了",
       "phase": {
         "queued": "待機中",
         "downloading": "パッケージをダウンロード中",
@@ -5783,6 +5801,20 @@
     "activationHint": "ZCode はすべてのプロバイダーを同時に保持します。保存すると ZCode のプロバイダーリストに追加されますが、実際に使用するには ZCode アプリ内のプロバイダーセレクターで切り替える必要があります。"
   },
   "agy": {
+    "native": {
+      "title": "公式ログイン",
+      "action": "公式ログインに戻す",
+      "active": "使用中",
+      "official": "公式モード",
+      "success": "公式モードに戻しました。新しい agy セッションから有効です。デスクトップ版は再起動してください。必要に応じて Antigravity でログインしてください。",
+      "confirmTitle": "現在のゲートウェイとモデルの設定を削除しますか？",
+      "confirmBody": "これらの設定が現在のカードのものか確認できません。続行すると共有設定からゲートウェイとモデルの設定が削除されます。必要な外部の変更は先に保存してください。",
+      "confirm": "削除して戻す",
+      "readFailed": "Antigravity の設定を読み取れません",
+      "failed": "切り替えに失敗しました。Antigravity の設定を確認して再試行してください。",
+      "stale": "設定が変更されたか、確認の有効期限が切れました。もう一度切り替えてください。",
+      "trayFailed": "トレイの更新に失敗しました。もう一度開いてください。"
+    },
     "official": {
       "switched": "「{{name}}」に切り替えました。Antigravity が実行中の場合は、再起動すると有効になります。",
       "switchFailed": "Antigravity アカウントの切り替えに失敗しました"

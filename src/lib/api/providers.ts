@@ -40,6 +40,13 @@ export interface SwitchResult {
   codexHistorySplit?: CodexHistorySplitHint;
 }
 
+export type AgyLoginMode = "native" | "officialCard" | "gateway" | "check";
+export type RestoreOutcome =
+  | { kind: "applied" }
+  | { kind: "unchanged" }
+  | { kind: "confirm"; token: string }
+  | { kind: "stale" };
+
 export interface OpenTerminalOptions {
   cwd?: string;
   /** 启动时跳过权限确认：Claude Code 与 agy 加 `--dangerously-skip-permissions`，Codex 加 `--dangerously-bypass-approvals-and-sandbox` */
@@ -206,6 +213,14 @@ export const providersApi = {
 
   async switch(id: string, appId: AppId): Promise<SwitchResult> {
     return await invoke("switch_provider", { id, app: appId });
+  },
+
+  async getAgyLoginMode(): Promise<AgyLoginMode> {
+    return invoke("get_agy_login_mode");
+  },
+
+  async restoreAgyNativeLogin(token: string | null): Promise<RestoreOutcome> {
+    return invoke("restore_agy_native_login", { token });
   },
 
   async importDefault(appId: AppId): Promise<boolean> {

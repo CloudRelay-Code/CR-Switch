@@ -66,6 +66,120 @@ fn request(profile: &Profile, picked: &str) -> Authorization {
 }
 
 #[test]
+fn quick_pick_is_exclusive_preserves_advanced_and_switches_without_relaunch() {
+    cursor::with_test_credentials(|| {
+        let (state, mut p) = fixture();
+        p.control = "auto".into();
+        let advanced = save(&state, p).unwrap();
+        let mut pick = advanced.clone();
+        pick.rows.clear();
+        pick.quick = Some(QuickPick {
+            id: advanced.rows[0].id.clone(),
+            provider_id: "a".into(),
+            ..Default::default()
+        });
+        let mut a = save(&state, pick.clone()).unwrap();
+        assert!(save(&state, pick).is_err());
+        let id = a.quick.as_ref().unwrap().id.clone();
+        assert_ne!(id, advanced.rows[0].id);
+        let menu = catalog(&state).unwrap();
+        assert_eq!(menu["control"], id);
+        assert_eq!(menu["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(menu["rows"][0]["label"], "CRS · same");
+        assert_eq!(menu["rows"][0]["auto"], false);
+        let mut turns = Grants::default();
+        assert!(turns.authorize(&state, &request(&a, "auto")).is_err());
+        assert!(turns
+            .authorize(&state, &request(&a, &advanced.rows[0].id))
+            .is_err());
+        let initial = request(&a, &id);
+        let first = turns.authorize(&state, &initial).unwrap();
+        assert_eq!(first["routes"][0]["slots"].as_array().unwrap().len(), 1);
+        assert_eq!(first["routes"][0]["slots"][0]["key"], "SYNTHETIC-KEY-A");
+        a.quick.as_mut().unwrap().provider_id = "b".into();
+        let mut b = save(&state, a.clone()).unwrap();
+        let other = b.quick.as_ref().unwrap().id.clone();
+        assert_ne!(other, id);
+        assert_eq!(catalog(&state).unwrap()["control"], other);
+        assert!(!turns.confirm(&state, &initial.turn, &format!("{id}/primary")));
+        assert!(turns.authorize(&state, &request(&a, &id)).is_err());
+        assert!(turns.authorize(&state, &request(&b, &id)).is_err());
+        let second = turns.authorize(&state, &request(&b, &other)).unwrap();
+        assert_eq!(second["routes"][0]["slots"][0]["key"], "SYNTHETIC-KEY-B");
+        assert_eq!(b.control, "auto");
+        assert_eq!(b.rows[0].slot_ids, advanced.rows[0].slot_ids);
+        b.quick = None;
+        save(&state, b).unwrap();
+        assert_eq!(
+            catalog(&state).unwrap()["rows"].as_array().unwrap().len(),
+            2
+        );
+    });
+}
+
+#[test]
+fn group_selection_builds_the_menu_once_without_trusting_renderer_model_ids() {
+    cursor::with_test_credentials(|| {
+        let (state, mut input) = fixture();
+        let version =
+            serde_json::to_value(cursor_tools::set_auto_disable(&state, "a", false).unwrap())
+                .unwrap();
+        cursor_tools::save_model(
+            &state,
+            "a",
+            version["version"].as_str().unwrap(),
+            "another",
+            0,
+        )
+        .unwrap();
+        input.quick = Some(QuickPick {
+            provider_id: "a".into(),
+            group_id: Some("not-my-group".into()),
+            model_ids: BTreeMap::from([("injected".into(), Uuid::new_v4().to_string())]),
+            ..Default::default()
+        });
+        assert!(save(&state, input.clone()).is_err());
+        input.quick.as_mut().unwrap().group_id = None;
+        let saved = save(&state, input).unwrap();
+        let menu = catalog(&state).unwrap();
+        let rows = menu["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["label"], "CRS · same");
+        assert_eq!(rows[1]["label"], "CRS · another");
+        assert_eq!(menu["control"], rows[0]["id"]);
+        let mut turns = Grants::default();
+        for row in rows {
+            let id = row["id"].as_str().unwrap();
+            let snap = turns.authorize(&state, &request(&saved, id)).unwrap();
+            assert_eq!(snap["routes"][0]["upstreamModel"], row["model"]);
+            assert_eq!(snap["routes"][0]["slots"].as_array().unwrap().len(), 1);
+        }
+        save(&state, saved).unwrap();
+        assert_eq!(catalog(&state).unwrap()["rows"], menu["rows"]);
+    });
+}
+
+#[test]
+fn quick_pick_validates_the_saved_model_before_the_first_write() {
+    cursor::with_test_credentials(|| {
+        let (state, mut p) = fixture();
+        p.quick = Some(QuickPick {
+            id: String::new(),
+            provider_id: "a".into(),
+            model: "missing".into(),
+            ..Default::default()
+        });
+        assert!(save(&state, p.clone()).is_err());
+        assert!(load(&state).unwrap().is_none());
+        p.quick.as_mut().unwrap().model = "same".into();
+        let saved = save(&state, p).unwrap();
+        assert!(saved.rows.is_empty());
+        validate(&state, saved.revision).unwrap();
+        assert_eq!(load(&state).unwrap().unwrap().quick.unwrap().model, "same");
+    });
+}
+
+#[test]
 fn strict_input_refuses_secrets_forged_ids_duplicates_and_unsaved_models() {
     cursor::with_test_credentials(|| {
         let (state, p) = fixture();

@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { localConnections } from "./providerKeys";
 import { AccountHub } from "./console/AccountHub";
+import { QuickSignIn } from "./CloudRelayLoginDialog";
 import { KeyEdit } from "./console/Keys";
 import {
   credits,
@@ -13,6 +14,7 @@ import {
   ChevronDown,
   ExternalLink,
   LogIn,
+  ArrowRightLeft,
   RefreshCw,
   Search,
   Ellipsis,
@@ -54,6 +56,7 @@ interface CloudRelayPageProps {
   statusUnavailable?: boolean;
   onRetryStatus?: () => void;
   onLogin: () => void;
+  onQuickLogin?: (generation: number, id: string) => Promise<unknown>;
   onSync: () => void;
   synchronize?: () => Promise<CloudRelayStatus>;
   onLogout: () => void;
@@ -61,6 +64,7 @@ interface CloudRelayPageProps {
   onChangeGroup?: (id: string) => void;
   onOpenClient: (app: AppId) => void;
   initialUsageKey?: string;
+  onWalletVisibilityChange?: (visible: boolean) => void;
   onManageKeys: () => void;
 }
 
@@ -69,6 +73,7 @@ export function CloudRelayPage({
   statusUnavailable,
   onRetryStatus,
   onLogin,
+  onQuickLogin,
   onSync,
   synchronize,
   onLogout,
@@ -77,6 +82,7 @@ export function CloudRelayPage({
   onOpenClient,
   onManageKeys,
   initialUsageKey,
+  onWalletVisibilityChange,
 }: CloudRelayPageProps) {
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState("");
@@ -310,6 +316,15 @@ export function CloudRelayPage({
                         </p>
                       )}
                     <DropdownMenuSeparator />
+                    {status.sessionRestorable && (
+                      <DropdownMenuItem
+                        disabled={status.syncing}
+                        onSelect={onLogin}
+                      >
+                        <ArrowRightLeft className="size-4" />
+                        {t("cloudrelay.switchAccount", "切换账号")}
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onSelect={onLogout}>
                       <LogOut className="size-4" />
                       {t("cloudrelay.logout")}
@@ -327,20 +342,32 @@ export function CloudRelayPage({
             <p className="text-sm text-fg-2">
               {t("cloudrelay.signInDescription")}
             </p>
-            <Button onClick={onLogin}>
-              <LogIn aria-hidden="true" className="size-4" />
-              {t("cloudrelay.signInTitle")}
-            </Button>
+            {status.phase === "signedOut" &&
+            status.rememberedAccounts?.length &&
+            onQuickLogin ? (
+              <QuickSignIn
+                status={status}
+                onSelect={onQuickLogin}
+                onMore={onLogin}
+              />
+            ) : (
+              <Button onClick={onLogin}>
+                <LogIn aria-hidden="true" className="size-4" />
+                {t("cloudrelay.signInTitle")}
+              </Button>
+            )}
           </div>
         )}
         {status?.account &&
           (showConsole ? (
             <AccountHub
               initialUsageKey={initialUsageKey}
+              onWalletVisibilityChange={onWalletVisibilityChange}
               status={status}
               synchronize={synchronize}
               notices={notices}
               onSync={onSync}
+              onSwitchAccount={onLogin}
               onLogout={onLogout}
               onOpenClient={onOpenClient}
             >

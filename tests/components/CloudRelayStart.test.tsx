@@ -53,6 +53,7 @@ function fixture(
     status: next,
     account: vi.fn(),
     login: vi.fn(),
+    quickLogin: vi.fn().mockResolvedValue(undefined),
     synchronize: vi.fn().mockResolvedValue({ ...next, generation: 3 }),
   };
   const onUse = vi.fn(),
@@ -75,6 +76,21 @@ const click = async (name = "使用 CloudRelay") => {
 };
 
 describe("CloudRelay first connection", () => {
+  it("offers one click for a saved account and a separate account picker", async () => {
+    const { setup } = fixture({
+      ...status,
+      phase: "signedOut",
+      account: null,
+      keys: [],
+      rememberedAccounts: [{ id: "21", email: "saved@example.test" }],
+    });
+    expect(setup.quickLogin).not.toHaveBeenCalled();
+    await click("saved@example.test 一键登录");
+    expect(setup.quickLogin).toHaveBeenCalledWith(2, "21");
+    expect(setup.login).not.toHaveBeenCalled();
+    await click("其他账号");
+    expect(setup.login).toHaveBeenCalledOnce();
+  });
   it("prefers a native compatible connection and only acts after a click", async () => {
     const direct = provider("2");
     const { onUse, onRoute } = fixture(status, { 1: provider("1"), 2: direct });

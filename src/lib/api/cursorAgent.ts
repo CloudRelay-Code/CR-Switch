@@ -10,6 +10,14 @@ export interface AgentRow {
 }
 
 export interface AgentProfile {
+  quick?: {
+    providerId: string;
+    groupId?: string;
+    // Resolved by the backend. Older single-model saves have no modelIds.
+    model?: string;
+    id?: string;
+    modelIds?: Record<string, string>;
+  };
   revision: number;
   strategy: GatewayStrategy;
   retries: number;
@@ -18,8 +26,16 @@ export interface AgentProfile {
 }
 
 export interface AgentStatus {
-  phase: "stopped" | "starting" | "waiting" | "connected" | "failed";
+  lastRequestId?: string;
+  phase:
+    | "stopped"
+    | "starting"
+    | "waitingForExit"
+    | "waiting"
+    | "connected"
+    | "failed";
   protocol?: string | null;
+  catalogRequested?: boolean;
   code?: string | null;
   clients?: { id: string; name: string }[];
 }

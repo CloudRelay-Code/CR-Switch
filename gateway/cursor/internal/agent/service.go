@@ -274,6 +274,24 @@ func (g *grant) finish(d *delta) ([]*ai.InferenceToolCall, error) {
 	return calls, nil
 }
 
+// An editor can retain a model from an earlier catalog or a conversation
+// from another launch. Neither rejection produces a provider observation.
+// Report only the category, never a client model ID or request content.
+func (s *Service) reportRejection(err error) {
+	var reason string
+	switch {
+	case errors.Is(err, errSelection):
+		reason = "selection"
+	case errors.Is(err, errHistory):
+		reason = "history"
+	default:
+		return
+	}
+	if s.emit != nil {
+		_ = s.emit("rejected", map[string]string{"reason": reason})
+	}
+}
+
 // Never pass provider payloads, validation details, or transport errors to the
 // client. All messages returned here are fixed local identifiers.
 func rpcError(err error) error {

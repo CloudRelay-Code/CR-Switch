@@ -1,0 +1,33 @@
+{
+  "version": "4.0.56",
+  "items": [
+    {
+      "type": "new",
+      "zh": "Cursor 可一键连接整组模型，同组多把 Key 也能分开选。",
+      "zh-TW": "Cursor 可一鍵連接整組模型，同組多把 Key 也能分開選。",
+      "en": "Connect a whole Cursor model group in one click and choose which key to use.",
+      "ja": "Cursor でグループ内の全モデルに接続し、使うキーを選べます。"
+    },
+    {
+      "type": "improve",
+      "zh": "Cursor 路由和聚合支持按组添加模型。",
+      "zh-TW": "Cursor 路由和聚合支援按組新增模型。",
+      "en": "Add entire model groups to Cursor routing or aggregation.",
+      "ja": "Cursor のルーティングと集約にグループ単位でモデルを追加できます。"
+    },
+    {
+      "type": "fix",
+      "zh": "修复部分 Windows 版 Cursor 的证书校验错误。",
+      "zh-TW": "修正部分 Windows 版 Cursor 的憑證驗證錯誤。",
+      "en": "Fixed certificate validation errors in affected Windows versions of Cursor.",
+      "ja": "一部の Windows 版 Cursor で証明書の検証エラーを修正しました。"
+    },
+    {
+      "type": "fix",
+      "zh": "分组收到成功响应后，才会显示「使用中」。",
+      "zh-TW": "分組收到成功回應後，才會顯示「使用中」。",
+      "en": "A group now shows “In use” only after a successful response.",
+      "ja": "グループから応答を受け取ってから使用中と表示します。"
+    }
+  ]
+}

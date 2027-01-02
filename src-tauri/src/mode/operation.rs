@@ -14,6 +14,8 @@
 //!   （两者都不是）的文件以外部为准，不再动，状态照样落定：停在半路的话，已经发布的
 //!   文件和指针、模式就对不上了。比如 Codex 已经删了 `auth.json`、登录还没写进暂存，
 //!   指针还指着官方卡，下一次切换会当成用户在官方卡上登出了，把登录一起忘掉。
+//! - Antigravity 切回本机登录只替换一个文件。临时文件还在就说明尚未替换，遇到外部修改
+//!   放弃本次切换，即使「已开始发布」已经落盘。
 //! - 首次认领路由要完整发布客户端契约。遇到冲突时撤回本次已发布且仍匹配的文件，
 //!   保留客户端的新编辑和待认领状态。已经提交的认领只需清理临时文件。
 
@@ -110,7 +112,11 @@ fn run_observed(
             }
         }
     }
-    if plans.is_empty() && target.cloudrelay_edit.is_none() && !target.claim_route {
+    if plans.is_empty()
+        && target.cloudrelay_edit.is_none()
+        && target.agy_native.is_none()
+        && !target.claim_route
+    {
         commit_target(&target)?;
         return Ok(report);
     }
@@ -163,7 +169,7 @@ fn run_observed(
             if digest(current.as_deref()) == current_planned.pre {
                 record_claim_original(store, guard, &mut pending, index, current.as_deref())?;
                 // 已启用的 CloudRelay 原生文件可能含有受管凭据，不复制到设备备份。
-                if pending.target.cloudrelay_edit.is_none() {
+                if pending.target.allows_first_backup() {
                     ensure_first_write_backup(
                         store,
                         &current_planned.file.path,
@@ -300,9 +306,27 @@ pub fn recover(
         Planned,
         Elsewhere,
     }
+    let agy_native = pending.target.agy_native.is_some();
+    let abandon_agy = |pending: &Pending, file: &PendingFile| {
+        clear_pending(store, guard, pending)?;
+        Ok(Some(RecoveryOutcome::Abandoned {
+            paths: vec![file.path.clone()],
+        }))
+    };
     let mut positions = Vec::with_capacity(pending.files.len());
     for file in &pending.files {
         let current = digest(read_current(&file.path)?.as_deref());
+        if agy_native && current != file.pre {
+            // rename 会消耗临时文件。即使外部写入恰巧等于目标内容，也不能据此提交选择。
+            if let Some(staged) = &file.staged {
+                if staged
+                    .try_exists()
+                    .map_err(|err| AppError::io(staged, err))?
+                {
+                    return abandon_agy(&pending, file);
+                }
+            }
+        }
         positions.push(if current == file.planned {
             At::Planned
         } else if current == file.pre {
@@ -347,6 +371,9 @@ pub fn recover(
             None => file.planned.is_none(),
         };
         if !staged_ok {
+            if agy_native {
+                return abandon_agy(&pending, file);
+            }
             skipped.push(file.path.clone());
             continue;
         }
@@ -357,20 +384,25 @@ pub fn recover(
     }
     for index in ready {
         let file = pending.files[index].clone();
-        if pending.target.claim_route || pending.target.cloudrelay_edit.is_none() {
+        if pending.target.claim_route || pending.target.allows_first_backup() {
             let current = read_current(&file.path)?;
             if pending.target.claim_route && digest(current.as_deref()) != file.pre {
                 return rollback_claim(store, guard, &mut pending, vec![file.path]).map(Some);
             }
             record_claim_original(store, guard, &mut pending, index, current.as_deref())?;
-            if pending.target.cloudrelay_edit.is_none() {
+            if pending.target.allows_first_backup() {
                 ensure_first_write_backup(store, &file.path, current.as_deref())?;
             }
         }
         if pending.target.claim_route && digest(read_current(&file.path)?.as_deref()) != file.pre {
             return rollback_claim(store, guard, &mut pending, vec![file.path]).map(Some);
         }
-        publish(&pending, index)?;
+        if let Err(error) = publish(&pending, index) {
+            if agy_native && matches!(error, AppError::Conflict(_)) {
+                return abandon_agy(&pending, &file);
+            }
+            return Err(error);
+        }
     }
     if let Some(paths) = changed_claim_files(&pending)? {
         return rollback_claim(store, guard, &mut pending, paths).map(Some);
@@ -542,6 +574,21 @@ pub fn commit_target(
     app: &str,
     target: &PendingTarget,
 ) -> Result<(), AppError> {
+    if target.agy_native.is_some() {
+        if app != "agy"
+            || target.pointer.is_some()
+            || target.cloudrelay_edit.is_some()
+            || target.state.is_some()
+            || target.written.is_some()
+            || target.stack.is_some()
+            || target.claim_route
+            || target.claim_recovery.is_some()
+        {
+            return Err(AppError::Config("Invalid Antigravity switch target".into()));
+        }
+        crate::settings::select_agy_native()?;
+        return db.clear_agy_current();
+    }
     if let Some(edit) = &target.cloudrelay_edit {
         let edit: crate::services::cloudrelay::providers::save::EditTarget =
             serde_json::from_value(edit.clone()).map_err(|error| {
@@ -866,6 +913,17 @@ fn move_without_replacing(from: &std::path::Path, to: &std::path::Path) -> std::
 /// 发布一个文件：替换目标，或把首次认领删除的原文件保留到事务结束。
 fn publish(pending: &Pending, index: usize) -> Result<(), AppError> {
     let file = &pending.files[index];
+    if pending.target.agy_native.is_some() {
+        // 首次备份和发布标记落盘期间，客户端仍可能改写配置。恢复时也在替换前核对。
+        #[cfg(test)]
+        failpoint::before_agy_replace(&file.path);
+        if digest(read_current(&file.path)?.as_deref()) != file.pre {
+            return Err(LiveWriteError::Conflict {
+                path: file.path.clone(),
+            }
+            .into());
+        }
+    }
     match &file.staged {
         Some(staged) => commit_staged(staged, &file.path),
         None if pending.target.claim_route => {
@@ -902,6 +960,10 @@ fn clear_pending(
     guard: &AppWriteGuard,
     pending: &Pending,
 ) -> Result<(), AppError> {
+    // 放弃切回时先清除意图，避免清理中断后把已删除的临时文件误认为发布成功。
+    if pending.target.agy_native.is_some() {
+        state::set_pending(store, guard.app(), None)?;
+    }
     for file in &pending.files {
         discard_staged(file);
     }
@@ -914,7 +976,10 @@ fn clear_pending(
             }
         }
     }
-    state::set_pending(store, guard.app(), None)
+    if pending.target.agy_native.is_none() {
+        state::set_pending(store, guard.app(), None)?;
+    }
+    Ok(())
 }
 
 /// 还没发布过任何文件时放弃：删掉临时文件和 pending，什么都没改。
@@ -956,8 +1021,21 @@ pub(crate) mod failpoint {
     #[cfg(test)]
     thread_local! {
         static CRASH_AT: RefCell<Option<String>> = const { RefCell::new(None) };
+        static AGY_EDIT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
         static BEFORE_PUBLISH: RefCell<Option<PublishHook>> =
             const { RefCell::new(None) };
+    }
+
+    #[cfg(test)]
+    pub fn edit_before_agy_replace(contents: &'static str) {
+        AGY_EDIT.set(Some(contents));
+    }
+
+    #[cfg(test)]
+    pub(super) fn before_agy_replace(path: &Path) {
+        if let Some(contents) = AGY_EDIT.take() {
+            std::fs::write(path, contents).unwrap();
+        }
     }
 
     #[cfg(test)]

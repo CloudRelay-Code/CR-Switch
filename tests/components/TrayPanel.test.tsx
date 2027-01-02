@@ -167,6 +167,62 @@ describe("TrayPanel window layout", () => {
     delete document.documentElement.dataset.layout;
   });
 
+  it.each([
+    {
+      kind: "check" as const,
+      id: "agy_native_login",
+      text: "Switch back to official sign-in",
+    },
+    {
+      kind: "item" as const,
+      id: "nav:app:agy:native",
+      text: "Official sign-in · Cannot read the Antigravity configuration",
+    },
+  ])(
+    "keeps the agy action $id when no providers match the panel search",
+    async (action) => {
+      vi.mocked(trayPanelApi.state).mockResolvedValue({
+        ...state,
+        apps: [
+          state.apps[0],
+          {
+            ...state.apps[0],
+            app: "agy",
+            name: "Antigravity",
+            current: "Relay",
+            mode: "",
+            rows: [
+              { ...action, enabled: true, checked: false, provider: null },
+              ...Array.from({ length: 5 }, (_, i) => ({
+                kind: "provider" as const,
+                id: "prov:agy:p" + i,
+                text: "Relay " + i,
+                enabled: true,
+                checked: i === 0,
+                provider: {
+                  name: "Relay " + i,
+                  hint: null,
+                  icon: null,
+                  iconColor: null,
+                  quota: null,
+                },
+              })),
+            ],
+          },
+        ],
+      });
+      await openPanel(windows);
+      fireEvent.click(screen.getByRole("button", { name: /Antigravity/ }));
+      await paint();
+      fireEvent.change(screen.getByPlaceholderText("Search providers"), {
+        target: { value: "no-such-card" },
+      });
+      expect(screen.getByText("No match")).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: action.text }));
+      expect(trayPanelApi.action).toHaveBeenCalledWith(action.id);
+    },
+  );
+
   it("colors only the balance amount green, like the provider card", async () => {
     vi.mocked(trayPanelApi.state).mockResolvedValue({
       ...state,

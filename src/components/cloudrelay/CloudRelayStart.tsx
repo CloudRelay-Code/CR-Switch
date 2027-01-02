@@ -11,10 +11,12 @@ import type { Provider } from "@/types";
 import { getRoutingReason } from "@/utils/routingReason";
 import { useProviderKeys } from "./providerKeys";
 import { KeyCreate } from "./console/Keys";
+import { QuickSignIn } from "./CloudRelayLoginDialog";
 
 export interface RelaySetup {
   status: CloudRelayStatus;
   login: () => void;
+  quickLogin?: (generation: number, id: string) => Promise<unknown>;
   account: () => void;
   synchronize: () => Promise<CloudRelayStatus>;
 }
@@ -132,7 +134,16 @@ export function CloudRelayStart({
       "登录后自动查找可用配置，无需手动填写密钥。",
       "Sign in to find a connection without copying keys.",
     );
-    action = button(c("登录 CloudRelay", "Sign in to CloudRelay"), setup.login);
+    action =
+      setup.quickLogin && status.rememberedAccounts?.length ? (
+        <QuickSignIn
+          status={status}
+          onSelect={setup.quickLogin}
+          onMore={setup.login}
+        />
+      ) : (
+        button(c("登录 CloudRelay", "Sign in to CloudRelay"), setup.login)
+      );
   } else if (relayKeys && status.account && (empty || !choice?.provider)) {
     hint = hasConsole(status)
       ? c(

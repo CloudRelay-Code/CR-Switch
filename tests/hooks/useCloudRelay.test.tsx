@@ -14,6 +14,8 @@ vi.mock("@/lib/api/cloudrelay", () => ({
     verifyTotp: vi.fn(),
     browser: vi.fn(),
     cancel: vi.fn(),
+    switchAccount: vi.fn(),
+    forgetAccount: vi.fn(),
     logout: vi.fn(),
     acknowledgeStartupPrompt: vi.fn(),
   },
@@ -91,6 +93,100 @@ beforeEach(() => {
   vi.mocked(cloudRelayApi.acknowledgeStartupPrompt).mockResolvedValue(
     undefined,
   );
+});
+
+it("resumes the saved session once when the network returns without requesting browser sign-in", async () => {
+  const offline = fixture(false, {
+    phase: "offline",
+    error: "network",
+    sessionRestorable: true,
+    sessionRevision: 4,
+  });
+  const { result } = await ready(offline);
+  const next = fixture(true, { generation: 8 });
+  const recovery = deferred<CloudRelayStatus>();
+  vi.mocked(cloudRelayApi.sync).mockReturnValueOnce(recovery.promise);
+  act(() => {
+    window.dispatchEvent(new Event("online"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await waitFor(() => expect(cloudRelayApi.sync).toHaveBeenCalledTimes(1));
+  statusApi.mockResolvedValue(next);
+  await act(async () => recovery.resolve(next));
+  await waitFor(() => expect(result.current.status).toEqual(next));
+  act(() => window.dispatchEvent(new Event("online")));
+  expect(cloudRelayApi.sync).toHaveBeenCalledTimes(1);
+  expect(cloudRelayApi.browser).not.toHaveBeenCalled();
+});
+
+it("backs off after transient startup failures and stops polling after three retries", async () => {
+  const { client, unmount } = await ready();
+  const offline = fixture(false, {
+    phase: "offline",
+    error: "network",
+    sessionRestorable: true,
+  });
+  statusApi.mockResolvedValue(offline);
+  vi.mocked(cloudRelayApi.sync).mockResolvedValue(offline);
+  vi.useFakeTimers();
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  try {
+    client.setQueryData(statusKey, offline);
+    await advance(0);
+    for (const [index, delay] of [3000, 15000, 60000].entries()) {
+      await advance(delay - 1);
+      expect(cloudRelayApi.sync).toHaveBeenCalledTimes(index);
+      await advance(1);
+      // React Query schedules its observer notifications on the next tick.
+      await advance(1);
+      expect(cloudRelayApi.sync).toHaveBeenCalledTimes(index + 1);
+    }
+    await advance(180000);
+    expect(cloudRelayApi.sync).toHaveBeenCalledTimes(3);
+    expect(cloudRelayApi.browser).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  "rateLimited",
+  "credentialStoreUnavailable",
+  "sessionExpired",
+  "refreshUncertain",
+])("never retries a %s error as a connection failure", async (error) => {
+  await ready(
+    fixture(false, { phase: "offline", error, sessionRestorable: true }),
+  );
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(cloudRelayApi.sync).not.toHaveBeenCalled();
+  expect(cloudRelayApi.browser).not.toHaveBeenCalled();
+});
+
+it("removes the previous account's cached billing data when a remembered account is selected", async () => {
+  const { result, client } = await ready();
+  client.setQueryData(["relay-console", "1", "balance"], { balance: 4 });
+  const next = fixture(false, {
+    account: { id: "2", email: "second@example.invalid" },
+    generation: 8,
+  });
+  statusApi.mockResolvedValue(next);
+  vi.mocked(cloudRelayApi.switchAccount).mockResolvedValueOnce(next);
+  await act(async () => {
+    await result.current.switchAccount(7, "2");
+  });
+  expect(cloudRelayApi.switchAccount).toHaveBeenCalledWith(7, "2");
+  expect(
+    client.getQueryData(["relay-console", "1", "balance"]),
+  ).toBeUndefined();
+  await waitFor(() => expect(result.current.status?.account?.id).toBe("2"));
+  expect(cloudRelayApi.browser).not.toHaveBeenCalled();
 });
 
 it("keeps the last directory and indicates progress during manual synchronization", async () => {

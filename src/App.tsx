@@ -105,8 +105,10 @@ import { WindowControls } from "@/components/shell/WindowControls";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
-import { CursorWorkspace } from "@/components/cursor/CursorWorkspace";
+import { AgyNativeLogin } from "@/components/providers/AgyNativeLogin";
+import { CursorWorkspace, type CursorListProps } from "@/components/cursor/CursorWorkspace";
 import { CloudRelayLoginDialog } from "@/components/cloudrelay/CloudRelayLoginDialog";
+import { CloudRelayRechargeDialog } from "@/components/cloudrelay/CloudRelayRechargeDialog";
 import { ProviderKeysContext, type KeySelection, type ProviderKeys } from "@/components/cloudrelay/providerKeys";
 import { CloudRelayGroupDialog } from "@/components/cloudrelay/CloudRelayGroupDialog";
 import {
@@ -122,6 +124,7 @@ import {
   useToolUpdatesAvailable,
 } from "@/components/apps/useToolManagement";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
+import type { StartupErrorPayload } from "@/components/DatabaseUpgrade";
 import { SwitchModePanel } from "@/components/providers/mode/SwitchModePanel";
 import { proxyApi } from "@/lib/api/proxy";
 import type { AppMode, StartupAttachFailure } from "@/types/proxy";
@@ -133,6 +136,7 @@ import { Button } from "@/components/ui/button";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { HelpTip } from "@/components/ui/help-tip";
 import { PageTabs } from "@/components/ui/page-tabs";
+import { Notice, NoticeSlot } from "@/components/ui/notice";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -252,20 +256,26 @@ const getInitialApp = (): AppId => {
   return "claude";
 };
 
-function App() {
+function App({ databaseWarning }: { databaseWarning?: StartupErrorPayload }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const [databaseWarningDismissed, dismissDatabaseWarning] = useState(false);
 
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
   const [currentView, setCurrentView] = useState<View>(initialView);
   const inConnections = currentView === "connections";
+  const [agyToken, setAgyToken] = useState<string | null>(null);
+  useEffect(() => {
+    if (activeApp !== "agy" || currentView !== "providers") setAgyToken(null);
+  }, [activeApp, currentView, agyToken]);
   const cloudRelay = useCloudRelay();
   const [groupEditor, setGroupEditor] = useState<{ accountId: string; keyId: string }>();
   const [keyPicker, setKeyPicker] = useState<{ accountId: string; app: AppId; selection: KeySelection }>();
   const cloudRelayStatus = cloudRelay.status;
   const cloudRelayAccountId = cloudRelayStatus?.account?.id;
   const relaySummary = useRelaySummary(cloudRelayStatus);
+  const [relayWalletVisible, setRelayWalletVisible] = useState(false);
   const [relayUsage, setRelayUsage] = useState<{accountId:string; keyId:string}>();
   useEffect(() => {
     if (currentView !== "cloudrelay" || cloudRelayAccountId !== relayUsage?.accountId) setRelayUsage(undefined);
@@ -286,16 +296,6 @@ function App() {
   const cloudRelayKeys =
     currentView === "providers" ? (cloudRelay.status?.keys ?? []) : [];
   const cloudRelayNow = useCloudRelayExpiry(cloudRelayKeys);
-  const recommendedProviderIds = new Set<string>();
-  for (const key of cloudRelayKeys) {
-    if (
-      key.providerId &&
-      isCloudRelayKeyRecommended(key, activeApp, cloudRelayNow)
-    ) {
-      recommendedProviderIds.add(key.providerId);
-    }
-  }
-
   useEffect(() => {
     if (currentView === "cloudrelay" || currentView === "providers") {
       void refreshCloudRelayStatus().catch(() => undefined);
@@ -334,8 +334,8 @@ function App() {
   ]);
 
   useEffect(() => {
-    if (cloudRelay.status?.account) setCloudRelayLoginOpen(false);
-  }, [cloudRelay.status?.account]);
+    if (cloudRelayAccountId) setCloudRelayLoginOpen(false);
+  }, [cloudRelayAccountId]);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("general");
   const [appConfigScrollTarget, setAppConfigScrollTarget] = useState<AppId>();
@@ -509,6 +509,21 @@ function App() {
   });
   const { data: piCurrentState } = usePiCurrentState(activeApp === "pi");
   const providers = useMemo(() => data?.providers ?? {}, [data]);
+  const recommendedProviderIds = new Set<string>();
+  for (const key of cloudRelayKeys) {
+    if (
+      key.providerId &&
+      isCloudRelayKeyRecommended(
+        key,
+        activeApp,
+        cloudRelayNow,
+        providers[key.providerId],
+      )
+    ) {
+      recommendedProviderIds.add(key.providerId);
+    }
+  }
+
   const currentProviderId = data?.currentProviderId ?? "";
   useEffect(() => {
     if (currentProviderId && cloudRelayAccountId) void refreshCloudRelayStatus().catch(() => undefined);
@@ -1159,6 +1174,11 @@ function App() {
       }
       if (!navigation.app) return;
       selectApp(navigation.app);
+      setAgyToken(
+        navigation.app === "agy" && navigation.intent === "agyNative"
+          ? (navigation.token ?? null)
+          : null,
+      );
       // 托盘先换应用：新应用那格还没报上来，按它实际生效的模式
       if (navigation.intent === "add") openAddProvider(undefined);
       if (navigation.intent === "needsRoute" && navigation.providerId) {
@@ -1671,14 +1691,16 @@ function App() {
           ? t("appPage.memory")
           : undefined;
 
+  const showConnectionStatus =
+    currentView === "providers" && (Boolean(modeAppId) || activeApp === "cursor");
   const renderAppPageHeader = () => (
     <AppPageHeader
       variant="app"
       icon={<AppGlyph app={activeApp} size={20} badgeClassName="bg-app" />}
       title={APP_DISPLAY_NAME[activeApp]}
-      truncateTitle={currentView === "providers" && Boolean(modeAppId)}
+      truncateTitle={showConnectionStatus}
       titleExtra={
-        currentView === "providers" && modeAppId ? (
+        showConnectionStatus ? (
           <div
             ref={setConnectionStatusSlot}
             className="ms-2 flex min-w-0 max-w-[280px] items-center"
@@ -1688,7 +1710,7 @@ function App() {
       subtitle={
         activeApp === "openclaw" ||
         activeApp === "hermes" ||
-        (currentView === "providers" && modeAppId)
+        showConnectionStatus
           ? undefined
           : appPageName
       }
@@ -1885,6 +1907,7 @@ function App() {
                   status: cloudRelayStatus,
                   synchronize: cloudRelay.synchronize,
                   login: () => setCloudRelayLoginOpen(true),
+                  quickLogin: cloudRelay.switchAccount,
                   account: () => openPage("cloudrelay"),
                 }
               : undefined
@@ -1900,6 +1923,58 @@ function App() {
       );
     }
 
+    const providerList = (cursor?: CursorListProps) => (
+      <ProviderList
+        key={activeApp}
+        {...listCallbacks}
+        {...cursor}
+        providers={providers}
+        currentProviderId={currentProviderId}
+        appId={activeApp}
+        recommendedProviderIds={recommendedProviderIds}
+        isLoading={isLoading}
+        onSwitch={(provider) =>
+          void (appHas(activeApp, "piFamily")
+            ? handleEnablePiProvider(provider, activeApp)
+            : activeApp === "kimi" || activeApp === "copilot"
+              ? handleAddNativeProvider(provider, activeApp)
+              : switchProvider(provider))
+        }
+        onRemoveFromConfig={
+          appHas(activeApp, "additive")
+            ? (provider) => setConfirmAction({ provider, action: "remove" })
+            : undefined
+        }
+        onDisableOmo={
+          activeApp === "opencode" ? handleDisableOmo : undefined
+        }
+        onDisableOmoSlim={
+          activeApp === "opencode" ? handleDisableOmoSlim : undefined
+        }
+        onSetAsDefault={
+          activeApp === "openclaw" || activeApp === "opencode"
+            ? (provider, modelId) =>
+                void setAsDefaultModel(provider, modelId)
+            : activeApp === "hermes" || activeApp === "kimi"
+              ? (provider) => void switchProvider(provider)
+              : undefined
+        }
+      />
+    );
+
+    if (activeApp === "cursor") {
+      return (
+        <CursorWorkspace
+          providers={providers}
+          loading={isLoading}
+          statusSlot={connectionStatusSlot}
+          scrollRef={providerScrollContainerRef}
+          onSync={cloudRelayAccountId ? providerKeys?.refresh : undefined}
+          renderList={providerList}
+        />
+      );
+    }
+
     return (
       <div
         ref={providerScrollContainerRef}
@@ -1907,42 +1982,10 @@ function App() {
         className="min-h-0 flex-1 overflow-y-auto scroll-stable overflow-x-hidden px-6 pb-12 pt-4"
       >
         <div className="space-y-4">
-          {activeApp === "cursor" && <CursorWorkspace providers={providers} />}
-          <ProviderList
-            key={activeApp}
-            {...listCallbacks}
-            providers={providers}
-            currentProviderId={currentProviderId}
-            appId={activeApp}
-            recommendedProviderIds={recommendedProviderIds}
-            isLoading={isLoading}
-            onSwitch={(provider) =>
-              void (appHas(activeApp, "piFamily")
-                ? handleEnablePiProvider(provider, activeApp)
-                : activeApp === "kimi" || activeApp === "copilot"
-                  ? handleAddNativeProvider(provider, activeApp)
-                  : switchProvider(provider))
-            }
-            onRemoveFromConfig={
-              appHas(activeApp, "additive")
-                ? (provider) => setConfirmAction({ provider, action: "remove" })
-                : undefined
-            }
-            onDisableOmo={
-              activeApp === "opencode" ? handleDisableOmo : undefined
-            }
-            onDisableOmoSlim={
-              activeApp === "opencode" ? handleDisableOmoSlim : undefined
-            }
-            onSetAsDefault={
-              activeApp === "openclaw" || activeApp === "opencode"
-                ? (provider, modelId) =>
-                    void setAsDefaultModel(provider, modelId)
-                : activeApp === "hermes" || activeApp === "kimi"
-                  ? (provider) => void switchProvider(provider)
-                  : undefined
-            }
-          />
+          {activeApp === "agy" && (
+            <AgyNativeLogin token={agyToken} onToken={setAgyToken} />
+          )}
+          {providerList()}
         </div>
       </div>
     );
@@ -2029,10 +2072,12 @@ function App() {
           <CloudRelayPage
             key={cloudRelay.status?.account?.id}
             initialUsageKey={relayUsage?.accountId === cloudRelayAccountId ? relayUsage?.keyId : undefined}
+            onWalletVisibilityChange={setRelayWalletVisible}
             status={cloudRelay.status}
             statusUnavailable={!!cloudRelay.statusError}
             onRetryStatus={() => void cloudRelay.refreshStatus()}
             onLogin={() => setCloudRelayLoginOpen(true)}
+            onQuickLogin={cloudRelay.switchAccount}
             synchronize={cloudRelay.synchronize}
             onSync={() => void cloudRelay.synchronize().catch(showError)}
             onLogout={() => void cloudRelay.logout().catch(showError)}
@@ -2171,6 +2216,33 @@ function App() {
     setCurrentView("connections");
   };
 
+  const databaseNotice = databaseWarning && !databaseWarningDismissed && (
+    <NoticeSlot className="mx-4 mt-3 shrink-0">
+      <Notice
+        tone="warning"
+        title={t("dbUpgrade.fallbackTitle")}
+        onDismiss={() => dismissDatabaseWarning(true)}
+        dismissLabel={t("common.close")}
+        actions={
+          <Button
+            size="compact"
+            variant="outline"
+            title={databaseWarning.path}
+            onClick={() => {
+              void invoke("open_startup_database_folder", {
+                side: "original",
+              }).catch(() => toast.error(t("dbUpgrade.actionError")));
+            }}
+          >
+            {t("dbUpgrade.openOriginal")}
+          </Button>
+        }
+      >
+        {t("dbUpgrade.fallbackDescription")}
+      </Notice>
+    </NoticeSlot>
+  );
+
   const renderAdvanced = () => (
       <div className="flex h-screen overflow-hidden bg-app text-fg-1 selection:bg-action/25">
         <Sidebar
@@ -2196,6 +2268,7 @@ function App() {
           id="content-area"
           className="relative isolate flex min-w-0 flex-1 flex-col overflow-hidden bg-app"
         >
+          {databaseNotice}
           {showEnvBanner && envConflicts.length > 0 && (
             <EnvWarningBanner
               conflicts={envConflicts}
@@ -2244,6 +2317,8 @@ function App() {
         {inConnections ? (
           <Suspense fallback={<PageLoading />}>
             <Connections
+              databaseNotice={databaseNotice}
+              onWalletVisibilityChange={setRelayWalletVisible}
               visibleApps={visibleApps}
               status={cloudRelayStatus}
               onLogin={() => setCloudRelayLoginOpen(true)}
@@ -2376,7 +2451,7 @@ function App() {
       <DeepLinkImportDialog onBlockingChange={setDeepLinkBlocking} />
       {!inConnections && (
         <>
-          <FirstRunNoticeDialog />
+          {!databaseWarning && <FirstRunNoticeDialog />}
           <NewLayoutDialog />
           <WhatsNewNotice onBlockingChange={setStartupNoticeBlocking} />
         </>
@@ -2410,6 +2485,20 @@ function App() {
         onTotp={cloudRelay.verifyTotp}
         onBrowser={cloudRelay.loginBrowser}
         onCancel={cloudRelay.cancelLogin}
+        onSwitchAccount={cloudRelay.switchAccount}
+        onForgetAccount={cloudRelay.forgetAccount}
+      />
+      <CloudRelayRechargeDialog
+        status={hasConsole(cloudRelayStatus) ? cloudRelayStatus : undefined}
+        balance={relaySummary?.balance}
+        canTopUp={relaySummary?.canTopUp === true}
+        walletVisible={(inConnections || currentView === "cloudrelay") && relayWalletVisible}
+        blocked={
+          mainWindowVisible !== true ||
+          deepLinkBlocking ||
+          (!inConnections && startupNoticeBlocking) ||
+          cloudRelayLoginOpen
+        }
       />
       </ProviderKeysContext.Provider>
     </WindowControlsContext.Provider>

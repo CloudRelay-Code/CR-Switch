@@ -17,7 +17,8 @@ type streamState struct {
 	timer              *time.Timer
 }
 
-func (s *Service) stream(parent context.Context, req *ai.InferenceStreamRequest, send inferenceSender) error {
+func (s *Service) stream(parent context.Context, req *ai.InferenceStreamRequest, send inferenceSender) (result error) {
+	defer func() { s.reportRejection(result) }()
 	if !localInference(req) {
 		return rpcError(errDenied)
 	}

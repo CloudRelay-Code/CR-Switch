@@ -29,6 +29,15 @@
     "totpCode": "Bestätigungscode",
     "verifyTotp": "Bestätigen",
     "signInBrowser": "Im Browser fortfahren",
+    "quickSignIn": "Anmelden",
+    "otherAccounts": "Andere Konten",
+    "switchAccount": "Konto wechseln",
+    "switchAccountHint": "Die Anmeldung für {{email}} bleibt auf diesem Gerät gespeichert. Du kannst jederzeit zurückwechseln.",
+    "quickSignInHint": "Wähle ein auf diesem Gerät autorisiertes Konto, um dich ohne Browser anzumelden.",
+    "authorizeOnce": "Autorisiere CR-Switch einmal im Browser. Solange die Autorisierung gültig ist, meldet sich CR-Switch automatisch an und synchronisiert die Schlüssel.",
+    "signInBrowserOther": "Anderes Konto im Browser verwenden",
+    "signOutSaved": "{{email}} abmelden",
+    "confirmSignOut": "Abmelden",
     "checking": "CloudRelay-Verbindung wird geprüft …",
     "browserPending": "Schließe die Autorisierung im Browser ab.",
     "cancelSignIn": "Anmeldung abbrechen",
@@ -103,6 +112,7 @@
       "browserDenied": "Browser-Autorisierung abgelehnt.",
       "browserTimedOut": "Browser-Autorisierung abgelaufen.",
       "sessionExpired": "Die Sitzung ist abgelaufen. Melde dich erneut an.",
+      "refreshUncertain": "Die Verlängerung der Sitzung konnte nicht bestätigt werden. Bitte melde dich erneut an.",
       "network": "CloudRelay ist nicht erreichbar. Versuche es erneut.",
       "rateLimited": "Zu viele Anfragen. Versuche es später erneut.",
       "credentialStoreUnavailable": "Entsperre den Anmeldedatenspeicher.",
@@ -222,6 +232,9 @@
     "connectivityCheck": "Verbindungsprüfung",
     "tabProvider": "Anbieter",
     "tabUniversal": "Universal",
+    "recommendedFamily": "{{family}}-Familie · Empfohlen",
+    "otherProviders": "Andere Anbieter",
+    "providerCount": "{{total}}",
     "noProviders": "Noch keine Anbieter",
     "noProvidersDescription": "Wenn Sie bereits eine Konfiguration haben, klicken Sie auf „Aktuelle Konfiguration importieren“ – alle Daten werden sicher in einem Standardanbieter gespeichert",
     "noProvidersDescriptionKeyFields": "Beim Wechsel des Anbieters werden nur Schlüssel, Endpunkt und Modell ersetzt; Plugins und andere Einstellungen bleiben in der Konfigurationsdatei und gelten für jeden Anbieter",
@@ -1341,6 +1354,7 @@
   "cursor": {
     "appManagement": "Selbst verwaltete Desktop-App",
     "savedCards": "Gespeicherte Anbieter",
+    "availableGroups": "Verfügbare Gruppen",
     "cardSaved": "Anbieterkarte in CRS gespeichert",
     "workspace": "Cursor-Anbieter",
     "directObservation": "Cursor sendet direkte Chatanfragen. CRS hat diese Anfrage nicht beobachtet.",
@@ -3067,6 +3081,9 @@
     "tip3": "• Die gesamte Konfiguration muss in () eingeschlossen sein, damit sie einen Objektliteral-Ausdruck bildet"
   },
   "dbUpgrade": {
+    "fallbackTitle": "Ursprüngliche Datenbank ist inkompatibel",
+    "fallbackDescription": "Sie können CR-Switch weiter nutzen. Die ursprüngliche Datenbank bleibt erhalten. Neue Änderungen werden separat gespeichert. Sobald die ursprüngliche Datenbank kompatibel ist, öffnet ein Neustart sie wieder.",
+    "openOriginal": "Ordner der ursprünglichen Datenbank öffnen",
     "title": "Datenbankversion ist zu neu",
     "description": "Sichern Sie den Konfigurationsordner und suchen Sie auf der Release-Seite von CR-Switch nach einer Version, die diese Datenbank unterstützt.",
     "versionInfo": "Datenbank v{{db}} · App unterstützt v{{supported}}",
@@ -3082,7 +3099,7 @@
     "disk_full": "Geben Sie Speicherplatz auf dem Laufwerk der Datenbank oder Sicherung frei.",
     "damaged_database": "Die Integritätsprüfung ist fehlgeschlagen. Bewahren Sie die Datei und Sicherungen auf und kontaktieren Sie den Support.",
     "open_failed": "CRS konnte die Datenbank nicht öffnen. Prüfen Sie die angezeigte Datei und den Ordner.",
-    "formatInfo": "Datenbank v{{db}} · Neue Datenbanken verwenden v{{supported}} · Geprüfte v30-Formate werden unterstützt",
+    "formatInfo": "Datenbank v{{db}} · Neue Datenbanken verwenden v{{supported}}",
     "sourceFile": "Quelldatenbank",
     "targetFile": "CRS-Datenbank",
     "openSource": "Quellordner öffnen",
@@ -4616,6 +4633,7 @@
       "permissionNotice": "Das Betriebssystem kann Ihre Zustimmung zur Installation anfordern.",
       "linuxDependencies": "APT kann fehlende Abhängigkeiten aus den auf Ihrem System eingerichteten Paketquellen laden.",
       "claudeApt": "Das offizielle Claude-Paket richtet standardmäßig seine APT-Updatequelle ein. Eine vorhandene Einstellung, die diese Quelle deaktiviert, bleibt erhalten.",
+      "downloadComplete": "Download abgeschlossen",
       "phase": {
         "queued": "In der Warteschlange",
         "downloading": "Paket wird heruntergeladen",
@@ -5783,6 +5801,20 @@
     "activationHint": "In ZCode sind alle Anbieter gleichzeitig eingetragen: Beim Speichern wird dieser Anbieter in die Liste von ZCode aufgenommen. Damit er wirkt, wählen Sie ihn in ZCode in der Anbieterauswahl aus."
   },
   "agy": {
+    "native": {
+      "title": "Offizielle Anmeldung",
+      "action": "Zur offiziellen Anmeldung wechseln",
+      "active": "Aktiv",
+      "official": "Offizieller Modus",
+      "success": "Offizieller Modus für neue agy-Sitzungen aktiviert. Bitte die Desktop-App neu starten und bei Bedarf in Antigravity anmelden.",
+      "confirmTitle": "Aktuelle Gateway- und Modelleinstellungen entfernen?",
+      "confirmBody": "Die Einstellungen lassen sich der aktuellen Karte nicht eindeutig zuordnen. Wenn du fortfährst, werden sie aus der gemeinsamen Konfiguration entfernt. Sichere zuerst alle benötigten externen Änderungen.",
+      "confirm": "Entfernen und wechseln",
+      "readFailed": "Antigravity-Konfiguration nicht lesbar",
+      "failed": "Wechsel fehlgeschlagen. Prüfe die Antigravity-Konfiguration und versuche es erneut.",
+      "stale": "Einstellungen geändert oder Bestätigung abgelaufen. Bitte den Wechsel neu starten.",
+      "trayFailed": "Das Tray konnte nicht aktualisiert werden. Bitte erneut öffnen."
+    },
     "official": {
       "switched": "Zu „{{name}}“ gewechselt. Falls Antigravity läuft, starten Sie es neu, damit die Änderung wirksam wird.",
       "switchFailed": "Antigravity-Konto konnte nicht gewechselt werden"

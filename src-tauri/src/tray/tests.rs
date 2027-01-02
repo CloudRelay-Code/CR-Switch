@@ -1853,6 +1853,7 @@ fn entry(id: &str, name: &str) -> ProviderEntry {
 
 fn snapshot(app: AppType, mode: TrayMode, providers: Vec<ProviderEntry>) -> AppSnapshot {
     AppSnapshot {
+        agy_mode: None,
         app,
         mode,
         current_id: providers.first().map(|p| p.id.clone()),
@@ -1966,7 +1967,7 @@ fn direct_submenu_sends_needs_routing_providers_to_the_app_page() {
 
 #[test]
 fn apps_without_route_mode_have_no_direct_header() {
-    let app = snapshot(
+    let mut app = snapshot(
         AppType::Agy,
         TrayMode::Direct,
         vec![
@@ -1974,16 +1975,226 @@ fn apps_without_route_mode_have_no_direct_header() {
             entry("packy", "PackyCode"),
         ],
     );
+    app.agy_mode = Some(AgyMode::OfficialCard);
     let children = children_of(&model(&[], &[app]), &AppType::Agy);
     assert_eq!(
         texts_of(&children),
         [
+            "官方登录 · 官方模式",
             "Google Official",
             "PackyCode",
             "---",
             "打开 Antigravity 页面"
         ]
     );
+}
+
+#[test]
+fn agy_native_menu_handles_empty_active_custom_and_unreadable() {
+    let mut app = snapshot(AppType::Agy, TrayMode::Direct, vec![]);
+    let children =
+        |a: &AppSnapshot| children_of(&model(&[], std::slice::from_ref(a)), &AppType::Agy);
+    let checked = |rows: &[TrayEntry]| {
+        rows.iter()
+            .filter_map(|row| match row {
+                TrayEntry::Check {
+                    id, checked: true, ..
+                } => Some(id.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    app.agy_mode = Some(AgyMode::Native);
+    let empty = children(&app);
+    assert_eq!(app_row_title(&zh(), &app), "Antigravity · 官方登录");
+    assert_eq!(checked(&empty), [AGY_NATIVE_ID]);
+    assert!(empty
+        .iter()
+        .any(|row| matches!(row, TrayEntry::Item { id, .. }
+        if id == "nav:add:agy")));
+    app.providers = vec![entry("one", "Relay"), entry("google", "Google Official")];
+    app.current_id = Some("one".into());
+    app.agy_mode = Some(AgyMode::Gateway);
+    let gateway = children(&app);
+    assert_eq!(checked(&gateway), ["prov:agy:one"]);
+    assert!(
+        matches!(&gateway[0], TrayEntry::Check { id, enabled: true, text, .. }
+        if id == AGY_NATIVE_ID && text == "切回官方登录")
+    );
+    app.current_id = Some("google".into());
+    app.agy_mode = Some(AgyMode::OfficialCard);
+    let official = children(&app);
+    assert_eq!(checked(&official), ["prov:agy:google"]);
+    assert!(matches!(
+        &official[0],
+        TrayEntry::Check {
+            enabled: false,
+            checked: false,
+            ..
+        }
+    ));
+    app.current_id = None;
+    app.agy_mode = Some(AgyMode::Check);
+    let unknown = children(&app);
+    assert!(checked(&unknown).is_empty());
+    assert!(matches!(
+        &unknown[0],
+        TrayEntry::Check { enabled: true, .. }
+    ));
+    app.agy_mode = None;
+    let broken = children(&app);
+    assert!(checked(&broken).is_empty());
+    assert!(matches!(&broken[0], TrayEntry::Item { id, .. } if id == "nav:app:agy:native"));
+}
+
+#[test]
+fn agy_native_navigation_is_private_and_feedback_explains_activation() {
+    let nav = agy_confirmation("opaque".into());
+    assert_eq!(
+        serde_json::to_value(nav).unwrap(),
+        serde_json::json!({"app":"agy","intent":"agyNative","token":"opaque"})
+    );
+    let msg = feedback_text(&zh(), &TrayFeedback::AgyNative);
+    assert!(msg.contains("新开的 agy") && msg.contains("桌面版请重启"));
+    assert!(msg.contains("如未登录"));
+    assert!(feedback_text(&en(), &TrayFeedback::AgyNative).contains("Restart"));
+}
+
+#[test]
+#[serial_test::serial]
+fn agy_native_panel_preserves_stale_selection_and_only_checks_verified_state() {
+    let _home = crate::test_support::TestHome::new();
+    let state = AppState::new(std::sync::Arc::new(
+        crate::database::Database::memory().unwrap(),
+    ));
+    let panel = || {
+        collect_panel_model(&state)
+            .unwrap()
+            .apps
+            .into_iter()
+            .find(|app| app.app == "agy")
+            .unwrap()
+    };
+    crate::settings::set_current_provider(&AppType::Agy, Some("missing")).unwrap();
+    let stale = panel();
+    assert_eq!(
+        crate::mode::current::local_direct_pointer(&AppType::Agy).as_deref(),
+        Some("missing")
+    );
+    assert_eq!(stale.current, None);
+    assert!(!stale.rows.iter().any(|row| row.checked));
+    assert!(stale.rows[0].enabled);
+    assert_eq!(stale.rows[0].id, "agy_native_login");
+
+    crate::settings::set_current_provider(&AppType::Agy, None).unwrap();
+    let native = panel();
+    assert_eq!(native.add_id, None);
+    assert_eq!(
+        native.current.as_deref(),
+        Some(native.rows[0].text.as_str())
+    );
+    assert_eq!(native.rows[0].kind, "check");
+    assert!(native.rows[0].checked && !native.rows[0].enabled);
+    assert!(native.rows[0].provider.is_none());
+    assert!(native
+        .rows
+        .iter()
+        .any(|row| row.id == "nav:add:agy" && row.enabled));
+}
+
+#[test]
+#[serial_test::serial]
+fn agy_native_click_reapplies_an_unchecked_key_after_the_gateway_is_removed_or_disabled() {
+    use crate::services::agy_account::{keychain::AgyLoginStore, AgyAccountManager};
+    use std::sync::Arc;
+
+    struct NoLogin;
+    impl AgyLoginStore for NoLogin {
+        fn read(&self) -> Result<Option<String>, AppError> {
+            panic!("switching a key must not read a login")
+        }
+        fn write(&self, _: &str) -> Result<(), AppError> {
+            panic!("switching a key must not change a login")
+        }
+        fn delete(&self) -> Result<(), AppError> {
+            panic!("switching a key must not delete a login")
+        }
+    }
+
+    let home = crate::test_support::TestHome::new();
+    let accounts = AgyAccountManager::with_login_store(home.path().to_owned(), Arc::new(NoLogin));
+    let state = AppState::new(Arc::new(crate::database::Database::memory().unwrap()));
+    let app = AppType::Agy;
+    let key = Provider::with_id(
+        "key".into(),
+        "Relay".into(),
+        serde_json::json!({"env":{"GEMINI_API_KEY":"fixture"}}),
+        None,
+    );
+    crate::services::ProviderService::add(&state, app.clone(), key, true).unwrap();
+    let desktop = tauri::test::mock_builder()
+        .manage(state)
+        .manage(crate::commands::AgyAccountState(Arc::new(accounts)))
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let state = desktop.state::<AppState>();
+    let click = || handle_provider_click(desktop.handle(), &app, "key");
+    let path = crate::agy_config::gateway_config_path();
+    assert!(matches!(click().unwrap(), ClickOutcome::Unchanged));
+    for contents in ["{}", r#"{"gateway":{"enabled":false}}"#] {
+        std::fs::write(&path, contents).unwrap();
+        let panel = collect_panel_model(&state)
+            .unwrap()
+            .apps
+            .into_iter()
+            .find(|item| item.app == "agy")
+            .unwrap();
+        assert!(panel
+            .rows
+            .iter()
+            .any(|row| row.id == "prov:agy:key" && !row.checked));
+        assert_eq!(
+            agy_native::selected_id(&state).unwrap().as_deref(),
+            Some("key")
+        );
+        assert!(matches!(click().unwrap(), ClickOutcome::Switched { .. }));
+        assert!(crate::agy_config::live_gateway_enabled());
+        assert!(matches!(click().unwrap(), ClickOutcome::Unchanged));
+    }
+    for broken in ["{", ""] {
+        std::fs::write(&path, broken).unwrap();
+        assert!(click().is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+    }
+}
+
+#[test]
+#[serial_test::serial]
+fn agy_native_broken_config_invalidates_the_menu_without_checking_the_selected_card() {
+    let _home = crate::test_support::TestHome::new();
+    let state = AppState::new(std::sync::Arc::new(
+        crate::database::Database::memory().unwrap(),
+    ));
+    let official = agy_official_provider(None, None);
+    state.db.save_provider(&AppType::Agy, &official).unwrap();
+    crate::settings::set_current_provider(&AppType::Agy, Some(&official.id)).unwrap();
+    let (_, initial) = collect_status(&state, &zh()).unwrap();
+    assert_eq!(initial.agy_mode, Some(AgyMode::OfficialCard));
+
+    std::fs::create_dir_all(crate::agy_config::customizations_dir()).unwrap();
+    std::fs::write(crate::agy_config::gateway_config_path(), "{").unwrap();
+    let (snapshots, broken) = collect_status(&state, &zh()).unwrap();
+    assert_ne!(initial, broken);
+    assert_eq!(broken.agy_mode, None);
+    let app = snapshots.iter().find(|s| s.app == AppType::Agy).unwrap();
+    assert_eq!(app.current_id, None);
+    assert_eq!(app_row_title(&zh(), app), "Antigravity");
+    let children = children_of(&model(&[], &snapshots), &AppType::Agy);
+    assert!(matches!(&children[0], TrayEntry::Item { id, .. } if id == "nav:app:agy:native"));
+    assert!(matches!(
+        &children[1],
+        TrayEntry::Check { checked: false, .. }
+    ));
 }
 
 #[test]

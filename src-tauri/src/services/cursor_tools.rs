@@ -226,6 +226,10 @@ struct Availability {
 
 #[derive(Default, Deserialize, Serialize)]
 struct Saved {
+    // Custom endpoints can advertise their entire group on /models. Keep that
+    // discovery separate from explicit edits and scope it to this card version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group_catalog: Option<(String, Vec<String>)>,
     #[serde(default)]
     configured: BTreeMap<String, u32>,
     #[serde(default)]
@@ -304,6 +308,11 @@ impl CardData {
     }
     fn selections(&self) -> BTreeMap<String, u32> {
         let mut items = self.saved.configured.clone();
+        if let Some(models) = self.meta["cloudrelay"]["cursorModels"].as_object() {
+            for model in models.keys().filter(|id| valid_model(id)) {
+                items.entry(model.clone()).or_default();
+            }
+        }
         if let Some(id) = self.settings["model"].as_str().filter(|id| valid_model(id)) {
             items.entry(id.to_owned()).or_default();
         }
@@ -846,17 +855,105 @@ pub(crate) fn save_model(
 }
 
 pub(crate) fn agent_saved(db: &Database, id: &str, model: &str) -> Result<bool, AppError> {
-    transact(db, id, |_, card| Ok(card.selections().contains_key(model)))
+    transact(db, id, |_, card| {
+        if card.selections().contains_key(model) {
+            return Ok(true);
+        }
+        let version = card.version(id, "")?;
+        Ok(card
+            .saved
+            .group_catalog
+            .as_ref()
+            .is_some_and(|(v, models)| {
+                card.meta["cloudrelay"].is_null()
+                    && v == &version
+                    && models.iter().any(|m| m == model)
+            }))
+    })
+}
+
+// Only a connect action may query a custom endpoint. No model probes or
+// generation. A provider without a list endpoint can still use saved models.
+pub(crate) async fn discover_agent_group(app: &tauri::AppHandle, state: &AppState, id: &str) {
+    let Ok(Some(card)) = state.db.get_provider_by_id(id, &AppType::Cursor) else {
+        return;
+    };
+    if card
+        .meta
+        .as_ref()
+        .is_some_and(|meta| meta.cloudrelay.is_some())
+        || card.settings_config["credentialRef"].as_str().is_none()
+    {
+        return;
+    }
+    let Ok(base) = cursor::endpoint(
+        card.settings_config["baseUrl"].as_str().unwrap_or(""),
+        false,
+    ) else {
+        return;
+    };
+    if base.scheme() != "https" && !matches!(base.host_str(), Some("127.0.0.1" | "[::1]")) {
+        return;
+    }
+    let Ok(view) = catalog(app, state, id, None, true, false).await else {
+        return;
+    };
+    let models: Vec<_> = view
+        .models
+        .into_iter()
+        .map(|row| row.context.id)
+        .filter(|m| valid_model(m))
+        .collect();
+    if models.is_empty() || models.len() > MAX_MODELS {
+        return;
+    }
+    let _ = transact(&state.db, id, |conn, card| {
+        if !card.meta["cloudrelay"].is_null() || card.version(id, "")? != view.version {
+            return Ok(());
+        }
+        card.saved.group_catalog = Some((view.version, models));
+        card.persist(conn, id)
+    });
+}
+
+pub(crate) fn agent_group_models(state: &AppState, id: &str) -> Result<Vec<String>, AppError> {
+    transact(&state.db, id, |_, card| {
+        let version = version(state, card, id)?;
+        let mut models = if let Some(catalog) = card.meta["cloudrelay"]["cursorModels"].as_object()
+        {
+            // Do not let a locally edited model or a previous group expand a
+            // CloudRelay key's advertised set.
+            catalog.keys().cloned().collect::<Vec<_>>()
+        } else {
+            let mut local = card.selections();
+            if let Some((v, items)) = &card.saved.group_catalog {
+                if card.meta["cloudrelay"].is_null() && v == &version {
+                    for model in items {
+                        local.entry(model.clone()).or_default();
+                    }
+                }
+            }
+            local.into_keys().collect()
+        };
+        models.retain(|model| valid_model(model) && enabled(card, model, &version));
+        let default = card.settings["model"].as_str();
+        models.sort_by_key(|m| Some(m.as_str()) != default);
+        Ok(models)
+    })
+}
+
+fn enabled(card: &CardData, model: &str, version: &str) -> bool {
+    card.saved.availability.get(model).is_none_or(|a| {
+        !(a.manual_disabled
+            || a.auto_disabled && a.last.as_ref().is_some_and(|p| p.version == version))
+    })
 }
 
 /// Publication consults this model's effective flags at the explicitly selected card.
 pub(crate) fn model_enabled(state: &AppState, id: &str, model: &str) -> Result<bool, AppError> {
     transact(&state.db, id, |_, card| {
         let v = version(state, card, id)?;
-        Ok(card.saved.availability.get(model).is_none_or(|a| {
-            !(a.manual_disabled
-                || a.auto_disabled && a.last.as_ref().is_some_and(|p| p.version == v))
-        }))
+        Ok(enabled(card, model, &v))
     })
 }
 

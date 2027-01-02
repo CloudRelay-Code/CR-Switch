@@ -98,6 +98,25 @@ fn startup_database_commands_yield_during_session_sync_contention() {
     let providers = query!(get_providers, "opencode".into());
     assert_eq!(providers[&provider.id].name, provider.name);
     assert_eq!(query!(get_current_provider, "claude".into()), provider.id);
+    use crate::services::provider::agy_native::{AgyMode, RestoreOutcome};
+    assert_eq!(query!(get_agy_login_mode), AgyMode::Native);
+    assert_eq!(
+        query!(restore_agy_native_login, None),
+        RestoreOutcome::Unchanged
+    );
+    // A damaged file must fail without returning its contents or location.
+    std::fs::create_dir_all(crate::agy_config::customizations_dir()).unwrap();
+    std::fs::write(crate::agy_config::gateway_config_path(), "{").unwrap();
+    assert_eq!(
+        tauri::async_runtime::block_on(super::get_agy_login_mode(app.state())).unwrap_err(),
+        "AGY_READ_FAILED"
+    );
+    assert_eq!(
+        tauri::async_runtime::block_on(super::restore_agy_native_login(app.state(), None))
+            .unwrap_err(),
+        "AGY_RESTORE_FAILED"
+    );
+
     let mode = query!(get_app_mode, "claude".into());
     assert_eq!(mode.mode, "direct");
     assert_eq!(mode.direct_provider_id, Some(provider.id));

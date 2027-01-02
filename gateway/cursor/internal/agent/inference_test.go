@@ -95,6 +95,10 @@ func testService(t *testing.T, serve func(int, http.ResponseWriter, *http.Reques
 			f.ended = append(f.ended, fields["turn"].(string))
 		case "observation":
 			f.observations = append(f.observations, fields)
+		case "rejected":
+			if len(fields) != 1 || fields["reason"] != "selection" && fields["reason"] != "history" {
+				t.Error("unexpected rejection data")
+			}
 		default:
 			t.Errorf("unexpected event %q", kind)
 		}
@@ -103,6 +107,25 @@ func testService(t *testing.T, serve func(int, http.ResponseWriter, *http.Reques
 	s := newService(ask, emit)
 	t.Cleanup(s.Close)
 	return s, f
+}
+
+func TestRejectedSelectionIsReportedBeforeAnyModelCall(t *testing.T) {
+	s, f := testService(t, func(int, http.ResponseWriter, *http.Request) {
+		t.Error("stale model was forwarded")
+	})
+	var events []string
+	s.emit = func(kind string, data any) error {
+		b, err := json.Marshal(data)
+		events = append(events, kind+" "+string(b))
+		return err
+	}
+	in := make(chan *ai.RunInferenceClientMessage, 1)
+	in <- nativeFirst("model-from-another-session")
+	close(in)
+	err := s.serveInference(t.Context(), in, func(*inferenceOutput) error { return nil })
+	if err == nil || f.count.Load() != 0 || len(events) != 1 || events[0] != `rejected {"reason":"selection"}` {
+		t.Fatalf("bad rejection: %v, %v", err, events)
+	}
 }
 
 func nativeFirst(model string) *ai.RunInferenceClientMessage {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, Laptop, LogOut, Moon, Sun } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, Laptop, LogOut, Moon, Sun } from "lucide-react";
 import { setDensity, useInterfacePrefs } from "@/lib/interfacePrefs";
 import { useCopy } from "@/lib/api/relayConsole";
 import { toast } from "@/lib/toast";
@@ -57,14 +57,26 @@ export default function Preferences({
             </small>
           </div>
           {account ? (
-            <button
-              className="conn-open"
-              disabled={busy || switching}
-              onClick={() => void signOut()}
-            >
-              <LogOut size={15} />
-              {copy("退出登录", "Sign out")}
-            </button>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              {status.sessionRestorable && (
+                <button
+                  className="conn-open"
+                  disabled={busy || switching || status.syncing}
+                  onClick={onLogin}
+                >
+                  <ArrowRightLeft size={15} />
+                  {copy("切换账号", "Switch account")}
+                </button>
+              )}
+              <button
+                className="conn-open"
+                disabled={busy || switching}
+                onClick={() => void signOut()}
+              >
+                <LogOut size={15} />
+                {copy("退出登录", "Sign out")}
+              </button>
+            </div>
           ) : (
             <button className="conn-open" onClick={onLogin}>
               {copy("登录 / 注册", "Sign in / Register")}

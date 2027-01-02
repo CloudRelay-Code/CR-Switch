@@ -141,7 +141,7 @@ fn compiled_key() -> &'static str {
 }
 
 fn cache_path() -> PathBuf {
-    crate::config::device_dir()
+    crate::config::default_device_dir()
         .join("database-compatibility")
         .join("catalog-v1.json")
 }
@@ -319,7 +319,11 @@ mod tests {
             )?;
             assert_eq!(
                 classify_snapshot_with_rules(&reopened, &CatalogRules::default())?,
-                SchemaDisposition::Unsupported
+                if supported {
+                    SchemaDisposition::Compatible(SchemaAdapter::AntigravityProxyV1)
+                } else {
+                    SchemaDisposition::Unsupported
+                }
             );
             let offline = load_cached(&cache, KEY);
             assert!(offline.adapter_for(31, &schema_id(&reopened)?).is_some());

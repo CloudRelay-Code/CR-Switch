@@ -15,7 +15,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 
-const DB: &str = "cc-switch.db";
+pub(crate) const DB: &str = "cc-switch.db";
 
 fn legacy_device() -> PathBuf {
     config::get_home_dir().join(".cc-switch")
@@ -81,7 +81,11 @@ fn optional_file(path: &Path, loc: &DbLocation) -> Result<Option<fs::File>, Star
     }
 }
 
-fn distinct_files(source: &Path, target: &Path, loc: &DbLocation) -> Result<(), StartupDbIssue> {
+pub(crate) fn distinct_files(
+    source: &Path,
+    target: &Path,
+    loc: &DbLocation,
+) -> Result<(), StartupDbIssue> {
     if let Some(target_file) = optional_file(target, loc)? {
         if let Some(source_file) = optional_file(source, loc)? {
             let src_id =
@@ -92,7 +96,7 @@ fn distinct_files(source: &Path, target: &Path, loc: &DbLocation) -> Result<(), 
                 return Err(loc.issue(
                     target,
                     "directory_conflict",
-                    "CC Switch and CR-Switch refer to the same database file",
+                    "Two database paths refer to the same file",
                 ));
             }
         }

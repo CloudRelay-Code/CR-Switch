@@ -563,10 +563,14 @@ export function SettingsPage({
       <div
         ref={scrollRef}
         id="main-content"
-        className="min-h-0 flex-1 overflow-y-auto scroll-stable"
+        className={
+          section === "mobileControl"
+            ? "min-h-0 flex-1 overflow-hidden"
+            : "min-h-0 flex-1 overflow-y-auto scroll-stable"
+        }
       >
         {section === "mobileControl" ? (
-          <SettingsBody>
+          <SettingsBody className="flex h-full flex-col pb-0">
             <MobileControlSection />
           </SettingsBody>
         ) : isBusy ? (

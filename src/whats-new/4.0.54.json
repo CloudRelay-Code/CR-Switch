@@ -1,0 +1,19 @@
+{
+  "version": "4.0.54",
+  "items": [
+    {
+      "type": "new",
+      "zh": "CloudRelay 余额用完时，可在弹窗里直接充值。",
+      "zh-TW": "CloudRelay 餘額用完時，可在彈出視窗直接儲值。",
+      "en": "Top up in the app when your CloudRelay balance runs out.",
+      "ja": "CloudRelay の残高がなくなったら、その場でチャージできます。"
+    },
+    {
+      "type": "fix",
+      "zh": "安装桌面应用时，能看到下载进度和当前安装步骤。",
+      "zh-TW": "安裝桌面應用程式時，可看到下載進度和目前的安裝步驟。",
+      "en": "See download progress and the current step when installing a desktop app.",
+      "ja": "デスクトップアプリのダウンロード進捗とインストール状況が分かります。"
+    }
+  ]
+}

@@ -279,6 +279,11 @@ pub struct ClaimRecovery {
     pub conflicts: Option<Vec<PathBuf>>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgyNativeTarget {
+    pub managed: bool,
+}
+
 /// 文件都写完之后要落定的状态。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PendingTarget {
@@ -290,6 +295,9 @@ pub struct PendingTarget {
     /// 直连指针：切换成功后当前供应商是谁。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer: Option<String>,
+    /// 主动切回本机登录。配置可能含托管凭据时，跳过首次备份。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_native: Option<AgyNativeTarget>,
     /// 模式状态：有值时整体替换这个应用的 mode、attached、proxy_route、contract。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<ModeState>,
@@ -316,6 +324,17 @@ impl PendingTarget {
         }
     }
 
+    pub fn agy_native(managed: bool) -> Self {
+        Self {
+            agy_native: Some(AgyNativeTarget { managed }),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn allows_first_backup(&self) -> bool {
+        self.cloudrelay_edit.is_none() && !self.agy_native.as_ref().is_some_and(|x| x.managed)
+    }
+
     /// 只落定模式状态。
     pub fn mode(state: ModeState) -> Self {
         Self {
@@ -327,6 +346,7 @@ impl PendingTarget {
     pub fn is_empty(&self) -> bool {
         !self.claim_route
             && self.pointer.is_none()
+            && self.agy_native.is_none()
             && self.state.is_none()
             && self.written.is_none()
             && self.stack.is_none()

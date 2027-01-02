@@ -2,10 +2,10 @@
 //! tokens are committed through the same lifecycle gates as device-code login.
 
 use super::*;
+use crate::services::browser_callback::{CallbackPage, LoginProvider};
 use axum::{
     extract::{RawQuery, State},
-    http::{header, StatusCode},
-    response::IntoResponse,
+    response::Response,
     routing::get,
     Router,
 };
@@ -98,48 +98,26 @@ fn parse_callback(query: &str, expected_state: &str) -> Result<Result<String, St
     }
 }
 
-async fn callback(
-    State(state): State<CallbackState>,
-    RawQuery(query): RawQuery,
-) -> impl IntoResponse {
+async fn callback(State(state): State<CallbackState>, RawQuery(query): RawQuery) -> Response {
     let result = match parse_callback(query.as_deref().unwrap_or_default(), &state.state) {
         Ok(result) => result,
-        Err(()) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                [
-                    (header::CACHE_CONTROL, "no-store"),
-                    (header::REFERRER_POLICY, "no-referrer"),
-                ],
-                "Invalid login callback. Return to CR-Switch and try again.",
-            )
+        Err(()) => return CallbackPage::Invalid.response(LoginProvider::Codex),
+    };
+    let page = {
+        let mut slot = state.result.lock().await;
+        if slot.is_some() {
+            CallbackPage::Duplicate
+        } else {
+            let page = if result.is_ok() {
+                CallbackPage::Received
+            } else {
+                CallbackPage::Cancelled
+            };
+            *slot = Some(result);
+            page
         }
     };
-    let success = result.is_ok();
-    let mut slot = state.result.lock().await;
-    if slot.is_some() {
-        return (
-            StatusCode::CONFLICT,
-            [
-                (header::CACHE_CONTROL, "no-store"),
-                (header::REFERRER_POLICY, "no-referrer"),
-            ],
-            "This login callback has already been received.",
-        );
-    }
-    *slot = Some(result);
-    (
-        StatusCode::OK,
-        [
-            (header::CACHE_CONTROL, "no-store"),
-            (header::REFERRER_POLICY, "no-referrer"),
-        ],
-        if success {
-            "Authorization received. Return to CR-Switch to finish signing in."
-        } else {
-            "Authorization was denied. Return to CR-Switch to try again."
-        },
-    )
+    page.response(LoginProvider::Codex)
 }
 
 async fn bind_callback_listener(port: u16) -> Result<tokio::net::TcpListener, CodexOAuthError> {
@@ -325,6 +303,7 @@ impl CodexOAuthManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::{header, StatusCode};
 
     #[test]
     fn browser_url_uses_pkce_and_loopback_not_device_auth() {
@@ -405,6 +384,9 @@ mod tests {
             .unwrap();
         assert_eq!(denied.status(), StatusCode::OK);
         assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");
+        let html = denied.text().await.unwrap();
+        assert!(html.contains("Codex") && html.contains("授权已取消"));
+        assert!(!html.contains("CloudRelay") && !html.contains(&state));
         assert!(manager
             .poll_for_token(&flow.device_code, || async {})
             .await
@@ -570,7 +552,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(callback.status(), StatusCode::OK);
-        callback.bytes().await.unwrap();
+        let html = callback.text().await.unwrap();
+        assert!(html.contains("已收到授权") && !html.contains("fixture-code"));
+        let duplicate = client
+            .get(format!("http://127.0.0.1:{port}/auth/callback"))
+            .query(&[
+                ("state", flow.callback.state.as_str()),
+                ("code", "duplicate-code"),
+            ])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+        assert!(duplicate.text().await.unwrap().contains("无需重复授权"));
         flow.stop().await;
         assert!(manager
             .pending_device_codes

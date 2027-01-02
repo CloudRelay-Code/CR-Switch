@@ -2,8 +2,11 @@
 pub(crate) mod source_snapshot;
 
 use super::{compat_catalog::CatalogRules, Database, SCHEMA_VERSION};
+use regex::Regex;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum SchemaAdapter {
@@ -39,20 +42,72 @@ const ADAPTER_LAYOUT_IDS: [&str; 2] = [
 enum Fingerprint {
     Exact,
     WithoutPlainIndexes,
-    UpgradedV30,
+    AdditiveV30,
 }
+
+struct V30Layout {
+    tables: HashSet<String>,
+    indexes: HashSet<String>,
+    extensible_columns: HashMap<String, HashSet<String>>,
+}
+
+impl V30Layout {
+    fn load() -> rusqlite::Result<Self> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("fixtures/upstream-4.0.46-v30.sql"))?;
+        let objects = |kind: &str| {
+            let mut stmt = db.prepare("SELECT name FROM sqlite_schema WHERE type=?1")?;
+            let rows = stmt.query_map([kind], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<HashSet<_>>>()
+        };
+        let mut columns = db.prepare("SELECT name FROM pragma_table_xinfo(?1,'main')")?;
+        let mut extensible_columns = HashMap::new();
+        // Both DAOs insert named columns and update existing rows in place.
+        for table in ["mcp_servers", "skills"] {
+            let rows = columns.query_map([table], |row| row.get(0))?;
+            extensible_columns.insert(table.to_owned(), rows.collect::<rusqlite::Result<_>>()?);
+        }
+        Ok(Self {
+            tables: objects("table")?,
+            indexes: objects("index")?,
+            extensible_columns,
+        })
+    }
+}
+
+static V30_LAYOUT: LazyLock<V30Layout> =
+    LazyLock::new(|| V30Layout::load().expect("valid bundled v30 schema"));
+
+// Only literal defaults and ordinary storage types can be ignored by the DAO.
+// Required columns must supply a non-NULL default for inserts from this client.
+static OPTIONAL_COLUMN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)\A(?:BLOB|BOOLEAN|INTEGER|NUMERIC|REAL|TEXT)",
+        r"(?:\s+DEFAULT\s+NULL|(?:\s+NOT\s+NULL)?\s+DEFAULT\s+",
+        r"(?:TRUE|FALSE|[+-]?[0-9]+(?:\.[0-9]+)?|'(?:[^']|'')*'|X'(?:[0-9a-f]{2})*'))?\z",
+    ))
+    .expect("valid optional column pattern")
+});
+
+static STRING_OR_COMMA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"'(?:[^']|'')*'|,").expect("valid column separator pattern"));
 
 /// These five tables use named columns and have simple, comma-free column
 /// definitions. Keep each declaration verbatim, including its constraints and
 /// default, and keep the sole table-level constraint in its original order.
-fn upgraded_v30_table_sql(name: &str, sql: &str) -> Option<String> {
+fn normalized_v30_table_sql(
+    name: &str,
+    sql: &str,
+    extensible_columns: Option<&HashSet<String>>,
+) -> Option<String> {
     let composite_key = match name {
         "skill_repos" => "PRIMARY KEY (owner, name)",
         "mcp_servers" | "skills" | "proxy_request_logs" | "session_log_sync" => "",
         _ => return None,
     };
     let (header, body) = sql.split_once('(')?;
-    if header.trim_end().strip_prefix("CREATE TABLE ")? != name {
+    let declared_name = header.trim_end().strip_prefix("CREATE TABLE ")?;
+    if declared_name != name && unquote_identifier(declared_name) != name {
         return None;
     }
     let mut body = body.strip_suffix(')')?.trim();
@@ -62,15 +117,20 @@ fn upgraded_v30_table_sql(name: &str, sql: &str) -> Option<String> {
             .trim_end()
             .strip_suffix(',')?;
     }
+    let mut start = 0;
     let mut columns = Vec::new();
-    for definition in body.split(',') {
+    let ends = STRING_OR_COMMA
+        .find_iter(body)
+        .filter(|token| token.as_str() == ",")
+        .map(|token| token.start())
+        .chain(std::iter::once(body.len()));
+    for end in ends {
+        let definition = &body[start..end];
+        start = end + 1;
         let (column, declaration) = definition
             .trim()
             .split_once(|character: char| character.is_ascii_whitespace())?;
-        let column = column
-            .strip_prefix('"')
-            .and_then(|quoted| quoted.strip_suffix('"'))
-            .unwrap_or(column);
+        let column = unquote_identifier(column);
         if column.is_empty()
             || !column
                 .bytes()
@@ -79,6 +139,16 @@ fn upgraded_v30_table_sql(name: &str, sql: &str) -> Option<String> {
             return None;
         }
         let declaration = declaration.trim();
+        if let Some(known) = extensible_columns {
+            if !known.contains(column) {
+                if matches!(column, "rowid" | "_rowid_" | "oid")
+                    || !OPTIONAL_COLUMN.is_match(declaration)
+                {
+                    return None;
+                }
+                continue;
+            }
+        }
         // A local CR/CC Switch variant saved a nullable compression column.
         // Its contents stay in the database and in exported backups.
         if (name, column, declaration) != ("proxy_request_logs", "request_compression", "TEXT") {
@@ -90,6 +160,12 @@ fn upgraded_v30_table_sql(name: &str, sql: &str) -> Option<String> {
         columns.push(composite_key.to_owned());
     }
     Some(format!("CREATE TABLE {name} ({})", columns.join(", ")))
+}
+
+fn unquote_identifier(name: &str) -> &str {
+    name.strip_prefix('"')
+        .and_then(|quoted| quoted.strip_suffix('"'))
+        .unwrap_or(name)
 }
 
 fn object_digest(conn: &Connection, fingerprint: Fingerprint) -> rusqlite::Result<String> {
@@ -106,6 +182,16 @@ fn object_digest(conn: &Connection, fingerprint: Fingerprint) -> rusqlite::Resul
          AND NOT EXISTS(SELECT 1 FROM pragma_index_xinfo(?2,'main')
              WHERE key AND (cid<0 OR name IS NULL OR coll IS NULL OR upper(coll) NOT IN ('BINARY','NOCASE','RTRIM')))",
     )?;
+    let baseline = (fingerprint == Fingerprint::AdditiveV30).then(|| &*V30_LAYOUT);
+    let mut table_check = baseline
+        .map(|_| {
+            conn.prepare(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_list(?1) WHERE [schema]='main' AND type='table')
+                 AND NOT EXISTS(SELECT 1 FROM pragma_foreign_key_list(?1,'main'))
+                 AND NOT EXISTS(SELECT 1 FROM pragma_table_xinfo(?1,'main') WHERE hidden!=0)",
+            )
+        })
+        .transpose()?;
     let mut digest = Sha256::new();
     digest.update(b"CRS-SQLITE-SCHEMA-1\0");
     let mut rows = stmt.query([])?;
@@ -114,16 +200,32 @@ fn object_digest(conn: &Connection, fingerprint: Fingerprint) -> rusqlite::Resul
         let name: String = row.get(1)?;
         let table: String = row.get(2)?;
         let mut sql: String = row.get(3)?;
-        if fingerprint == Fingerprint::WithoutPlainIndexes
-            && kind == "index"
-            && !sql.is_empty()
-            && index_check.query_row([&table, &name], |r| r.get::<_, bool>(0))?
-        {
-            continue;
+        if kind == "index" {
+            let standalone = baseline.is_some_and(|layout| !layout.tables.contains(&table));
+            let optional_index = fingerprint == Fingerprint::WithoutPlainIndexes
+                || baseline.is_some_and(|layout| !layout.indexes.contains(&name));
+            // Implicit indexes of a new table constrain only that table. Its
+            // declaration still has to pass the standalone table check below.
+            if (standalone && sql.is_empty() && name.starts_with("sqlite_autoindex_"))
+                || (optional_index
+                    && !sql.is_empty()
+                    && index_check.query_row([&table, &name], |r| r.get::<_, bool>(0))?)
+            {
+                continue;
+            }
         }
-        if fingerprint == Fingerprint::UpgradedV30 && kind == "table" {
-            if let Some(normalized) = upgraded_v30_table_sql(&name, &sql) {
-                sql = normalized;
+        if kind == "table" {
+            if let (Some(layout), Some(check)) = (baseline, table_check.as_mut()) {
+                if !layout.tables.contains(&name)
+                    && !name.starts_with("sqlite_")
+                    && check.query_row([&name], |r| r.get::<_, bool>(0))?
+                {
+                    continue;
+                }
+                let columns = layout.extensible_columns.get(&name);
+                if let Some(normalized) = normalized_v30_table_sql(&name, &sql, columns) {
+                    sql = normalized;
+                }
             }
         }
         for value in [kind, name, table, sql] {
@@ -147,11 +249,7 @@ pub(crate) fn classify_snapshot_with_rules(
         return Ok(SchemaDisposition::Native);
     }
     let id = schema_id(conn)?;
-    if version == 30
-        && (V30_IDS.contains(&id.as_str())
-            || V30_UPGRADED_LAYOUT_IDS
-                .contains(&object_digest(conn, Fingerprint::UpgradedV30)?.as_str()))
-    {
+    if version == 30 && V30_IDS.contains(&id.as_str()) {
         return Ok(SchemaDisposition::Compatible(
             SchemaAdapter::AntigravityProxyV1,
         ));
@@ -166,6 +264,14 @@ pub(crate) fn classify_snapshot_with_rules(
             }
             _ => {}
         }
+    }
+    if version >= 30
+        && V30_UPGRADED_LAYOUT_IDS
+            .contains(&object_digest(conn, Fingerprint::AdditiveV30)?.as_str())
+    {
+        return Ok(SchemaDisposition::Compatible(
+            SchemaAdapter::AntigravityProxyV1,
+        ));
     }
     Ok(SchemaDisposition::Unsupported)
 }

@@ -431,10 +431,25 @@ async fn lan_https_entry_pairs_devices_and_enforces_roles() {
     let page = client.get(format!("{lan_base}/")).send().await.unwrap();
     assert_eq!(page.status(), 200);
     assert!(page.headers()["content-security-policy"].to_str().unwrap().contains("wss://127.0.0.1"));
-    let source = client.get(format!("{lan_base}/CR-Switch-source.tar.gz")).send().await.unwrap();
-    assert_eq!(source.status(), 200);
-    assert_eq!(source.headers()["content-type"], "application/gzip");
-    assert!(source.bytes().await.unwrap().starts_with(&[0x1f, 0x8b]));
+    let source = reqwest::Client::builder().danger_accept_invalid_certs(true).no_proxy()
+        .redirect(reqwest::redirect::Policy::none()).build().unwrap()
+        .get(format!("{lan_base}/CR-Switch-source.tar.gz")).send().await.unwrap();
+    #[cfg(crs_external_source)]
+    {
+        let app: Value = serde_json::from_str(include_str!("../../../../package.json")).unwrap();
+        let version = app["version"].as_str().unwrap();
+        assert_eq!(source.status(), 302);
+        assert_eq!(source.headers()["location"], format!(
+            "https://downloads.vpsairobot.com/cr-switch/releases/v{version}/CR-Switch-source.tar.gz"));
+        assert_eq!(source.headers()["referrer-policy"], "no-referrer");
+        assert!(source.bytes().await.unwrap().is_empty());
+    }
+    #[cfg(not(crs_external_source))]
+    {
+        assert_eq!(source.status(), 200);
+        assert_eq!(source.headers()["content-type"], "application/gzip");
+        assert!(source.bytes().await.unwrap().starts_with(&[0x1f, 0x8b]));
+    }
     assert_eq!(get(lan_base.clone(), "/api/me", &token).await.unwrap().status(), 401, "局域网不认主令牌");
 
     let pair = |code: String| client.post(format!("{lan_base}/api/pair")).json(&json!({ "code": code, "name": "测试手机" })).send();

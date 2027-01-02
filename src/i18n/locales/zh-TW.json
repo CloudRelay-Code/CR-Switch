@@ -29,6 +29,15 @@
     "totpCode": "驗證碼",
     "verifyTotp": "驗證",
     "signInBrowser": "在瀏覽器中繼續",
+    "quickSignIn": "一鍵登入",
+    "otherAccounts": "其他帳號",
+    "switchAccount": "切換帳號",
+    "switchAccountHint": "切換後，{{email}} 的登入授權會保留在本機，方便你隨時切回。",
+    "quickSignInHint": "選擇已在這台裝置上授權的帳號，無需開啟瀏覽器。",
+    "authorizeOnce": "首次在瀏覽器授權後，CR-Switch 會在授權有效期間自動登入並同步金鑰。",
+    "signInBrowserOther": "用瀏覽器登入其他帳號",
+    "signOutSaved": "登出 {{email}}",
+    "confirmSignOut": "確認登出",
     "checking": "正在檢查 CloudRelay 連線…",
     "browserPending": "請在瀏覽器中完成授權。",
     "cancelSignIn": "取消登入",
@@ -103,6 +112,7 @@
       "browserDenied": "已拒絕瀏覽器授權。",
       "browserTimedOut": "瀏覽器授權已逾時，請重試。",
       "sessionExpired": "工作階段已過期，請重新登入。",
+      "refreshUncertain": "無法確認登入授權是否成功續期，請重新登入。",
       "network": "暫時無法連接 CloudRelay，請重試。",
       "rateLimited": "請求過於頻繁，請稍後再試。",
       "credentialStoreUnavailable": "請解鎖系統憑證儲存後重試。",
@@ -222,6 +232,9 @@
     "connectivityCheck": "檢測連通",
     "tabProvider": "供應商",
     "tabUniversal": "通用供應商",
+    "recommendedFamily": "{{family}} 系列 · 推薦",
+    "otherProviders": "其他供應商",
+    "providerCount": "{{total}} 個",
     "noProviders": "還沒有供應商",
     "noProvidersDescription": "如果您已有設定，請點擊「匯入目前設定」，所有資料將安全儲存在 default 供應商中",
     "noProvidersDescriptionKeyFields": "切換供應商只會替換 Key、請求位址和模型，外掛程式等其他設定會保留在設定檔中，對所有供應商生效",
@@ -1341,6 +1354,7 @@
   "cursor": {
     "appManagement": "由使用者管理的桌面應用程式",
     "savedCards": "已儲存的供應商",
+    "availableGroups": "可用分組",
     "cardSaved": "供應商卡片已儲存至 CRS",
     "workspace": "Cursor 供應商",
     "directObservation": "直連聊天由 Cursor 發起。CRS 尚未觀測到此請求。",
@@ -3067,6 +3081,9 @@
     "tip3": "• 整個設定必須用 () 包覆，形成物件實字運算式"
   },
   "dbUpgrade": {
+    "fallbackTitle": "原資料庫暫不相容",
+    "fallbackDescription": "你可以繼續使用。原資料庫已保留，新變更會儲存在備用資料庫。原資料庫相容後，重新啟動便會切回。",
+    "openOriginal": "開啟原資料庫目錄",
     "title": "資料庫版本過新",
     "description": "請先備份整個設定目錄，再開啟 CR-Switch 發布頁尋找支援此資料庫版本的安裝套件。",
     "versionInfo": "資料庫版本 v{{db}} · 應用支援 v{{supported}}",
@@ -3082,7 +3099,7 @@
     "disk_full": "請釋放資料庫或備份所在磁碟的空間，再重試。",
     "damaged_database": "資料庫完整性檢查失敗。請保留原始檔案與現有備份，並聯絡作者。",
     "open_failed": "CRS 無法開啟資料庫。請檢查下方的檔案和資料夾。",
-    "formatInfo": "資料庫 v{{db}} · 新資料庫使用 v{{supported}} · 支援已驗證的 v30 格式",
+    "formatInfo": "資料庫 v{{db}} · 新資料庫使用 v{{supported}}",
     "sourceFile": "來源資料庫",
     "targetFile": "CRS 資料庫",
     "openSource": "開啟來源資料夾",
@@ -4616,6 +4633,7 @@
       "permissionNotice": "作業系統可能會要求您授予安裝權限。",
       "linuxDependencies": "APT 會從本機設定的軟體來源下載缺少的相依套件。",
       "claudeApt": "Claude 官方套件預設會註冊其 APT 更新來源，並保留既有的停用設定。",
+      "downloadComplete": "下載完成",
       "phase": {
         "queued": "已加入佇列",
         "downloading": "正在下載安裝套件",
@@ -5783,6 +5801,20 @@
     "activationHint": "ZCode 的供應商是疊加式的：儲存後寫入 ZCode 的供應商清單，但需要在 ZCode 應用的供應商選擇器中手動切換到該供應商才會實際生效。"
   },
   "agy": {
+    "native": {
+      "title": "官方登入",
+      "action": "切回官方登入",
+      "active": "目前使用",
+      "official": "官方模式",
+      "success": "已切回官方模式。新開的 agy 工作階段立即生效，桌面版請重新啟動。若尚未登入，請在 Antigravity 中登入。",
+      "confirmTitle": "移除目前的閘道和模型設定？",
+      "confirmBody": "無法確認這些設定來自目前的卡片。繼續會移除共用設定中的閘道和模型設定。請先儲存需要的外部變更。",
+      "confirm": "移除並切回",
+      "readFailed": "無法讀取 Antigravity 設定",
+      "failed": "切回官方登入失敗，請檢查 Antigravity 設定後重試。",
+      "stale": "設定已變更或確認已過期，請重新切回。",
+      "trayFailed": "系統匣更新失敗，請重新開啟系統匣。"
+    },
     "official": {
       "switched": "已切換到「{{name}}」，若 Antigravity 正在執行，重新啟動後生效。",
       "switchFailed": "切換 Antigravity 帳號失敗"

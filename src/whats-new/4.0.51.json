@@ -1,0 +1,19 @@
+{
+  "version": "4.0.51",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "数据库暂不兼容时，进入主界面并使用备用库。",
+      "zh-TW": "資料庫暫不相容時，進入主畫面並使用備用資料庫。",
+      "en": "Keep using the app with a separate database if the original is incompatible.",
+      "ja": "元のデータベースが非対応でも、予備のデータベースで使い続けられます。"
+    },
+    {
+      "type": "fix",
+      "zh": "支持 CC Switch v31 数据库，保留已有的 Qoder 开关。",
+      "zh-TW": "支援 CC Switch v31 資料庫，保留現有的 Qoder 開關。",
+      "en": "Open CC Switch v31 databases and preserve existing Qoder settings.",
+      "ja": "CC Switch の v31 データベースに対応し、既存の Qoder 設定を保持します。"
+    }
+  ]
+}

@@ -28,6 +28,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## CloudRelay status page
+
+The local sign-in page in `src-tauri/src/services/browser_callback.html` adapts the pixel cloud, palette and bilingual layout from CloudRelay's `sub2api-official` template `frontend/src/components/admin/edgeNodes/EdgeCustomerTemplate.ts` at commit `8a92a10df50323a702d1a603fa471ae215b25580` (LGPL-3.0). CR-Switch supplies its own sign-in messages and browser behavior.
+
 ## CloudRelay CR-Switch documentation
 
 The Chinese and English files in `docs/guides/cr-switch-{zh,en}.md` are offline
@@ -36,6 +40,13 @@ The original setup instructions and import example come from `sub2api-official`,
 revision `3b145a053735a239e21f4e2a16677a594b105aa4`, under
 `frontend/src/views/docs/content/local/{zh,en}/cr-switch.md`. The updated guides
 include proxy groups, the wallet, referrals and support.
+
+## CR-Code Gateway
+
+Phone control downloads CR-Code separately when the user enables it. Each signed
+gateway package includes the original LICENSE and NOTICE.md from CR-Code, which
+is derived from Niuma Happy Code. The desktop pairing bridge and invitation
+protocol are adapted from CR-Switch commit 05d50ca6 in feat/cr-code-cloud-pairing.
 
 ## Codex-Dream-Skin
 

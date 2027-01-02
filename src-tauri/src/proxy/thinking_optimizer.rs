@@ -106,13 +106,27 @@ pub(crate) fn adaptive_thinking_is_default(model: &str) -> bool {
     .any(|needle| normalized.contains(needle))
 }
 
-/// Models that reject `thinking: {"type":"disabled"}` at every effort level
-/// (Fable / Mythos 5.x, Opus 5.5 and Sonnet 5.5).
+/// Exclude longer minor versions and dated snapshots such as
+/// `fable-5-20260609`, which also starts with `fable-5-2`.
+fn matches_minor_version(normalized: &str, version: &str) -> bool {
+    normalized.match_indices(version).any(|(at, needle)| {
+        !normalized[at + needle.len()..].starts_with(|c: char| c.is_ascii_digit())
+    })
+}
+
+fn is_adaptive_only_opus_or_sonnet(normalized: &str) -> bool {
+    ["opus-5-5", "sonnet-5-5", "opus-5-6", "sonnet-5-6"]
+        .iter()
+        .any(|version| matches_minor_version(normalized, version))
+}
+
+/// Models for which the proxy must avoid `thinking: {"type":"disabled"}`
+/// at every effort level.
 pub(crate) fn thinking_cannot_be_disabled(model: &str) -> bool {
     let normalized = normalize_model_name(model);
-    ["fable-5", "mythos-5", "opus-5-5", "sonnet-5-5"]
-        .iter()
-        .any(|needle| normalized.contains(needle))
+    normalized.contains("fable-5")
+        || normalized.contains("mythos-5")
+        || is_adaptive_only_opus_or_sonnet(&normalized)
 }
 
 /// Adaptive-only models that accept a replayed tool turn without a thinking
@@ -122,15 +136,7 @@ pub(crate) fn thinking_cannot_be_disabled(model: &str) -> bool {
 /// Fable / Mythos generations stay on the local rejection until verified.
 pub(crate) fn accepts_unsigned_tool_history(model: &str) -> bool {
     let normalized = normalize_model_name(model);
-    ["opus-5-5", "sonnet-5-5"]
-        .iter()
-        .any(|needle| normalized.contains(needle))
-        // `fable-5-2` is also a prefix of dated Fable 5 snapshots such as
-        // `fable-5-20260609`, so require a non-digit after the minor version.
-        || normalized.match_indices("fable-5-2").any(|(at, needle)| {
-            !normalized[at + needle.len()..]
-                .starts_with(|c: char| c.is_ascii_digit())
-        })
+    is_adaptive_only_opus_or_sonnet(&normalized) || matches_minor_version(&normalized, "fable-5-2")
 }
 
 fn normalize_model_name(model: &str) -> String {
@@ -201,12 +207,18 @@ mod tests {
             "claude-opus-5-5[1m]",
             "claude-opus-5-5@20261101",
             "claude-sonnet-5-5",
+            "anthropic/claude-opus-5.6[1m]",
+            "claude-sonnet-5-6@20261222",
             "claude-fable-5-2",
             "claude-fable-5.2",
             "anthropic/claude-fable-5-2-20261101",
         ] {
             assert!(thinking_cannot_be_disabled(model), "model={model}");
             assert!(accepts_unsigned_tool_history(model), "model={model}");
+        }
+        for model in ["claude-opus-5-60", "claude-sonnet-5-7"] {
+            assert!(!thinking_cannot_be_disabled(model), "model={model}");
+            assert!(!accepts_unsigned_tool_history(model), "model={model}");
         }
         for model in [
             "claude-fable-5-1",

@@ -6,7 +6,7 @@ import { cursorAgentApi, type AgentRecord } from "@/lib/api/cursorAgent";
 import { useCursorUsageText, type CursorUsageText } from "@/i18n/cursorUsage";
 import { useAgentRead } from "./useCursorAgent";
 
-function resultFormatter(
+export function resultFormatter(
   usage: CursorUsageText,
   text: ReturnType<typeof useCursorAgentText>,
 ) {
@@ -43,25 +43,39 @@ function resultFormatter(
   };
 }
 
-export function CursorAgentJournal({ active }: { active: boolean }) {
-  const text = useCursorAgentText();
-  const common = useCursorGatewayText();
-  const { text: usage, locale } = useCursorUsageText();
-  const resultText = useMemo(() => resultFormatter(usage, text), [usage, text]);
+export function useAgentJournal(
+  active: boolean,
+  lastRequestId: string | undefined,
+  expanded: boolean,
+) {
   const journal = useAgentRead(cursorAgentApi.recent);
-  const { refresh, value } = journal;
+  const { refresh } = journal;
   const [clearing, setClearing] = useState<"confirm" | "pending" | "failed">();
-  const [limit, setLimit] = useState(10);
   const wasActive = useRef(false);
+  const previousRequest = useRef(lastRequestId);
+
+  useEffect(() => {
+    // The supervisor publishes this ID after the local write. No need to read
+    // the entire history every two seconds while the home card is idle.
+    if (
+      lastRequestId &&
+      lastRequestId !== previousRequest.current &&
+      clearing !== "pending"
+    ) {
+      void refresh();
+    }
+    previousRequest.current = lastRequestId;
+  }, [lastRequestId, clearing, refresh]);
 
   useEffect(() => {
     // Include cancellations recorded by shutdown between regular polls.
     if (wasActive.current && !active) void refresh();
     wasActive.current = active;
-    if (!active || clearing === "pending") return;
+    if (!active || clearing === "pending" || (!expanded && !journal.failed))
+      return;
     const timer = window.setInterval(refresh, 2000);
     return () => window.clearInterval(timer);
-  }, [active, clearing, refresh]);
+  }, [active, clearing, refresh, expanded, journal.failed]);
 
   async function clear() {
     setClearing("pending");
@@ -74,6 +88,20 @@ export function CursorAgentJournal({ active }: { active: boolean }) {
     }
   }
 
+  return { ...journal, clearing, setClearing, clear };
+}
+
+export function CursorAgentJournal({
+  journal,
+}: {
+  journal: ReturnType<typeof useAgentJournal>;
+}) {
+  const text = useCursorAgentText();
+  const common = useCursorGatewayText();
+  const { text: usage, locale } = useCursorUsageText();
+  const resultText = useMemo(() => resultFormatter(usage, text), [usage, text]);
+  const [limit, setLimit] = useState(10);
+  const { refresh, value, clearing, setClearing, clear } = journal;
   const groups = useMemo(() => {
     const turns = new Map<string, AgentRecord[]>();
     for (const record of [...(value ?? [])].sort((a, b) => b.atMs - a.atMs)) {

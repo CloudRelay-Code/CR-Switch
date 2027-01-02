@@ -10,7 +10,12 @@ const zh = {
   start: "启动代理并打开 Cursor",
   stop: "停止代理",
   stopped: "已停止",
+  emptyGroup: "没有找到可用模型。请同步分组，或检查供应商的模型列表。",
+  waitingForExit: "等待退出 Cursor",
   starting: "启动中",
+  selection:
+    "所选模型或参数不在本次连接的菜单中。请在 Cursor 的新对话里重新选择组内模型。",
+  history: "当前对话无法续接。请在 Cursor 中新建 Agent 对话。",
   waiting: "等待首个 Agent 请求",
   connected: "已接入",
   failed: "连接失败",
@@ -79,7 +84,12 @@ const messages: Record<Language, CursorAgentText> = {
     start: "啟動代理並開啟 Cursor",
     stop: "停止代理",
     stopped: "已停止",
+    emptyGroup: "找不到可用模型。請同步分組或檢查供應商的模型清單。",
+    waitingForExit: "等待結束 Cursor",
     starting: "啟動中",
+    selection:
+      "這次連線的選單沒有這個模型或參數。請在 Cursor 的新對話重新選擇組內模型。",
+    history: "無法延續目前的對話。請在 Cursor 新增 Agent 對話。",
     waiting: "正在等候首個 Agent 請求",
     connected: "已連線",
     failed: "連線失敗",
@@ -143,7 +153,14 @@ const messages: Record<Language, CursorAgentText> = {
     start: "Start proxy and open Cursor",
     stop: "Stop proxy",
     stopped: "Stopped",
+    emptyGroup:
+      "No available models. Sync groups or check the provider's model catalog.",
+    waitingForExit: "Waiting for Cursor to quit",
     starting: "Starting",
+    selection:
+      "That model or option is outside this session’s menu. Choose a group model in a new Cursor chat.",
+    history:
+      "This conversation cannot resume. Start a new Agent chat in Cursor.",
     waiting: "Waiting for the first Agent request",
     connected: "Connected",
     failed: "Connection failed",
@@ -224,7 +241,14 @@ const messages: Record<Language, CursorAgentText> = {
     start: "Proxy starten und Cursor öffnen",
     stop: "Proxy stoppen",
     stopped: "Gestoppt",
+    emptyGroup:
+      "Keine verfügbaren Modelle. Gruppen abgleichen oder den Modellkatalog prüfen.",
+    waitingForExit: "Warten auf das Beenden von Cursor",
     starting: "Startet",
+    selection:
+      "Modell oder Option fehlt im aktuellen Menü. Wähle in einem neuen Cursor-Chat ein Modell der Gruppe.",
+    history:
+      "Dieser Chat lässt sich nicht fortsetzen. Starte einen neuen Agent-Chat in Cursor.",
     waiting: "Warten auf die erste Agent-Anfrage",
     connected: "Verbunden",
     failed: "Verbindung fehlgeschlagen",
@@ -306,7 +330,14 @@ const messages: Record<Language, CursorAgentText> = {
     start: "プロキシを起動して Cursor を開く",
     stop: "プロキシを停止",
     stopped: "停止中",
+    emptyGroup:
+      "利用可能なモデルがありません。グループを同期するか、モデル一覧を確認してください。",
+    waitingForExit: "Cursor の終了待ち",
     starting: "起動中",
+    selection:
+      "モデルまたは設定が現在のメニューにありません。新しいチャットでグループ内のモデルを選び直してください。",
+    history:
+      "この会話は再開できません。Cursor で新しい Agent チャットを開いてください。",
     waiting: "最初の Agent リクエストを待機中",
     connected: "接続済み",
     failed: "接続失敗",
@@ -387,7 +418,14 @@ const messages: Record<Language, CursorAgentText> = {
     start: "프록시 시작 및 Cursor 열기",
     stop: "프록시 중지",
     stopped: "중지됨",
+    emptyGroup:
+      "사용 가능한 모델이 없습니다. 그룹을 동기화하거나 모델 목록을 확인하세요.",
+    waitingForExit: "Cursor 종료 대기 중",
     starting: "시작 중",
+    selection:
+      "선택한 모델이나 옵션이 현재 메뉴에 없습니다. 새 대화에서 그룹 모델을 다시 선택하세요.",
+    history:
+      "이 대화를 이어갈 수 없습니다. Cursor에서 새 Agent 대화를 시작하세요.",
     waiting: "첫 Agent 요청 대기 중",
     connected: "연결됨",
     failed: "연결 실패",
@@ -465,7 +503,13 @@ const messages: Record<Language, CursorAgentText> = {
     start: "Запустить прокси и открыть Cursor",
     stop: "Остановить прокси",
     stopped: "Остановлен",
+    emptyGroup:
+      "Нет доступных моделей. Обновите группы или проверьте список моделей.",
+    waitingForExit: "Ожидание выхода из Cursor",
     starting: "Запуск",
+    selection:
+      "В текущем меню нет такой модели или параметра. Выберите модель группы в новом чате.",
+    history: "Продолжить диалог невозможно. Создайте новый чат Agent в Cursor.",
     waiting: "Ожидание первого запроса Agent",
     connected: "Подключено",
     failed: "Ошибка подключения",
@@ -543,7 +587,14 @@ const messages: Record<Language, CursorAgentText> = {
     start: "Proxy’yi başlat ve Cursor’ı aç",
     stop: "Proxy’yi durdur",
     stopped: "Durduruldu",
+    emptyGroup:
+      "Model bulunamadı. Grupları eşitleyin veya sağlayıcının model listesini kontrol edin.",
+    waitingForExit: "Cursor’ın kapanması bekleniyor",
     starting: "Başlatılıyor",
+    selection:
+      "Model veya seçenek bu oturumun menüsünde yok. Yeni bir sohbette bir grup modeli seçin.",
+    history:
+      "Bu sohbete devam edilemiyor. Cursor’da yeni bir Agent sohbeti açın.",
     waiting: "İlk Agent isteği bekleniyor",
     connected: "Bağlandı",
     failed: "Bağlantı başarısız",
@@ -642,6 +693,12 @@ export function agentProblem(
       return "exited";
     case "cursorAgentLaunch":
       return "launch";
+    case "cursorAgentEmptyGroup":
+      return "emptyGroup";
+    case "cursorAgentSelection":
+      return "selection";
+    case "cursorAgentHistory":
+      return "history";
     case "cursorAgentBinding":
     case "cursorAgentModelMissing":
     case "cursorAgentEndpoint":

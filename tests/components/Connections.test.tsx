@@ -30,6 +30,11 @@ function mount(session = status, enabled = true) {
   const copy = vi.fn();
   let balance = 0;
   server.use(
+    http.post("http://tauri.local/cr_code_download", () =>
+      HttpResponse.json(
+        "https://cr-switch-download.cloudrelay.cn/cr-code/releases/v0.3.1/CR-Code-Android.apk",
+      ),
+    ),
     http.get(
       "https://vpsairobot.com/assets/docs/cr-switch/zh.json",
       () => new HttpResponse(null, { status: 404 }),
@@ -120,6 +125,163 @@ function mount(session = status, enabled = true) {
     changeSession: (next: CloudRelayStatus) => rerender(ui(next)),
   };
 }
+
+describe("Connections phone control", () => {
+  it("keeps the download code separate from private invitations and account changes", async () => {
+    const invite = vi.fn();
+    const change = vi.fn();
+    let phase = "disabled";
+    const snapshot = () => ({ phase, computer: "Workstation", devices: [] });
+    server.use(
+      http.post("http://tauri.local/cr_code_status", () =>
+        HttpResponse.json(snapshot()),
+      ),
+      http.post(
+        "http://tauri.local/cr_code_set_enabled",
+        async ({ request }) => {
+          const payload = (await request.json()) as { enabled: boolean };
+          change(payload);
+          phase = payload.enabled ? "online" : "disabled";
+          return HttpResponse.json(snapshot());
+        },
+      ),
+      http.post("http://tauri.local/cr_code_invite", async ({ request }) => {
+        invite(await request.json());
+        return HttpResponse.json({
+          token: "test-only-pairing-token",
+          expiresAt: new Date(Date.now() + 90000).toISOString(),
+        });
+      }),
+    );
+    const { open, changeSession } = mount({ ...status, sessionRevision: 7 });
+    click("手机控制");
+    expect(await screen.findByText("扫码下载 CR-Code")).toBeVisible();
+    expect(await screen.findByText("Workstation")).toBeVisible();
+    expect(button("手机控制")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: "扫码配对" })).toBeNull();
+    click("打开下载页");
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith({
+        url: "https://vpsairobot.com/downloads#software-cr-code",
+      }),
+    );
+    const toggle = screen.getByRole("switch", { name: "允许手机控制" });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    fireEvent.click(toggle);
+    expect(await screen.findByText("已允许同账号的手机连接")).toBeVisible();
+    expect(change).toHaveBeenCalledWith({ sessionRevision: 7, enabled: true });
+    expect(invite).not.toHaveBeenCalled();
+    click("扫码配对");
+    expect(await screen.findByText("用 CR-Code 扫码配对")).toBeVisible();
+    expect(screen.queryByText("扫码下载 CR-Code")).toBeNull();
+    expect(invite).toHaveBeenCalledWith({ sessionRevision: 7 });
+    expect(document.body.innerHTML).not.toContain("test-only-pairing-token");
+    changeSession({
+      ...status,
+      sessionRevision: 8,
+      account: { id: "43", email: "new@example.invalid" },
+    });
+    expect(screen.queryByText("用 CR-Code 扫码配对")).toBeNull();
+    expect(await screen.findByText("扫码下载 CR-Code")).toBeVisible();
+    expect(
+      await screen.findByText("new@example.invalid", {
+        selector: ".phone-account",
+      }),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("switch")).toBeChecked());
+    fireEvent.click(screen.getByRole("switch"));
+    await waitFor(() =>
+      expect(change).toHaveBeenLastCalledWith({
+        sessionRevision: 8,
+        enabled: false,
+      }),
+    );
+    await waitFor(() => expect(screen.getByRole("switch")).not.toBeChecked());
+  });
+
+  it("keeps downloads available while signed out without starting a gateway", async () => {
+    const { onLogin } = mount({
+      ...status,
+      phase: "signedOut",
+      account: null,
+      canUseConsole: false,
+    });
+    click("手机控制");
+    expect(await screen.findByText("扫码下载 CR-Code")).toBeVisible();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(onLogin).not.toHaveBeenCalled();
+    click("登录");
+    expect(onLogin).toHaveBeenCalledOnce();
+  });
+
+  it("keeps QR fallback available when discovery is offline and expires old codes", async () => {
+    const issue = vi.fn();
+    server.use(
+      http.post("http://tauri.local/cr_code_status", () =>
+        HttpResponse.json({ phase: "manual", computer: "Laptop", devices: [] }),
+      ),
+      http.post("http://tauri.local/cr_code_invite", () => {
+        issue();
+        const ttl = issue.mock.calls.length === 1 ? -1000 : 90000;
+        return HttpResponse.json({
+          token: "fixture",
+          expiresAt: new Date(Date.now() + ttl).toISOString(),
+        });
+      }),
+    );
+    mount({ ...status, sessionRevision: 10 });
+    click("手机控制");
+    await screen.findByText("暂时无法自动连接，请扫码配对。");
+    click("扫码配对");
+    expect(await screen.findByText("配对码已过期")).toBeVisible();
+    expect(screen.queryByRole("timer")).toBeNull();
+    click("刷新配对码");
+    expect(await screen.findByRole("timer")).toBeVisible();
+    expect(issue).toHaveBeenCalledTimes(2);
+    click("返回下载码");
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(button("打开下载页")).toBeVisible();
+  });
+
+  it("requires confirmation before unpairing and refreshes the actual device list", async () => {
+    const revoke = vi.fn();
+    server.use(
+      http.post("http://tauri.local/cr_code_status", () =>
+        HttpResponse.json({
+          phase: "online",
+          computer: "Workstation",
+          devices: revoke.mock.calls.length
+            ? []
+            : [{ id: "d1", name: "Pixel", pairedAt: "2026-12-26T11:12:13Z" }],
+        }),
+      ),
+      http.post("http://tauri.local/cr_code_revoke", async ({ request }) => {
+        revoke(await request.json());
+        return HttpResponse.json(null);
+      }),
+    );
+    mount({ ...status, sessionRevision: 9 });
+    click("手机控制");
+    expect(await screen.findByText("Pixel")).toBeVisible();
+    expect(screen.queryByText("扫码下载 CR-Code")).toBeNull();
+    click("添加手机");
+    expect(button("打开下载页")).toBeVisible();
+    click("收起");
+    click("解除配对 Pixel");
+    click("取消");
+    expect(revoke).not.toHaveBeenCalled();
+    click("解除配对 Pixel");
+    click("确认解除");
+    await waitFor(() =>
+      expect(revoke).toHaveBeenCalledWith({
+        sessionRevision: 9,
+        deviceId: "d1",
+      }),
+    );
+    expect(await screen.findByText("扫码下载 CR-Code")).toBeVisible();
+    expect(screen.queryByText("Pixel")).toBeNull();
+  });
+});
 
 describe("Connections account and help shortcuts", () => {
   it("shows zero, refreshes credits in both places and opens real wallet tabs", async () => {

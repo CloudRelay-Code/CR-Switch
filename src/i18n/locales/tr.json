@@ -29,6 +29,15 @@
     "totpCode": "Doğrulama kodu",
     "verifyTotp": "Doğrula",
     "signInBrowser": "Tarayıcıda devam et",
+    "quickSignIn": "Giriş yap",
+    "otherAccounts": "Diğer hesaplar",
+    "switchAccount": "Hesap değiştir",
+    "switchAccountHint": "Daha sonra geri dönebilmeniz için {{email}} hesabının yetkisi bu cihazda saklanacak.",
+    "quickSignInHint": "Tarayıcıyı açmadan giriş yapmak için bu cihazda yetkilendirilmiş bir hesap seçin.",
+    "authorizeOnce": "İlk seferde tarayıcıdan izin verin. İzin geçerli olduğu sürece CR-Switch otomatik olarak giriş yapar ve anahtarları eşitler.",
+    "signInBrowserOther": "Tarayıcıdan başka bir hesapla giriş yap",
+    "signOutSaved": "{{email}} hesabından çıkış yap",
+    "confirmSignOut": "Çıkış yap",
     "checking": "CloudRelay bağlantısı kontrol ediliyor…",
     "browserPending": "Yetkilendirmeyi tarayıcıda tamamla.",
     "cancelSignIn": "Girişi iptal et",
@@ -103,6 +112,7 @@
       "browserDenied": "Tarayıcı yetkilendirmesi reddedildi.",
       "browserTimedOut": "Tarayıcı yetkilendirmesi zaman aşımına uğradı.",
       "sessionExpired": "Oturumun süresi doldu. Yeniden giriş yap.",
+      "refreshUncertain": "Oturumun yenilendiği doğrulanamadı. Lütfen tekrar giriş yapın.",
       "network": "CloudRelay’e ulaşılamıyor. Yeniden dene.",
       "rateLimited": "Çok fazla istek var. Biraz sonra yeniden dene.",
       "credentialStoreUnavailable": "Sistem kimlik bilgisi deposunun kilidini aç.",
@@ -222,6 +232,9 @@
     "connectivityCheck": "Bağlantı kontrolü",
     "tabProvider": "Sağlayıcı",
     "tabUniversal": "Evrensel",
+    "recommendedFamily": "{{family}} ailesi · Önerilen",
+    "otherProviders": "Diğer sağlayıcılar",
+    "providerCount": "{{total}}",
     "noProviders": "Henüz sağlayıcı yok",
     "noProvidersDescription": "Zaten bir yapılandırmanız varsa “Mevcut Yapılandırmayı İçe Aktar” düğmesine tıklayın. Tüm veriler varsayılan sağlayıcıya güvenli bir şekilde kaydedilecektir.",
     "noProvidersDescriptionKeyFields": "Sağlayıcıların değiştirilmesi yalnızca anahtarın, uç noktanın ve modelin yerini alır; eklentiler ve diğer ayarlar yapılandırma dosyasında kalır ve her sağlayıcıya uygulanır",
@@ -1341,6 +1354,7 @@
   "cursor": {
     "appManagement": "Kullanıcının yönettiği masaüstü uygulaması",
     "savedCards": "Kaydedilen sağlayıcılar",
+    "availableGroups": "Kullanılabilir gruplar",
     "cardSaved": "Sağlayıcı kartı CRS'ye kaydedildi",
     "workspace": "Cursor sağlayıcıları",
     "directObservation": "Doğrudan sohbet isteklerini Cursor gönderir. CRS bu isteği gözlemlemedi.",
@@ -2996,6 +3010,9 @@
     "tip3": "• Nesne değişmez ifadesini oluşturmak için tüm yapılandırmanın () içine sarılması gerekir"
   },
   "dbUpgrade": {
+    "fallbackTitle": "Asıl veritabanı uyumlu değil",
+    "fallbackDescription": "CR-Switch’i kullanmaya devam edebilirsiniz. Asıl veritabanı korunur ve yeni değişiklikler ayrı kaydedilir. Asıl veritabanı uyumlu olduğunda yeniden başlatmanız onu tekrar açar.",
+    "openOriginal": "Asıl veritabanının klasörünü aç",
     "title": "Veritabanı sürümü çok yeni",
     "description": "Yapılandırma klasörünü yedekleyin, ardından bu veritabanını destekleyen bir sürüm bulmak için CR-Switch sürümlerini açın.",
     "versionInfo": "Veritabanı v{{db}} · Uygulama v{{supported}}'yi destekliyor",
@@ -3011,7 +3028,7 @@
     "disk_full": "Veritabanını veya yedeği içeren diskte yer açın.",
     "damaged_database": "Bütünlük denetimi başarısız oldu. Özgün dosyayı ve yedekleri saklayıp destekle iletişime geçin.",
     "open_failed": "CRS veritabanını açamadı. Aşağıdaki dosyayı ve klasörü kontrol edin.",
-    "formatInfo": "Veritabanı v{{db}} · Yeni veritabanları v{{supported}} kullanır · Doğrulanmış v30 biçimleri desteklenir",
+    "formatInfo": "Veritabanı v{{db}} · Yeni veritabanları v{{supported}} kullanır",
     "sourceFile": "Kaynak veritabanı",
     "targetFile": "CRS veritabanı",
     "openSource": "Kaynak klasörü aç",
@@ -4570,6 +4587,7 @@
       "permissionNotice": "İşletim sisteminiz yükleme izni isteyebilir.",
       "linuxDependencies": "APT eksik bağımlılıkları sisteminizde yapılandırılmış depolardan indirebilir.",
       "claudeApt": "Claude'un resmî paketi varsayılan olarak kendi APT güncelleme deposunu kaydeder ve bu depoyu devre dışı bırakan mevcut ayarı korur.",
+      "downloadComplete": "İndirme tamamlandı",
       "phase": {
         "queued": "Sırada",
         "downloading": "Paket indiriliyor",
@@ -5783,6 +5801,20 @@
     "activationHint": "ZCode tüm sağlayıcıları aynı anda kayıtlı tutar: kaydettiğinizde bu sağlayıcı ZCode'un listesine eklenir; etkili olması için ZCode'un sağlayıcı seçicisinden ona geçmeniz gerekir."
   },
   "agy": {
+    "native": {
+      "title": "Resmî giriş",
+      "action": "Resmî girişe dön",
+      "active": "Kullanımda",
+      "official": "Resmî mod",
+      "success": "Yeni agy oturumları için resmî mod etkin. Masaüstü uygulamasını yeniden başlatın. Gerekirse Antigravity üzerinden giriş yapın.",
+      "confirmTitle": "Mevcut ağ geçidi ve model ayarları kaldırılsın mı?",
+      "confirmBody": "Ayarların seçili karttan geldiği doğrulanamadı. Devam ederseniz ağ geçidi ve model ayarları paylaşılan yapılandırmadan kaldırılır. Gerekli haricî değişiklikleri önce kaydedin.",
+      "confirm": "Kaldır ve geri dön",
+      "readFailed": "Antigravity yapılandırması okunamıyor",
+      "failed": "Geçiş başarısız oldu. Antigravity ayarlarını kontrol edip yeniden deneyin.",
+      "stale": "Ayarlar değişti veya onay süresi doldu. Geçişi yeniden başlatın.",
+      "trayFailed": "Tepsi yenilenemedi. Yeniden açın."
+    },
     "official": {
       "switched": "「{{name}}」 hesabına geçildi. Antigravity çalışıyorsa değişikliğin geçerli olması için yeniden başlatın.",
       "switchFailed": "Antigravity hesabı değiştirilemedi"

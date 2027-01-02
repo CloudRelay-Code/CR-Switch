@@ -152,6 +152,42 @@ fn supervise() {
                 }
             }
         }
+
+        // Use the real staged helper with Auto selected in the simulated IDE.
+        // The single-card choice must never borrow the advanced Auto pool.
+        let version =
+            serde_json::to_value(cursor_tools::set_auto_disable(&state, "b", false).unwrap())
+                .unwrap();
+        cursor_tools::save_model(&state, "b", version["version"].as_str().unwrap(), "next", 0)
+            .unwrap();
+        let mut profile = saved;
+        for (id, result) in [("a", "failed"), ("b", "succeeded")] {
+            profile.quick = Some(QuickPick {
+                provider_id: id.into(),
+                ..Default::default()
+            });
+            profile = save(&state, profile).unwrap();
+            session(&state, &format!("quick-{id}")).await;
+            let expected = if id == "a" {
+                &["a-primary"][..]
+            } else {
+                &["b-primary", "b-next"][..]
+            };
+            assert_eq!(calls.lock().unwrap().as_slice(), expected);
+            calls.lock().unwrap().clear();
+            let rows = journal::recent().unwrap();
+            let record = serde_json::to_value(rows.last().unwrap()).unwrap();
+            assert_eq!(record["result"], result);
+            assert_eq!(
+                record["attempts"][0]["channelLabel"],
+                format!("Provider {id}")
+            );
+            assert_eq!(record["attempts"][0]["slotId"], "primary");
+            assert_eq!(
+                record["attempts"][0]["model"],
+                if id == "b" { "next" } else { "same" }
+            );
+        }
     });
 }
 
@@ -170,14 +206,19 @@ fn provider(socket: TcpListener, id: &'static str, calls: Calls) {
                 ("b", Some(PRIMARY_B)) => "b-primary",
                 _ => "invalid credential",
             };
+            let switched = body["model"] == "next" && slot == "b-primary";
             let valid = !headers.contains_key("cookie")
                 && body["stream"] == true
-                && body["model"] == "same"
+                && (body["model"] == "same" || switched)
                 && body["messages"][0]["content"] == "SYNTHETIC-PROMPT";
             // Neither loading the menu nor authorizing an attempt proves a connection.
             let progress = status();
-            calls.lock().unwrap().push(
-                if progress.phase != "waiting"
+            calls
+                .lock()
+                .unwrap()
+                .push(if switched && valid && progress.phase == "connected" {
+                    "b-next"
+                } else if progress.phase != "waiting"
                     || progress.protocol.is_some()
                     || progress.code.is_some()
                 {
@@ -186,8 +227,7 @@ fn provider(socket: TcpListener, id: &'static str, calls: Calls) {
                     slot
                 } else {
                     "invalid request"
-                },
-            );
+                });
             if slot != "b-primary" {
                 return (StatusCode::SERVICE_UNAVAILABLE, "SYNTHETIC-UPSTREAM-ERROR")
                     .into_response();
@@ -221,25 +261,28 @@ async fn session(state: &AppState, pick: &str) {
         generation,
         state: tx,
     };
-    let result = tokio::time::timeout(
-        Duration::from_secs(20),
-        pipe::serve(
-            &mut helper,
-            &mut child,
-            root,
-            ready.port,
-            Some(state),
-            Some(&progress),
-        ),
-    )
-    .await
-    .unwrap();
+    let serve = pipe::serve(
+        &mut helper,
+        &mut child,
+        root,
+        ready.port,
+        Some(state),
+        Some(&progress),
+    );
+    let result = tokio::time::timeout(Duration::from_secs(20), serve)
+        .await
+        .unwrap();
     assert!(helper.close().await);
     assert!(matches!(result, Err(code) if code == "cursorAgentClientExited"));
     assert!(child.wait().await.unwrap().success(), "{pick}");
     assert!(TcpListener::bind(("127.0.0.1", ready.port)).is_ok());
     assert_eq!(rx.borrow().phase, "connected");
     assert_eq!(rx.borrow().protocol, Some("inference"));
+    let records = journal::recent().unwrap();
+    assert_eq!(
+        rx.borrow().last_request_id.as_ref(),
+        Some(&records.last().unwrap().request_id)
+    );
     assert!(rx.borrow().code.is_none());
 }
 
@@ -272,21 +315,36 @@ async fn client(port: u16, pick: &str) {
     let menu: Value = response.json().await.unwrap();
     assert!(!menu.to_string().contains("SYNTHETIC"));
     let rows = menu["models"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0]["clientDisplayName"], "Provider a · same");
-    assert_eq!(rows[1]["clientDisplayName"], "Provider b · same");
-    assert_ne!(rows[0]["name"], rows[1]["name"]);
+    if pick.starts_with("quick-") {
+        assert_eq!(rows.len(), if pick == "quick-b" { 2 } else { 1 });
+        assert_eq!(rows[0]["clientDisplayName"], "CRS · same");
+    } else {
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["clientDisplayName"], "Provider a · same");
+        assert_eq!(rows[1]["clientDisplayName"], "Provider b · same");
+        assert_ne!(rows[0]["name"], rows[1]["name"]);
+    }
     assert!(rows
         .iter()
         .all(|r| r["name"].as_str().is_some_and(journal::uuid)));
     assert_eq!(journal::recent().unwrap().len(), count);
 
     let model = match pick {
-        "auto" => "auto",
+        "auto" | "quick-a" | "quick-b" => "auto",
         "a" => rows[0]["name"].as_str().unwrap(),
         "b" => rows[1]["name"].as_str().unwrap(),
         _ => unreachable!(),
     };
+    send_turn(&client, model, !matches!(pick, "a" | "quick-a"), count).await;
+    if pick == "quick-b" {
+        // The second model comes from the same menu without another profile save.
+        assert_eq!(rows[1]["clientDisplayName"], "CRS · next");
+        assert_ne!(rows[0]["name"], rows[1]["name"]);
+        send_turn(&client, rows[1]["name"].as_str().unwrap(), true, count + 1).await;
+    }
+}
+
+async fn send_turn(client: &reqwest::Client, model: &str, success: bool, count: usize) {
     let message = serde_json::to_vec(&json!({
         "modelId": model,
         "messages":[{"role":"INFERENCE_MESSAGE_ROLE_USER","text":"SYNTHETIC-PROMPT"}]
@@ -305,7 +363,7 @@ async fn client(port: u16, pick: &str) {
         .await
         .unwrap();
     assert_eq!(response.status(), reqwest::StatusCode::OK);
-    check_stream(&response.bytes().await.unwrap(), pick != "a");
+    check_stream(&response.bytes().await.unwrap(), success);
     // The parent stops serving when this client exits. Wait for its journal write.
     tokio::time::timeout(Duration::from_secs(4), async {
         while journal::recent().unwrap().len() == count {

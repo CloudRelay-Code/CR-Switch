@@ -12,6 +12,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { providersApi } from "@/lib/api/providers";
 import type { CloudRelayStatus } from "@/lib/api/cloudrelay";
+import { consoleKey, credits } from "@/lib/api/relayConsole";
 import type { AppMode } from "@/types/proxy";
 import { version as appVersion } from "../../package.json";
 import {
@@ -32,6 +33,7 @@ const skillsPanelMocks = vi.hoisted(() => ({
   initialViews: [] as string[],
 }));
 const windowMocks = vi.hoisted(() => ({
+  mainWindowVisible: vi.fn<() => boolean | undefined>(),
   isLinux: vi.fn(() => false),
   isMaximized: vi.fn(),
   isFullscreen: vi.fn(),
@@ -50,6 +52,16 @@ vi.mock("@/lib/platform", async (importOriginal) => ({
 
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => windowMocks,
+}));
+
+vi.mock("@tauri-apps/api/app", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/app")>()),
+  getVersion: async () => appVersion,
+}));
+
+vi.mock("@/lib/windowActivity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/windowActivity")>()),
+  getWindowVisibility: windowMocks.mainWindowVisible,
 }));
 
 vi.mock("sonner", () => ({
@@ -189,6 +201,10 @@ vi.mock("@/components/ConfirmDialog", () => ({
     ) : null,
 }));
 
+vi.mock("@/components/theme-provider", () => ({
+  useTheme: () => ({ theme: "system", setTheme: vi.fn() }),
+}));
+
 // 设置页要 ThemeProvider，这里只看导航进去时发生了什么
 vi.mock("@/components/settings/SettingsPage", () => ({
   SettingsPage: () => <div data-testid="settings-page" />,
@@ -267,6 +283,7 @@ describe("App integration with MSW", () => {
     toastErrorMock.mockReset();
     toastInfoMock.mockReset();
     skillsPanelMocks.initialViews = [];
+    windowMocks.mainWindowVisible.mockReset();
     windowMocks.isLinux.mockReturnValue(false);
     windowMocks.isMaximized.mockResolvedValue(false);
     windowMocks.isFullscreen.mockResolvedValue(false);
@@ -291,6 +308,348 @@ describe("App integration with MSW", () => {
     // This suite exercises the full provider-management interface.
     localStorage.setItem("cr-switch-interface", "advanced");
     localStorage.removeItem("cc-switch-last-app");
+  });
+
+  async function renderAgy() {
+    const i18n = (await import("i18next")).default;
+    const zh = (await import("@/i18n/locales/zh.json")).default;
+    i18n.addResourceBundle("zh", "translation", { agy: zh.agy }, true, true);
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    localStorage.setItem("cc-switch-last-app", "agy");
+    const { default: App } = await import("@/App");
+    return renderApp(App);
+  }
+
+  it("hands the pending agy tray action to the main window exactly once", async () => {
+    const pending = [{ app: "agy", intent: "agyNative", token: "opaque" }];
+    const writes: unknown[] = [];
+    server.use(
+      http.post("http://tauri.local/take_tray_navigation", () =>
+        HttpResponse.json(pending.shift() ?? null),
+      ),
+      http.post(
+        "http://tauri.local/restore_agy_native_login",
+        async ({ request }) => {
+          writes.push(await request.json());
+          return HttpResponse.json({ kind: "applied" });
+        },
+      ),
+    );
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    const { default: App } = await import("@/App");
+    const { client } = renderApp(App);
+    await screen.findByTestId("confirm-dialog");
+    expect(screen.getByTestId("provider-list")).toHaveAttribute(
+      "data-app",
+      "agy",
+    );
+    expect(writes).toEqual([]);
+    fireEvent.click(screen.getByText("confirm-delete"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull(),
+    );
+    expect(writes).toEqual([{ token: "opaque" }]);
+    await waitFor(() => expect(toastSuccessMock).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(client.isFetching({ queryKey: ["providers", "agy"] })).toBe(0),
+    );
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    emitTauriEvent("provider-switched", { appType: "agy", providerId: "" });
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["providers", "agy"],
+      }),
+    );
+    invalidate.mockRestore();
+  }, 15_000);
+
+  it("keeps native login above an empty agy list without enabling a card", async () => {
+    await renderAgy();
+    const row = await screen.findByTestId("agy-native");
+    expect(await within(row).findByText("当前使用")).toBeDisabled();
+    const list = await screen.findByTestId("provider-list");
+    expect(
+      row.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
+    expect(list).toHaveTextContent("{}");
+  });
+
+  it("restores agy once and keeps the only key card available", async () => {
+    setProviders("agy", {
+      key: { id: "key", name: "Relay", settingsConfig: {} },
+    });
+    setCurrentProviderId("agy", "key");
+    const calls: unknown[] = [];
+    let mode = "gateway";
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json(mode),
+      ),
+      http.post(
+        "http://tauri.local/restore_agy_native_login",
+        async ({ request }) => {
+          calls.push(await request.json());
+          mode = "native";
+          setCurrentProviderId("agy", "");
+          return HttpResponse.json({ kind: "applied" });
+        },
+      ),
+    );
+    const { client } = await renderAgy();
+    await waitFor(() =>
+      expect(screen.getByTestId("current-provider")).toHaveTextContent("key"),
+    );
+    const button = await screen.findByRole("button", { name: "切回官方登录" });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const tray = vi.spyOn(providersApi, "updateTrayMenu");
+    try {
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(screen.getByTestId("current-provider")).toBeEmptyDOMElement(),
+      );
+      expect(
+        await screen.findByRole("button", { name: "当前使用" }),
+      ).toBeDisabled();
+      expect(screen.getByTestId("provider-list")).toHaveTextContent("Relay");
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+      expect(calls).toEqual([{ token: null }]);
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["providers", "agy"],
+      });
+      await waitFor(() => expect(tray).toHaveBeenCalled());
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        expect.stringMatching(/新开的 agy.*桌面版请重启.*如未登录/),
+        expect.anything(),
+      );
+    } finally {
+      invalidate.mockRestore();
+      tray.mockRestore();
+    }
+  });
+
+  it("cancels without writing, then rejects an expired agy confirmation", async () => {
+    const tokens: Array<string | null> = [];
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json("check"),
+      ),
+      http.post(
+        "http://tauri.local/restore_agy_native_login",
+        async ({ request }) => {
+          const { token } = (await request.json()) as { token: string | null };
+          tokens.push(token);
+          return HttpResponse.json(
+            token
+              ? { kind: "stale" }
+              : { kind: "confirm", token: "opaque-" + tokens.length },
+          );
+        },
+      ),
+    );
+    await renderAgy();
+    const button = await screen.findByRole("button", { name: "切回官方登录" });
+    fireEvent.click(button);
+    expect(await screen.findByTestId("confirm-message")).toHaveTextContent(
+      "网关和模型",
+    );
+    fireEvent.click(screen.getByText("cancel-delete"));
+    expect(tokens).toEqual([null]);
+    expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByText("confirm-delete"));
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "配置已变化或确认已过期，请重新切回。",
+      ),
+    );
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(tokens).toEqual([null, null, "opaque-2"]);
+    expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { failure: "failed write", body: "fixture-private-details", status: 500 },
+    {
+      failure: "malformed confirmation",
+      body: { kind: "confirm" },
+      status: 200,
+    },
+    { failure: "unknown outcome", body: { kind: "other" }, status: 200 },
+  ])(
+    "keeps the agy action after a $failure and hides backend details",
+    async ({ body, status }) => {
+      server.use(
+        http.post("http://tauri.local/get_agy_login_mode", () =>
+          HttpResponse.json("gateway"),
+        ),
+        http.post("http://tauri.local/restore_agy_native_login", () =>
+          HttpResponse.json(body, { status }),
+        ),
+      );
+      await renderAgy();
+      const button = await screen.findByRole("button", {
+        name: "切回官方登录",
+      });
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(toastErrorMock).toHaveBeenCalledWith(
+          "切回官方登录失败，请检查 Antigravity 配置后重试。",
+        ),
+      );
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(toastSuccessMock).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+      expect(JSON.stringify(toastErrorMock.mock.calls)).not.toContain(
+        "fixture-private-details",
+      );
+    },
+  );
+
+  it.each([
+    { failure: "read failure", body: "AGY_READ_FAILED", status: 500 },
+    { failure: "unknown mode", body: "unknown", status: 200 },
+  ])(
+    "allows retry after an agy $failure without claiming native login",
+    async ({ body, status }) => {
+      let fail = true;
+      server.use(
+        http.post("http://tauri.local/get_agy_login_mode", () =>
+          fail
+            ? HttpResponse.json(body, { status })
+            : HttpResponse.json("officialCard"),
+        ),
+      );
+      await renderAgy();
+      const row = () => within(screen.getByTestId("agy-native"));
+      const retry = () => row().getByRole("button", { name: "common.retry" });
+      await waitFor(() => {
+        expect(row().getByText("无法读取 Antigravity 配置")).toBeVisible();
+        expect(row().queryByText("当前使用")).toBeNull();
+        expect(row().queryByText("切回官方登录")).toBeNull();
+        expect(retry()).toBeEnabled();
+      });
+      fail = false;
+      fireEvent.click(retry());
+      await waitFor(() =>
+        expect(row().getByRole("button", { name: "官方模式" })).toBeDisabled(),
+      );
+    },
+  );
+
+  it("does not show the agy action for Claude", async () => {
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    expect(await screen.findByTestId("provider-list")).toHaveAttribute(
+      "data-app",
+      "claude",
+    );
+    expect(screen.queryByTestId("agy-native")).toBeNull();
+  });
+
+  it("drops a late agy confirmation after leaving and returning to the provider page", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json("check"),
+      ),
+      http.post("http://tauri.local/restore_agy_native_login", async () => {
+        await pending;
+        return HttpResponse.json({ kind: "confirm", token: "late" });
+      }),
+    );
+    await renderAgy();
+    const button = await screen.findByRole("button", { name: "切回官方登录" });
+    const restore = vi.spyOn(providersApi, "restoreAgyNativeLogin");
+    try {
+      fireEvent.click(button);
+      expect(restore).toHaveBeenCalledWith(null);
+      fireEvent.click(sidebarApp("Codex"));
+      expect(screen.queryByTestId("agy-native")).toBeNull();
+      fireEvent.click(sidebarApp("Antigravity"));
+      const next = await screen.findByRole("button", { name: "切回官方登录" });
+      await waitFor(() => expect(next).toBeEnabled());
+      await act(async () => {
+        release();
+        await restore.mock.results[0].value;
+      });
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+      expect(next).toBeEnabled();
+    } finally {
+      release();
+      restore.mockRestore();
+    }
+  });
+
+  it("clears an open agy confirmation on page exit without approving it", async () => {
+    const calls: unknown[] = [];
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json("check"),
+      ),
+      http.post(
+        "http://tauri.local/restore_agy_native_login",
+        async ({ request }) => {
+          calls.push(await request.json());
+          return HttpResponse.json({ kind: "confirm", token: "abandoned" });
+        },
+      ),
+    );
+    await renderAgy();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "切回官方登录" }),
+    );
+    expect(await screen.findByTestId("confirm-dialog")).toBeVisible();
+    fireEvent.click(sidebarApp("Codex"));
+    expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+    fireEvent.click(sidebarApp("Antigravity"));
+    const next = await screen.findByRole("button", { name: "切回官方登录" });
+    await waitFor(() => expect(next).toBeEnabled());
+    expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+    expect(calls).toEqual([{ token: null }]);
+  });
+
+  it("reports an agy tray refresh failure separately from a successful switch", async () => {
+    let mode = "gateway";
+    server.use(
+      http.post("http://tauri.local/get_agy_login_mode", () =>
+        HttpResponse.json(mode),
+      ),
+      http.post("http://tauri.local/restore_agy_native_login", () => {
+        mode = "native";
+        return HttpResponse.json({ kind: "applied" });
+      }),
+      http.post("http://tauri.local/update_tray_menu", () =>
+        HttpResponse.json(false),
+      ),
+    );
+    await renderAgy();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "切回官方登录" }),
+    );
+    await waitFor(() =>
+      expect(toastInfoMock).toHaveBeenCalledWith(
+        "托盘刷新失败，请重新打开托盘。",
+      ),
+    );
+    expect(
+      await screen.findByRole("button", { name: "当前使用" }),
+    ).toBeDisabled();
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+    expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
   it("opens proxy groups without launching tools and lets users switch interfaces", async () => {
@@ -412,7 +771,14 @@ describe("App integration with MSW", () => {
       sidebar
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["代理", "用量与账单", "钱包余额", "邀请好友", "设置"]);
+    ).toEqual([
+      "代理",
+      "用量与账单",
+      "钱包余额",
+      "邀请好友",
+      "手机控制",
+      "设置",
+    ]);
     expect(screen.getByRole("button", { name: "同步线路" })).toBeEnabled();
     fireEvent.click(sidebar.getByRole("button", { name: "用量与账单" }));
     expect(
@@ -594,6 +960,97 @@ describe("App integration with MSW", () => {
     );
   }, 15000);
 
+  it.each(["advanced", "connections"])("keeps the database fallback warning visible in %s", async (mode) => {
+    localStorage.setItem("cr-switch-interface", mode);
+    const { default: App } = await import("@/App");
+    const path = "/profiles/old/cc-switch.db";
+    renderApp(() => (
+      <App databaseWarning={{ kind: "database_warning", path }} />
+    ));
+
+    const currentPage = mode === "connections"
+      ? await screen.findByRole("heading", { name: "代理组" })
+      : await screen.findByTestId("provider-list");
+    const originalFolder = within(document.querySelector<HTMLElement>("#content-area")!).getByTitle(path);
+    expect(originalFolder).toBeVisible();
+    const notice = originalFolder.closest('[role="status"]') as HTMLElement;
+    fireEvent.click(
+      within(notice).getByRole("button", { name: /关闭|close/i }),
+    );
+    expect(screen.queryByTitle(path)).toBeNull();
+    expect(currentPage).toBeVisible();
+  }, 15000);
+
+  it.each(["advanced", "connections"])("switches CloudRelay accounts in %s without launching a browser", async (mode) => {
+    localStorage.setItem("cr-switch-interface", mode);
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    const first = { id: "42", email: "first@example.invalid" };
+    const second = { id: "84", email: "second@example.invalid" };
+    let status: CloudRelayStatus = {
+      ...cloudRelayStatus([]),
+      account: first,
+      browserAvailable: true,
+      sessionRestorable: true,
+      rememberedAccounts: [second],
+    };
+    const select = vi.fn();
+    const browser = vi.fn();
+    server.use(
+      http.post("http://tauri.local/cloudrelay_get_status", () =>
+        HttpResponse.json(status),
+      ),
+      http.post(
+        "http://tauri.local/cloudrelay_switch_account",
+        async ({ request }) => {
+          select(await request.json());
+          status = {
+            ...status,
+            account: second,
+            generation: 8,
+            rememberedAccounts: [first],
+          };
+          return HttpResponse.json(status);
+        },
+      ),
+      http.post("http://tauri.local/cloudrelay_start_browser_login", () => {
+        browser();
+        return HttpResponse.json(status);
+      }),
+    );
+    localStorage.setItem("cc-switch-last-view", "cloudrelay");
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    if (mode === "connections") {
+      fireEvent.click(await screen.findByRole("button", { name: first.email }));
+      fireEvent.click(await screen.findByRole("button", { name: "切换账号" }));
+    } else {
+      await screen.findByText(first.email);
+      fireEvent.keyDown(screen.getByRole("button", { name: "更多账户操作" }), {
+        key: "Enter",
+      });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "切换账号" }));
+    }
+    const picker = await screen.findByRole("dialog", { name: "切换账号" });
+    await act(async () => emitTauriEvent("cloudrelay-status-changed", null));
+    expect(select).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(picker).getByRole("button", {
+        name: /second@example.invalid.*一键登录/,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "切换账号" })).toBeNull(),
+    );
+    expect(await screen.findByText(second.email)).toBeVisible();
+    expect(select).toHaveBeenCalledOnce();
+    expect(select).toHaveBeenCalledWith({ generation: 7, accountId: "84" });
+    expect(browser).not.toHaveBeenCalled();
+  }, 15_000);
+
   it("opens Help without leaving the provider page and copies the author's WeChat ID", async () => {
     setSettings({
       firstRunNoticeConfirmed: true,
@@ -728,6 +1185,131 @@ describe("App integration with MSW", () => {
 
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(toastSuccessMock).toHaveBeenCalled();
+  }, 10_000);
+
+  it.each(["advanced", "connections"])("opens checkout once in %s and refreshes credits after payment", async (mode) => {
+    localStorage.setItem("cr-switch-interface", mode);
+    const balanceText = (value: number) =>
+      mode === "connections" ? credits(value, 6) + " ✦" : credits(value) + "✦";
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      newLayoutNoticeConfirmed: true,
+      whatsNewSeenVersion: appVersion,
+    });
+    windowMocks.mainWindowVisible.mockReturnValue(true);
+    const status = {
+      ...cloudRelayStatus([]),
+      account: { id: "42", email: "fixture@example.invalid" },
+      canUseConsole: true,
+      sessionRevision: 1,
+    };
+    let balance = 1;
+    const createOrder = vi.fn();
+    const order = {
+      id: 21,
+      out_trade_no: "fixture-order",
+      status: "PENDING",
+      amount: 6,
+      pay_amount: 30,
+      currency: "CNY",
+      payment_type: "alipay",
+      expires_at: "2099-01-01T00:00:00Z",
+    };
+    server.use(
+      http.post("http://tauri.local/cloudrelay_get_status", () =>
+        HttpResponse.json(status),
+      ),
+      http.post("http://tauri.local/cloudrelay_public_request", () =>
+        HttpResponse.json({ payment_enabled: true }),
+      ),
+      http.post(
+        "http://tauri.local/cloudrelay_console_request",
+        async ({ request }) => {
+          const { path, data } = (await request.json()) as {
+            path: string;
+            data: object;
+          };
+          switch (path) {
+            case "/user/profile":
+              return HttpResponse.json({ balance });
+            case "/support/summary":
+              return HttpResponse.json({ unread_tickets: 0 });
+            case "/announcements":
+              return HttpResponse.json([]);
+            case "/payment/checkout-info":
+              return HttpResponse.json({
+                methods: { alipay: { single_min: 10, currency: "CNY" } },
+                balance_recharge_multiplier: 0.2,
+              });
+            case "/payment/orders":
+              createOrder(data);
+              return HttpResponse.json({
+                ...order,
+                order_id: order.id,
+                qr_code: "https://pay.example.invalid/scan",
+              });
+            case "/payment/orders/21":
+              return HttpResponse.json(order);
+            case "/payment/orders/verify":
+              balance = 6;
+              return HttpResponse.json({ ...order, status: "COMPLETED" });
+            default:
+              throw new Error("Unexpected CloudRelay request " + path);
+          }
+        },
+      ),
+    );
+    const { default: App } = await import("@/App");
+    const { client } = renderApp(App);
+    const profileKey = [...consoleKey(status), "/user/profile", {}];
+    const refreshBalance = (next: number) =>
+      act(async () => {
+        balance = next;
+        await client.invalidateQueries({ queryKey: profileKey });
+      });
+    const dialog = { name: "CloudRelay 余额不足" };
+    await waitFor(() =>
+      expect(client.getQueryData(profileKey)).toEqual({ balance: 1 }),
+    );
+    expect(screen.queryByRole("dialog", dialog)).toBeNull();
+
+    await refreshBalance(0);
+    const firstPrompt = await screen.findByRole("dialog", dialog);
+    expect(createOrder).not.toHaveBeenCalled();
+    fireEvent.click(within(firstPrompt).getByRole("button", { name: "稍后" }));
+    await refreshBalance(0);
+    expect(screen.queryByRole("dialog", dialog)).toBeNull();
+
+    await refreshBalance(0.1);
+    await screen.findByText(balanceText(0.1));
+    await refreshBalance(-0.1);
+    const checkout = within(await screen.findByRole("dialog", dialog));
+    expect(await checkout.findByLabelText("充值金额 (CNY)")).toHaveValue("30");
+    expect(createOrder).not.toHaveBeenCalled();
+    fireEvent.click(checkout.getByRole("button", { name: "创建充值订单" }));
+    expect(
+      await checkout.findByRole("img", { name: "付款二维码" }),
+    ).toBeVisible();
+    expect(createOrder).toHaveBeenCalledTimes(1);
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 30,
+        payment_type: "alipay",
+        order_type: "balance",
+      }),
+    );
+    fireEvent.click(checkout.getByRole("button", { name: "查询到账" }));
+    expect(await checkout.findByText("已到账")).toBeVisible();
+    expect(await screen.findByText(balanceText(6))).toBeInTheDocument();
+    fireEvent.click(checkout.getByRole("button", { name: "关闭" }));
+    if (mode === "connections") {
+      fireEvent.click(screen.getByRole("button", { name: "钱包余额" }));
+      await screen.findByRole("heading", { name: "钱包余额" });
+      await refreshBalance(0);
+      expect(screen.queryByRole("dialog", dialog)).toBeNull();
+    } else {
+      expect(screen.getByTestId("provider-list")).toBeVisible();
+    }
   }, 10_000);
 
   it("refreshes recommendations after saving a CloudRelay provider edit", async () => {

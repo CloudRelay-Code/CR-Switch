@@ -110,7 +110,8 @@ type classicSend = func(*av.Server) error
 
 func update(u *av.Update) *av.Server { return &av.Server{InteractionUpdate: u} }
 
-func (s *Service) serveClassic(parent context.Context, in <-chan *av.Client, send classicSend) error {
+func (s *Service) serveClassic(parent context.Context, in <-chan *av.Client, send classicSend) (result error) {
+	defer func() { s.reportRejection(result) }()
 	ctx, cancel := s.linked(parent)
 	defer cancel()
 	deadline := time.NewTimer(30 * time.Second)

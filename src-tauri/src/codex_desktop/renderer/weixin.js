@@ -275,7 +275,7 @@
    * 不在输入框里时带 ⌘ / Ctrl / Alt 的组合键放行给 Codex 快捷键。
    */
   function crsWeixinCaptureKeydown(event) {
-    const overlay = document.querySelector(".crs-weixin-page");
+    const overlay = document.querySelector("[data-crs-weixin-panel]");
     if (!overlay) return;
     const target = event.target instanceof Element ? event.target : null;
     const inside = Boolean(target && overlay.contains(target));
@@ -361,7 +361,7 @@
   }
 
   /** 整页 HTML（纯函数，便于测试）。 */
-  function crsWeixinPageHtml(state) {
+  function crsWeixinPageHtml(state, inManager) {
     const data = state.data;
     const busy = Boolean(state.busy);
     // 页面名在 CR-Switch 左栏里，分组挂在它下面（installCrsEmbeddedNav），右边每组第一节的标题就是大标题。
@@ -463,8 +463,10 @@
     const moreSection = `<section class="crs-settings-section" aria-label="更多设置">
       <h2 class="crs-settings-section-title">更多设置</h2>
       <div class="crs-settings-card">
-        ${crsWeixinRow("登录凭据、连接参数、Codex CLI 路径", "登录凭据和账号扫码后自动填好，一般不用改；要手动改它们、iLink 地址或 Codex CLI 路径，到 CR-Switch 管理工具的微信连接页。",
-          '<button type="button" class="crs-action-button" data-crs-weixin-action="openManager">打开管理工具</button>')}
+        ${crsWeixinRow(
+          inManager ? "微信高级设置" : "登录凭据、连接参数、Codex CLI 路径",
+          inManager ? "扫码后会自动填写登录凭据。需要时可修改 iLink 地址、路由标识和 Codex CLI 路径。" : "登录凭据和账号扫码后自动填好，一般不用改；要手动改它们、iLink 地址或 Codex CLI 路径，到 CR-Switch 管理工具的微信连接页。",
+          `<button type="button" class="crs-action-button" data-crs-weixin-action="openManager">${inManager ? "打开设置" : "打开管理工具"}</button>`)}
       </div>
     </section>`;
     return `${banner}${crsSectionGroupHtml("connection", `${statusSection}${qrSection}${moreSection}`)}${crsSectionGroupHtml("session", sessionSection)}${crsSectionGroupHtml("jiajia", jiajiaSection)}${crsSectionGroupHtml("permission", permissionSection)}`;
@@ -492,7 +494,7 @@
     const draft = field ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     const body = panel.closest(".crs-modal-body");
     const scroll = body?.scrollTop || 0;
-    panel.innerHTML = crsWeixinPageHtml(state);
+    panel.innerHTML = crsWeixinPageHtml(state, document.body.hasAttribute("data-crs-mobile-settings"));
     if (body) body.scrollTop = scroll;
     if (field && draft) {
       const next = panel.querySelector(`[data-crs-weixin-field="${field}"]`);

@@ -1,0 +1,26 @@
+{
+  "version": "4.0.55",
+  "items": [
+    {
+      "type": "new",
+      "zh": "Cursor 桌面 Agent 可以试用自己的 API Key。",
+      "zh-TW": "Cursor 桌面 Agent 可以試用自己的 API Key。",
+      "en": "Try your own API key with Cursor's desktop Agent.",
+      "ja": "Cursor のデスクトップ Agent で自分の API キーを試せます。"
+    },
+    {
+      "type": "new",
+      "zh": "Auto 可在已授权的渠道间自动切换。",
+      "zh-TW": "Auto 可在已授權的通路間自動切換。",
+      "en": "Auto can switch between the providers you authorize.",
+      "ja": "Auto は許可したプロバイダー間で自動で切り替えます。"
+    },
+    {
+      "type": "new",
+      "zh": "Codex 远控支持 CloudRelay 公网 HTTPS 入口。",
+      "zh-TW": "Codex 遠端控制支援 CloudRelay 公開 HTTPS 網址。",
+      "en": "Use a CloudRelay HTTPS address for Codex remote control.",
+      "ja": "Codex のリモート操作に CloudRelay の公開 HTTPS を使えます。"
+    }
+  ]
+}
