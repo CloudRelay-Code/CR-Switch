@@ -687,7 +687,10 @@ describe("SwitchModePanel — mode layer", () => {
       begin,
       { providerId: "a", nonce: 1 },
     );
-    const route = await screen.findByText("mode.dialog.routeAndUse");
+    const route = await screen.findByRole("button", {
+      name: /^(连接并使用|Connect)$/,
+    });
+    expect(screen.queryByText("mode.dialog.switchAnyway")).toBeNull();
     clearTrayRequest();
     fireEvent.click(route);
     await waitFor(() =>
@@ -706,10 +709,8 @@ describe("SwitchModePanel — mode layer", () => {
     mockMode("direct", null, "a");
     const begin = vi.fn();
     const switched = vi.fn();
-    const card = {
-      ...provider("a"),
-      meta: { cloudrelay: { platform: "openai" } },
-    };
+    // Only unmanaged providers offer the direct-switch fallback.
+    const card = provider("a");
     const { clearTrayRequest } = renderPanel(
       "codex",
       { a: card },
