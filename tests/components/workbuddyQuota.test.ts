@@ -156,8 +156,8 @@ describe("workbuddyQuotaState", () => {
 
 describe("workbuddyExpiryLine", () => {
   const DAY = 24 * 3600_000;
-  // 本地时间中午：显示日期按本机时区算，测试不随时区变
-  const now = new Date(2026, 10, 12, 12).getTime();
+  // shortDate 只对当年日期省略年份。使用本地中午，避免跨年或时区改变预期。
+  const now = new Date(new Date().getFullYear(), 10, 12, 12).getTime();
   // 后端按到期先后排好；同一天的合并，过期的（缓存里留下的）不算
   const expiries = [
     { credits: 50, expiresAt: now - DAY },
