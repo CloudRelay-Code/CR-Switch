@@ -1,6 +1,6 @@
 const visibleElement = isVisible;
 
-let activeAnswer = null, answerKey = "", scanFrame = 0, lastModelRefresh=0, nativePet=false, nativeWeixinCatalog=false;
+let activeAnswer = null, answerKey = "", scanFrame = 0, lastModelRefresh=0, nativePet=false, nativeWeixinCatalog=false, nativeChineseLocale=false;
 let acceptCurrentPrediction = null;
 let modelGroups = new Map(), microphonePermission="unknown";
 if(navigator.permissions?.query)void navigator.permissions.query({name:"microphone"}).then(permission=>{
@@ -116,6 +116,7 @@ function nativeControls(){
     codexAppNativeFastUnlock:find(/\bfast mode\b|^ fast $|快速模式/i),
     codexAppOfflineAutoReview:find(/替我审批|auto.?review|guardian approval/i),
     codexAppStandaloneQuotaUnlock:document.querySelector('[role="alert"],[data-codex-quota-banner], [data-testid*="quota"]') && /usage limit reached|out of credits|quota exhausted|额度已用尽|已达使用上限|用量已达上限/i.test([...document.querySelectorAll('[role="alert"],[data-codex-quota-banner],[data-testid*="quota"]')].map(e=>e.textContent).join(" "))?"unavailable":"unknown",
+    codexAppForceChineseLocale:nativeChineseLocale?"available":"unknown",
     codexAppStatsigOverrides:find(/experimental features|experiment settings|实验功能/i),
     "feature-lab":nativeReady?"available":find(/experimental features|实验功能/i),dictation:microphonePermission==="denied"?"unavailable":microphonePermission==="granted"?find(/dictat|voice input|语音输入|听写/i):"unknown",
     "session-title-hook":find(/rename thread|rename conversation|重命名会话/i),
@@ -178,6 +179,7 @@ function scan(){
 }
 function clearRewindHints(){for(const native of document.querySelectorAll("[data-crs-rewind]")){if(native.title==="回退到本轮之前"){const original=native.dataset.crsOriginalTitle;if(original)native.title=original;else native.removeAttribute("title");}delete native.dataset.crsOriginalTitle;delete native.dataset.crsRewind;}}
 function queueScan(){if(!scanFrame&&!disposed)scanFrame=requestAnimationFrame(()=>{scanFrame=0;scan();});}
+let lastNativeSync;
 function syncRuntime(result){
   const previousScroll=active("codexAppThreadScrollRestore");
   crsBackendSettings=result.values;authMode=result.auth || "unknown";crsBackendSettingsLoaded=true;
@@ -192,12 +194,17 @@ function syncRuntime(result){
   if(!active("instance-identity"))badge?.remove();
   const keys=["enhancementsEnabled","codexAppSessionDelete","codexAppSessionDeleteSkipConfirm","codexAppSideChatSave","codexAppNativePredictions",
     "codexAppStepwiseEnabled","codexAppPetRealMouseLook","codexAppForceChineseLocale","codexAppHistoryTurnRecovery"];
-  const nativeSync=nativePresentation("sync",{values:Object.fromEntries(keys.map(k=>[k,crsBackendSettings[k]===true])),auth:authMode,indexCheckedAt:result.indexCheckedAt}).then(r=>{
+  lastNativeSync = {
+    values: Object.fromEntries(keys.map(k=>[k,crsBackendSettings[k]===true])),
+    auth: authMode, indexCheckedAt: result.indexCheckedAt,
+    automaticChineseLocale: result.automaticChineseLocale === true,
+  };
+  const nativeSync=nativePresentation("sync",lastNativeSync).then(r=>{
     if(disposed)return;
     const changed=nativeReady!==!!r?.manager;
-    nativeReady=!!r?.manager;nativePet=!!r?.pet;nativeWeixinCatalog=!!r?.weixinCatalog;
+    nativeChineseLocale=!!r?.chineseLocale;nativeReady=!!r?.manager;nativePet=!!r?.pet;nativeWeixinCatalog=!!r?.weixinCatalog;
     if(changed){answerKey="";queueScan();}
-  }).catch(()=>{nativeReady=false;nativePet=false;nativeWeixinCatalog=false;});
+  }).catch(()=>{nativeChineseLocale=false;nativeReady=false;nativePet=false;nativeWeixinCatalog=false;});
   safe(syncCrsCapacityAutoRetry);safe(()=>window.__CRS_ACTIVITY_OVERLAY_SYNC__?.());
   scan();
   return nativeSync;
@@ -233,6 +240,10 @@ const mo=new MutationObserver(records=>{
   if(records.some(r=>[...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!isExtensionUiNode(n)&&!n.hasAttribute?.("data-crs-session-actions"))))queueScan();
 });
 if(document.body)mo.observe(document.body,{childList:true,subtree:true});
+// The initial sync may be waiting for a listener that was not installed yet.
+listen(document,"crs-native-presentation-ready",()=>{
+  if (lastNativeSync) safe(()=>nativePresentation("sync",lastNativeSync));
+},{once:true});
 listen(window,"focus",runtimeSync);
 const heartbeat=setInterval(runtimeSync,4000);
 listen(window,"pagehide",()=>window.__crsEnhancementRuntime?.dispose(),{once:true});
