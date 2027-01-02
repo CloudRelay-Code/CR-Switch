@@ -1,0 +1,26 @@
+{
+  "version": "4.0.59",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "从 CR-Switch 启动 Codex，无需代理即可自动显示简体中文。",
+      "zh-TW": "從 CR-Switch 啟動 Codex，無需代理即可自動顯示簡體中文。",
+      "en": "Codex can now display Simplified Chinese automatically without a proxy.",
+      "ja": "プロキシなしで Codex の簡体字中国語表示を自動的に有効化できます。"
+    },
+    {
+      "type": "improve",
+      "zh": "切换 Codex 密钥后，可选择是否启动或重启桌面端。",
+      "zh-TW": "切換 Codex 金鑰後，可選擇是否啟動或重新啟動桌面版。",
+      "en": "Choose whether to start or restart Codex after switching API keys.",
+      "ja": "API キー変更後に Codex の起動や再起動を選べます。"
+    },
+    {
+      "type": "new",
+      "zh": "统一会话历史时，可按目录确认并备份导入已有记录。",
+      "zh-TW": "統一對話記錄時，可依目錄確認並備份匯入已有記錄。",
+      "en": "Confirm and back up existing Codex history per directory before importing it.",
+      "ja": "既存の履歴はディレクトリごとに確認し、バックアップ後に取り込めます。"
+    }
+  ]
+}

@@ -337,11 +337,14 @@ docs/release-notes/v4.0.56-en.md
 docs/release-notes/v4.0.56-ja.md
 docs/release-notes/v4.0.56-zh.md
 docs/release-notes/v4.0.57-en.md
-docs/release-notes/v4.0.58-en.md
 docs/release-notes/v4.0.57-ja.md
-docs/release-notes/v4.0.58-ja.md
 docs/release-notes/v4.0.57-zh.md
+docs/release-notes/v4.0.58-en.md
+docs/release-notes/v4.0.58-ja.md
 docs/release-notes/v4.0.58-zh.md
+docs/release-notes/v4.0.59-en.md
+docs/release-notes/v4.0.59-ja.md
+docs/release-notes/v4.0.59-zh.md
 docs/release-notes/v4.0.6-en.md
 docs/release-notes/v4.0.6-ja.md
 docs/release-notes/v4.0.6-zh.md
@@ -711,6 +714,7 @@ src-tauri/src/codex_desktop/enhancements/thread_models.rs
 src-tauri/src/codex_desktop/enhancements/work_view.rs
 src-tauri/src/codex_desktop/launch.rs
 src-tauri/src/codex_desktop/launch/activate.rs
+src-tauri/src/codex_desktop/launch/apply.rs
 src-tauri/src/codex_desktop/launch/catalog.rs
 src-tauri/src/codex_desktop/launch/identity.rs
 src-tauri/src/codex_desktop/launch/protocol.rs
@@ -766,6 +770,7 @@ src-tauri/src/codex_desktop/renderer/remote.js
 src-tauri/src/codex_desktop/renderer/weixin-sync.js
 src-tauri/src/codex_desktop/renderer/weixin.js
 src-tauri/src/codex_history_migration.rs
+src-tauri/src/codex_history_migration/offer.rs
 src-tauri/src/codex_rollout_file.rs
 src-tauri/src/codex_state_db.rs
 src-tauri/src/commands/agy_account.rs
@@ -1145,6 +1150,7 @@ src-tauri/src/services/cursor_gateway/metadata.rs
 src-tauri/src/services/cursor_tools.rs
 src-tauri/src/services/desktop_apps/catalog.rs
 src-tauri/src/services/desktop_apps/catalog_tests.rs
+src-tauri/src/services/desktop_apps/codex_entry.rs
 src-tauri/src/services/desktop_apps/download.rs
 src-tauri/src/services/desktop_apps/lifecycle.rs
 src-tauri/src/services/desktop_apps/linux.rs
@@ -1566,6 +1572,8 @@ src/components/prompts/usePromptPageCommon.ts
 src/components/providers/AddProviderDialog.tsx
 src/components/providers/AgyNativeLogin.tsx
 src/components/providers/AuthSettingsPanel.tsx
+src/components/providers/CodexActivationDialogs.tsx
+src/components/providers/CodexReloadDialog.tsx
 src/components/providers/CodexStaleClientsNotice.tsx
 src/components/providers/DshAccount.tsx
 src/components/providers/EditProviderDialog.tsx
@@ -1732,6 +1740,7 @@ src/components/settings/BackupListSection.tsx
 src/components/settings/BackupStorageSection.tsx
 src/components/settings/CodexAuthSettings.tsx
 src/components/settings/CodexDesktopEnhancements.tsx
+src/components/settings/CodexHistoryMigration.tsx
 src/components/settings/CodexQuotaProtectionSettings.tsx
 src/components/settings/CopilotVscodeSettings.tsx
 src/components/settings/DirectorySettings.tsx
@@ -1893,6 +1902,8 @@ src/hooks/useAutoExchangeRates.ts
 src/hooks/useBackupManager.ts
 src/hooks/useCloudRelay.ts
 src/hooks/useCloudRelayExpiry.ts
+src/hooks/useCodexActivation.ts
+src/hooks/useCodexDesktopAction.ts
 src/hooks/useCopilotVscodeSyncStatus.ts
 src/hooks/useDarkMode.ts
 src/hooks/useDelayedFlag.ts
@@ -2207,6 +2218,7 @@ src/utils/claudeEditorOverlay.ts
 src/utils/codexConfigUtils.test.ts
 src/utils/codexConfigUtils.ts
 src/utils/codexHistorySplitHint.ts
+src/utils/codexKeyActivation.ts
 src/utils/customIcon.ts
 src/utils/deepClone.ts
 src/utils/deepLinkConfigPreview.ts
@@ -2231,6 +2243,7 @@ src/utils/textNormalization.ts
 src/utils/urlHostPattern.ts
 src/utils/usageDisplay.ts
 src/utils/uuid.ts
+src/utils/waitForDialogSlot.ts
 src/vite-env.d.ts
 src/whats-new/4.0.0.json
 src/whats-new/4.0.10.json
@@ -2284,6 +2297,7 @@ src/whats-new/4.0.55.json
 src/whats-new/4.0.56.json
 src/whats-new/4.0.57.json
 src/whats-new/4.0.58.json
+src/whats-new/4.0.59.json
 src/whats-new/4.0.6.json
 src/whats-new/4.0.7.json
 src/whats-new/4.0.8.json
@@ -2319,6 +2333,7 @@ tests/components/CloudRelayPage.test.tsx
 tests/components/CloudRelayStart.test.tsx
 tests/components/CodebuddyAccountSection.test.tsx
 tests/components/CodebuddyProviderForm.test.tsx
+tests/components/CodexActivationDialogs.test.tsx
 tests/components/CodexAuthSettings.test.tsx
 tests/components/CodexDesktopNavigation.test.ts
 tests/components/CodexDesktopPanel.test.ts
@@ -2330,6 +2345,7 @@ tests/components/CodexFormFields.test.tsx
 tests/components/CodexOAuthSection.test.tsx
 tests/components/CodexPauseOfficialLogin.test.tsx
 tests/components/CodexQuotaProtectionSettings.test.tsx
+tests/components/CodexReloadDialog.test.tsx
 tests/components/CodexStaleClientsNotice.test.tsx
 tests/components/CommonConfigEditor.test.tsx
 tests/components/CommonConfigModalBehavior.test.tsx
@@ -2679,6 +2695,7 @@ tests/utils/claudeEditorOverlay.test.ts
 tests/utils/codexConfigUtils.baseUrl.test.ts
 tests/utils/codexConfigUtils.codex.test.ts
 tests/utils/codexHistorySplitHint.test.ts
+tests/utils/codexKeyActivation.test.ts
 tests/utils/customIcon.test.ts
 tests/utils/deepClone.test.ts
 tests/utils/deepLinkConfigPreview.test.ts
